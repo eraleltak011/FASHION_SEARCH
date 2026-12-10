@@ -25,9 +25,12 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 
 ## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
 ```bash
+docker compose run --rm app python -m collection colorme-probe --url https://xxx/ --pages 3  # 店を足す前の下調べ（DB なし）
 docker compose run --rm app python -m collection colorme --dry-run --shop cm-troupe  # 一覧だけ見て件数
 docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fresno   # 取得 → 加工 → 重複まとめ
 ```
+- 店を足すとき: まず `colorme-probe` で一覧の取り方・在庫切れの印・説明文の枠・ブランドの読み方の候補を見る
+  （手順は `.claude/skills/add-colorme-shop/SKILL.md`）
 - 店舗: `config/colorme_shops.yaml`（`enabled: false` で止める。RADICAL は AI 系クローラーを拒否しているので取らない）
 - 流れ: robots.txt → トップの大カテゴリ → カテゴリ一覧（`sort=n`。在庫切れの表示を読む）＋ RSS →
   在庫ありの商品ページだけを新しい順に → RAW（`provider = colorme`）。カテゴリのリンクがない店は sitemap.xml
