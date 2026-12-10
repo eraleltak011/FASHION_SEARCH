@@ -36,6 +36,13 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS own_category_id  text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS own_category_ids text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS gender           text;
 CREATE INDEX IF NOT EXISTS products_own_category ON products USING gin (own_category_ids);
+-- マスタのブランド正式名（ID のないブランドもこれで絞り込む）
+ALTER TABLE products ADD COLUMN IF NOT EXISTS master_brand text;
+CREATE INDEX IF NOT EXISTS products_master_brand ON products (master_brand);
+-- セール（app/models/product.py SaleInfo）。絞り込み・割引率順の並べ替え用
+ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_kind       text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_rate   integer;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_period_end timestamptz;
 CREATE INDEX IF NOT EXISTS products_brand ON products (brand_id);
 CREATE INDEX IF NOT EXISTS products_shop ON products (shop_id);
 CREATE INDEX IF NOT EXISTS products_fetched ON products (fetched_at);

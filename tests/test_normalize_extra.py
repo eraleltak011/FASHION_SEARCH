@@ -1,0 +1,58 @@
+"""色の系統・型番の補完・ブランド正式名（データは架空）。"""
+
+from app.grouping import BrandResolver
+from app.normalize_extra import color_families, master_brand, model_from_name
+
+R = BrandResolver(
+    [
+        {"name": "FICTION WORKS", "aliases": ["フィクションワークス"], "yahoo_brand_ids": [9001]},
+        {"name": "DUMMY PIER77", "aliases": ["ダミーピア77"], "yahoo_brand_ids": [9002]},
+        {"name": "NOID BRAND"},  # ID なし
+    ]
+)
+
+
+def test_color_families():
+    assert color_families(["BLACK", "ブラック", "Black"]) == ["黒"]
+    assert color_families(["オフホワイト", "WHITE"]) == ["オフホワイト", "白"]
+    assert color_families(["OLIVE", "カーキ"]) == ["カーキ・オリーブ"]
+    assert color_families(["チャコール"]) == ["グレー"]
+    assert color_families(["謎の色"]) == []
+
+
+def test_master_brand():
+    assert master_brand(R, 9001, "x", None) == "FICTION WORKS"
+    assert master_brand(R, None, "フィクションワークス", None) == "FICTION WORKS"
+    assert master_brand(R, None, "ブランド登録なし", "NOID BRAND シャツ") == "NOID BRAND"
+    assert master_brand(R, 1234, "OTHER", "NOID BRAND シャツ") is None  # 他ブランドとして登録
+
+
+def test_model_from_name():
+    assert (
+        model_from_name(R, "FICTION WORKS パンツ FW-2210 オリーブ", ["FICTION WORKS"]) == "FW2210"
+    )
+    # ブランド名の一部（PIER77）は型番にしない
+    assert model_from_name(R, "DUMMY PIER77 ジャケット DP-5501", ["DUMMY PIER77"]) == "DP5501"
+    # 型番らしき語が2つ以上なら決めない
+    assert model_from_name(R, "FICTION WORKS FW-2210 × FW-3310 セット", ["FICTION WORKS"]) is None
+    assert model_from_name(R, "FICTION WORKS パンツ", ["FICTION WORKS"]) is None
+
+
+def test_sale_info():
+    from app.normalize_extra import sale_info
+    from app.providers.yahoo import YPriceLabel
+
+    lab = YPriceLabel.model_validate(
+        {"defaultPrice": 20000, "discountedPrice": 15000, "periodEnd": 1900000000}
+    )
+    s = sale_info(15000, lab, "パンツ")
+    assert s.kind == "sale" and s.discount_rate == 25 and s.period_end.year == 2030
+    below = sale_info(
+        8000, YPriceLabel.model_validate({"defaultPrice": 8000, "fixedPrice": 10000}), "x"
+    )
+    assert below.kind == "below_list" and below.discount_rate == 20
+    assert sale_info(
+        10000, YPriceLabel.model_validate({"fixedPrice": 10000}), "【SALE】シャツ"
+    ).kind == ("label_only")
+    assert sale_info(10000, YPriceLabel.model_validate({"fixedPrice": 10000}), "シャツ") is None
+    assert sale_info(10000, None, "シャツ 30%OFF").discount_rate is None  # 表記だけでは率を作らない

@@ -14,6 +14,12 @@ from psycopg.types.json import Jsonb
 
 from app.models.product import Product
 
+
+def _sale_columns(product: Product) -> tuple:
+    s = product.sale
+    return (s.kind, s.discount_rate, s.period_end) if s else (None, None, None)
+
+
 # 重複まとめの判断記録の保持日数（2026-12-10 ユーザー判断: 商品の7日より長く残してよい）
 DECISION_RETENTION_DAYS = 180
 
@@ -133,8 +139,10 @@ class Repository:
                     INSERT INTO products
                         (source, source_product_id, brand, brand_id, shop_id, price,
                          condition, in_stock, product, raw_hit, first_seen_at, fetched_at,
-                         own_category_id, own_category_ids, gender)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         own_category_id, own_category_ids, gender, master_brand,
+                         sale_kind, discount_rate, sale_period_end)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s)
                     ON CONFLICT (source, source_product_id) DO UPDATE SET
                         brand = EXCLUDED.brand, brand_id = EXCLUDED.brand_id,
                         shop_id = EXCLUDED.shop_id, price = EXCLUDED.price,
@@ -142,7 +150,9 @@ class Repository:
                         product = EXCLUDED.product, raw_hit = EXCLUDED.raw_hit,
                         own_category_id = EXCLUDED.own_category_id,
                         own_category_ids = EXCLUDED.own_category_ids,
-                        gender = EXCLUDED.gender,
+                        gender = EXCLUDED.gender, master_brand = EXCLUDED.master_brand,
+                        sale_kind = EXCLUDED.sale_kind, discount_rate = EXCLUDED.discount_rate,
+                        sale_period_end = EXCLUDED.sale_period_end,
                         fetched_at = GREATEST(products.fetched_at, EXCLUDED.fetched_at)
                     """,
                     (
@@ -161,6 +171,8 @@ class Repository:
                         product.own_category.id if product.own_category else None,
                         product.own_category_ids,
                         product.gender,
+                        product.master_brand,
+                        *_sale_columns(product),
                     ),
                 )
                 position += 1
@@ -250,7 +262,8 @@ class Repository:
             conn.execute(
                 """
                 UPDATE products SET product = %s, own_category_id = %s,
-                    own_category_ids = %s, gender = %s
+                    own_category_ids = %s, gender = %s, master_brand = %s,
+                    sale_kind = %s, discount_rate = %s, sale_period_end = %s
                 WHERE source = %s AND source_product_id = %s
                 """,
                 (
@@ -258,6 +271,8 @@ class Repository:
                     product.own_category.id if product.own_category else None,
                     product.own_category_ids,
                     product.gender,
+                    product.master_brand,
+                    *_sale_columns(product),
                     source,
                     sid,
                 ),
@@ -268,6 +283,15 @@ class Repository:
         *,
         terms: list[str] | None = None,
         brand_ids: list[int] | None = None,
+        brands: list[str] | None = None,
+        brand_unknown: bool = False,
+        sale: str | None = None,
+        material: str | None = None,
+        fabric: str | None = None,
+        color: str | None = None,
+        hem: float | None = None,
+        thigh: float | None = None,
+        include_unknown: bool = True,
         shop_id: str | None = None,
         category: str | None = None,
         gender: str | None = None,
@@ -294,9 +318,63 @@ class Repository:
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             args += [like, like, like]
+        # ブランド: Yahoo! のID か マスタの正式名 のどちらかに当たれば対象
+        brand_or = []
         if brand_ids:
-            where.append("brand_id = ANY(%s)")
+            brand_or.append("brand_id = ANY(%s)")
             args.append(list(brand_ids))
+        if brands:
+            brand_or.append("master_brand = ANY(%s)")
+            args.append(list(brands))
+        if brand_or:
+            where.append("(" + " OR ".join(brand_or) + ")")
+        if brand_unknown:
+            # Yahoo! でブランド未登録（空欄・「ブランド登録なし」）。ブランドは商品名から判定
+            where.append("coalesce(brand, '') IN ('', 'ブランド登録なし')")
+        # セール期間が終わったものは除く（期間のないものは対象）
+        active = "(sale_period_end IS NULL OR sale_period_end > now())"
+        if sale == "price":  # 価格の根拠がある（セール価格 or 定価より安い）
+            where.append(f"sale_kind IN ('sale', 'below_list') AND {active}")
+        elif sale == "any":  # 商品名の「SALE」表記だけのものも含む
+            where.append(f"sale_kind IS NOT NULL AND {active}")
+        # 抽出情報の一致・不明を全件検索で判定し、ページ分割より前に適用する。
+        for value, field, status, key in (
+            (material, "materials", "materials_status", "material"),
+            (fabric, "fabric_structure", "fabric_structure_status", "name"),
+        ):
+            if value:
+                match = (
+                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(product->'{field}') x "
+                    f"WHERE x->>'{key}' = %s)"
+                )
+                known = f"coalesce(product->>'{status}', 'unknown') = 'found'"
+                where.append(f"(({known} AND {match})" + (f" OR NOT ({known}))" if include_unknown else ")"))
+                args.append(value)
+        if color:
+            match = (
+                "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
+                "coalesce(product->'colors', '[]'::jsonb) || "
+                "coalesce(product->'color_families', '[]'::jsonb) || "
+                "jsonb_build_array(coalesce(product->>'product_name', ''))) x "
+                "WHERE position(lower(%s) in lower(x)) > 0)"
+            )
+            unknown = "jsonb_array_length(coalesce(product->'colors', '[]'::jsonb)) = 0"
+            where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))
+            args.append(color)
+        for field, limit in (("hem_width_cm", hem), ("thigh_width_cm", thigh)):
+            if limit is None:
+                continue
+            numeric = f"jsonb_typeof(m->'{field}') = 'number'"
+            match = (
+                "EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "
+                f"WHERE {numeric} AND (m->>'{field}')::numeric <= %s)"
+            )
+            unknown = (
+                "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "
+                f"WHERE {numeric})"
+            )
+            where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))
+            args.append(limit)
         if shop_id:
             where.append("shop_id = %s")
             args.append(shop_id)
@@ -322,12 +400,18 @@ class Repository:
             "new": "fetched_at DESC, source_product_id",
             "+price": "price ASC NULLS LAST, source_product_id",
             "-price": "price DESC NULLS LAST, source_product_id",
+            "-discount": "discount_rate DESC NULLS LAST, fetched_at DESC, source_product_id",
+            # 値引き中（価格の根拠あり・期間内）を先に、その中を価格の安い順
+            "+sale": "(sale_kind IN ('sale', 'below_list') AND (sale_period_end IS NULL "
+            "OR sale_period_end > now())) IS TRUE DESC, price ASC NULLS LAST, source_product_id",
         }[sort]
         cond = " AND ".join(where)
         gk = "coalesce('g' || group_id, 'p' || source_product_id)"
         # 条件に合う出品を、グループごとに数える（最安の出品が代表）
         ranked = (
-            f"SELECT product, price, fetched_at, source_product_id, group_id, {gk} AS gk, "  # noqa: S608
+            f"SELECT product, price, fetched_at, source_product_id, group_id, discount_rate, "  # noqa: S608
+            "sale_kind, sale_period_end, "
+            f"{gk} AS gk, "
             f"row_number() OVER (PARTITION BY {gk} ORDER BY price ASC NULLS LAST, "
             "fetched_at DESC, source_product_id) AS rn, "
             f"count(*) OVER (PARTITION BY {gk}) AS offers, "
@@ -358,6 +442,14 @@ class Repository:
             latest,
             info,
         )
+
+    def master_brand_counts(self) -> dict[str, int]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT master_brand, count(*) FROM products WHERE master_brand IS NOT NULL "
+                "GROUP BY 1"
+            ).fetchall()
+        return dict(rows)
 
     def brand_counts(self) -> dict[int, int]:
         with self.connect() as conn:
@@ -404,7 +496,7 @@ class Repository:
                 "SELECT source || ':' || source_product_id, brand_id, brand, "
                 "product->>'product_name', product->>'model_number', product->>'jan_code', "
                 "price, condition, own_category_id, shop_id, "
-                "product->>'image_url' FROM products"
+                "product->>'image_url', product->>'model_number_source' FROM products"
             ).fetchall()
 
     def group_decisions(self) -> dict[tuple[str, str], str]:

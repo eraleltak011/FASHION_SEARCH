@@ -5,6 +5,13 @@ from datetime import datetime
 from app.category_master import CategoryMaster, get_master
 from app.extraction import extract_all
 from app.models.product import Product
+from app.normalize_extra import (
+    brand_resolver,
+    color_families,
+    master_brand,
+    model_from_name,
+    sale_info,
+)
 from app.providers.yahoo import YHit, to_product
 
 
@@ -36,5 +43,14 @@ def build_product(
     p.fabric_structure, p.fabric_structure_status = ex.fabric_structure, ex.fabric_structure_status
     p.measurements, p.measurements_status = ex.measurements, ex.measurements_status
     p.model_number, p.colors = ex.model_number, ex.colors
+    p.color_families = color_families(ex.colors)
+    p.sale = sale_info(hit.price, hit.price_label, hit.name)
+    resolver = brand_resolver()
+    brand_names = [b.name for b in [hit.brand, *hit.parent_brands] if b and b.name]
+    p.master_brand = master_brand(resolver, p.brand_id, p.brand, hit.name)
+    if p.model_number:
+        p.model_number_source = "text"
+    elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
+        p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master)
     return p

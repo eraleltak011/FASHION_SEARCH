@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>服検索</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261210-5">
-  <script src="/static/app.js?v=20261210-5" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=20261210-6">
+  <script src="/static/app.js?v=20261210-refine-all-1" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -14,102 +14,128 @@
   </header>
 
   <main>
-    <form id="search-form" class="panel" autocomplete="off">
-      <h2>検索条件 <span class="hint">保存済みデータから検索</span></h2>
-
-      <div class="row">
+    <form id="search-form" class="panel search-panel" autocomplete="off">
+      <h2 class="visually-hidden">検索</h2>
+      <div class="search-bar">
         <label class="field grow">
-          <span>キーワード</span>
-          <input type="search" name="q" maxlength="100" placeholder="例: パンツ、カーゴ、スウェット">
+          <span class="visually-hidden">キーワード</span>
+          <input type="search" name="q" maxlength="100" placeholder="キーワード（例: カーゴ）">
         </label>
+        <button type="submit" id="search-button">検索</button>
       </div>
+      <div class="filter-bar">
+        <button type="button" class="filter-open secondary" id="filter-open" aria-controls="search-options" aria-expanded="false">
+          検索条件<span class="filter-count" id="filter-count" hidden></span>
+        </button>
+        <p class="active-filters" id="active-filters" aria-live="polite"></p>
+      </div>
+      <span id="status" class="status" role="status" aria-live="polite"></span>
 
-      <button type="button" class="filter-open secondary" id="filter-open" aria-controls="search-options" aria-expanded="false">検索条件を指定</button>
       <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
       <div class="search-options" id="search-options" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
-      <div class="drawer-header"><h2 id="drawer-title">検索条件</h2><button type="button" class="drawer-close secondary" id="filter-close" aria-label="検索条件を閉じる">閉じる</button></div>
-      <details class="brand-details">
-      <summary>ブランドから探す <span class="hint">複数選択できます</span></summary>
-      <fieldset class="field">
-        <legend class="visually-hidden">ブランド</legend>
-        <input type="hidden" name="brand" id="selected-card-brand">
-        <div id="brand-list" class="chips"><span class="muted">読み込み中…</span></div>
-      </fieldset>
-      </details>
+        <div class="drawer-header">
+          <h2 id="drawer-title">検索条件</h2>
+          <button type="button" class="drawer-close secondary" id="filter-close" aria-label="検索条件を閉じる">閉じる</button>
+        </div>
 
-      <div class="row">
-        <label class="field">
-          <span>性別</span>
-          <select id="gender" name="gender">
-            <option value="">すべて</option>
-            <option value="men" selected>メンズ</option>
-            <option value="women">レディース</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>カテゴリ</span>
-          <select id="category-group">
-            <option value="">すべて</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>詳細カテゴリ</span>
-          <select id="category-detail" disabled>
-            <option value="">すべて</option>
-          </select>
-        </label>
-      </div>
+        <section class="drawer-section">
+          <h3>カテゴリ</h3>
+          <div class="row">
+            <label class="field">
+              <span>性別</span>
+              <select id="gender" name="gender">
+                <option value="">すべて</option>
+                <option value="men" selected>メンズ</option>
+                <option value="women">レディース</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>カテゴリ</span>
+              <select id="category-group">
+                <option value="">すべて</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>詳細カテゴリ</span>
+              <select id="category-detail" disabled>
+                <option value="">すべて</option>
+              </select>
+            </label>
+          </div>
+        </section>
 
-      <div class="row">
-        <label class="field">
-          <span>店舗</span>
-          <select name="seller_id" id="shop-select">
-            <option value="">すべての店舗</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>状態</span>
-          <select name="condition">
-            <option value="new" selected>新品</option>
-            <option value="used">中古</option>
-            <option value="">指定なし</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>並び順</span>
-          <select name="sort">
-            <option value="new">取得が新しい順</option>
-            <option value="+price">価格が安い順</option>
-            <option value="-price">価格が高い順</option>
-          </select>
-        </label>
-        <label class="field narrow">
-          <span>価格（下限）</span>
-          <input type="number" name="price_from" min="0" step="1000" placeholder="円">
-        </label>
-        <label class="field narrow">
-          <span>価格（上限）</span>
-          <input type="number" name="price_to" min="0" step="1000" placeholder="円">
-        </label>
-        <label class="check">
-          <input type="checkbox" name="in_stock" checked> 在庫ありのみ
-        </label>
-        <label class="check">
-          <input type="checkbox" name="grouped" checked> 同じ商品をまとめる
-        </label>
-      </div>
+        <section class="drawer-section">
+          <details class="brand-details">
+            <summary>ブランド <span class="hint">複数選択できます</span></summary>
+            <fieldset class="field">
+              <legend class="visually-hidden">ブランド</legend>
+              <input type="hidden" name="brand" id="selected-card-brand">
+              <div id="brand-list" class="chips"><span class="muted">読み込み中…</span></div>
+            </fieldset>
+          </details>
+          <label class="check">
+            <input type="checkbox" name="brand_unknown"> Yahoo!でブランド未登録の商品のみ
+          </label>
+        </section>
 
-      <button type="button" id="filter-apply">この条件で検索</button>
-      </div>
-      <div class="actions">
-        <button type="submit" id="search-button">検索</button>
-        <span id="status" class="status" role="status" aria-live="polite"></span>
+        <section class="drawer-section">
+          <h3>価格・セール</h3>
+          <div class="row">
+            <label class="field narrow">
+              <span>下限（円）</span>
+              <input type="number" name="price_from" min="0" step="1000" inputmode="numeric">
+            </label>
+            <label class="field narrow">
+              <span>上限（円）</span>
+              <input type="number" name="price_to" min="0" step="1000" inputmode="numeric">
+            </label>
+            <label class="field">
+              <span>セール</span>
+              <select name="sale">
+                <option value="">指定なし</option>
+                <option value="price">値引きあり（価格で確認できるもの）</option>
+                <option value="any">SALE表記も含める</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="drawer-section">
+          <h3>店舗・状態</h3>
+          <div class="row">
+            <label class="field">
+              <span>店舗</span>
+              <select name="seller_id" id="shop-select">
+                <option value="">すべての店舗</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>状態</span>
+              <select name="condition">
+                <option value="new" selected>新品</option>
+                <option value="used">中古</option>
+                <option value="">指定なし</option>
+              </select>
+            </label>
+          </div>
+          <label class="check">
+            <input type="checkbox" name="in_stock" checked> 在庫ありのみ
+          </label>
+          <label class="check">
+            <input type="checkbox" name="grouped" checked> 同じ商品をまとめる
+          </label>
+        </section>
+
+        <div class="drawer-footer">
+          <button type="button" class="secondary" id="filter-reset">条件をクリア</button>
+          <button type="button" id="filter-apply">この条件で検索</button>
+        </div>
       </div>
     </form>
 
     <details class="panel" id="refine-panel">
-      <summary class="refine-title">表示中の商品をさらに絞り込む <span class="hint">素材・サイズなど</span></summary>
-      <p class="note">読み込み済みの商品に適用します。商品説明からの自動抽出のため、精度は限定的です。</p>
+      <summary class="refine-title">商品をさらに絞り込む <span class="hint">素材・サイズなど</span></summary>
+      <p class="note">保存済みの全商品に適用します。商品説明からの自動抽出のため、精度は限定的です。</p>
       <div class="row">
         <label class="field">
           <span>素材</span>
@@ -125,7 +151,7 @@
         </label>
         <label class="field">
           <span>カラー</span>
-          <input type="text" id="f-color" maxlength="20" placeholder="例: ブラック">
+          <input type="text" id="f-color" maxlength="20" placeholder="例: 黒 / 紺 / ブラック">
         </label>
         <label class="field narrow">
           <span>裾幅（以下, cm）</span>
@@ -153,10 +179,20 @@
 
     <section id="results-section" hidden>
       <div class="summary-row">
-        <div id="summary" class="summary"></div>
-        <div class="freshness">
-          <span id="freshness"></span>
+        <div>
+          <div id="summary" class="summary"></div>
+          <div class="freshness"><span id="freshness"></span></div>
         </div>
+        <label class="sort-field">
+          <span>並び順</span>
+          <select name="sort" form="search-form" id="sort-select">
+            <option value="new">取得が新しい順</option>
+            <option value="+price">価格が安い順</option>
+            <option value="-price">価格が高い順</option>
+            <option value="+sale">セール中を安い順</option>
+            <option value="-discount">割引率が高い順</option>
+          </select>
+        </label>
       </div>
       <div id="results" class="grid"></div>
       <div class="actions center">

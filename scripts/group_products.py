@@ -29,9 +29,9 @@ def main() -> int:
     resolver = BrandResolver(brands)
     rows = repo.grouping_rows()
     items, extra = [], {}
-    for key, bid, brand, name, model, jan, price, cond, cat, shop, image in rows:
+    for key, bid, brand, name, model, jan, price, cond, cat, shop, image, msrc in rows:
         top = master.group(cat) if cat and cat in master.nodes else None
-        items.append(Item(key, bid, brand, name, model, jan, price, cond, top, shop))
+        items.append(Item(key, bid, brand, name, model, jan, price, cond, top, shop, msrc))
         extra[key] = (brand, name, model, price, shop, image)
     decisions = repo.group_decisions()
     result = build_groups(items, resolver, decisions)

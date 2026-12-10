@@ -86,6 +86,21 @@ class YSeller(_Lenient):
     is_best_seller: bool | None = Field(default=None, alias="isBestSeller")
 
 
+class YPriceLabel(_Lenient):
+    """priceLabel（仕様 2026-12-10 確認。docs/api-specification.md）"""
+
+    taxable: bool | None = None  # 税込み価格かどうか
+    default_price: int | None = Field(default=None, alias="defaultPrice")  # 通常価格
+    discounted_price: int | None = Field(default=None, alias="discountedPrice")  # セール価格
+    fixed_price: int | None = Field(
+        default=None, alias="fixedPrice"
+    )  # 定価（メーカー小売希望価格）
+    period_start: int | None = Field(
+        default=None, alias="periodStart"
+    )  # セール期間開始（UNIX時刻）
+    period_end: int | None = Field(default=None, alias="periodEnd")  # セール期間終了（UNIX時刻）
+
+
 class YHit(_Lenient):
     index: int | None = None
     name: str | None = None
@@ -97,6 +112,7 @@ class YHit(_Lenient):
     in_stock: bool | None = Field(default=None, alias="inStock")
     jan_code: str | None = Field(default=None, alias="janCode")
     price: int | None = None
+    price_label: YPriceLabel | None = Field(default=None, alias="priceLabel")
     image: YImage | None = None
     ex_image: YExImage | None = Field(default=None, alias="exImage")
     genre_category: YIdName | None = Field(default=None, alias="genreCategory")

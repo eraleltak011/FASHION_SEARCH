@@ -13,7 +13,7 @@ import secrets
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import psycopg
 import yaml
@@ -203,7 +203,7 @@ def options() -> Options:
         repo = get_service().repo
         repo.seed_brand_tags(brands_doc["brands"])
         tags = repo.brand_tags()
-        counts = repo.brand_counts()
+        counts = repo.master_brand_counts()
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
         tags = {}
@@ -216,10 +216,11 @@ def options() -> Options:
                 group=b.get("group"),
                 tags=tags.get(b["name"], [b["group"]] if b.get("group") else []),
                 priority=b.get("priority", "normal"),
-                count=sum(counts.get(i, 0) for i in b["yahoo_brand_ids"]),
+                count=counts.get(b["name"], 0),
             )
+            # ID のないブランドも、保存済みの商品があれば選べる（正式名 master_brand で絞り込む）
             for b in brands_doc["brands"]
-            if b.get("yahoo_brand_ids")
+            if b.get("yahoo_brand_ids") or counts.get(b["name"])
         ],
         shops=[
             ShopOption(name=s["name"], seller_id=s["yahoo_seller_id"])
@@ -287,6 +288,9 @@ def _parse_ids(raw: str | None, name: str = "brand_ids", limit: int = 200) -> tu
 def api_search(
     q: str | None = Query(default=None, max_length=100),
     brand_ids: str | None = Query(default=None, max_length=2000, description="例: 12162,41846"),
+    brand: Annotated[
+        list[str] | None, Query(max_length=200, description="マスタのブランド正式名（複数可）")
+    ] = None,
     category: str | None = Query(
         default=None, max_length=40, pattern=r"^[a-z0-9_]+$", description="独自カテゴリID"
     ),
@@ -296,7 +300,15 @@ def api_search(
     in_stock: bool | None = None,
     price_from: int | None = Query(default=None, ge=0),
     price_to: int | None = Query(default=None, ge=0),
-    sort: Literal["new", "+price", "-price"] = "new",
+    sort: Literal["new", "+price", "-price", "-discount", "+sale"] = "new",
+    brand_unknown: bool = False,
+    sale: Literal["price", "any"] | None = None,
+    material: str | None = Query(default=None, max_length=40),
+    fabric: str | None = Query(default=None, max_length=40),
+    color: str | None = Query(default=None, max_length=20),
+    hem: float | None = Query(default=None, ge=0, le=1000),
+    thigh: float | None = Query(default=None, ge=0, le=1000),
+    include_unknown: bool = True,
     start: int = Query(default=1, ge=1, le=100_000),
     results: int = Query(default=30, ge=1, le=100),
     grouped: bool = True,
@@ -310,6 +322,11 @@ def api_search(
         total, products, latest, groups = get_service().repo.search_products(
             terms=terms,
             brand_ids=ids,
+            brands=[b[:80] for b in brand or [] if b][:200],
+            brand_unknown=brand_unknown,
+            sale=sale,
+            material=material, fabric=fabric, color=color, hem=hem, thigh=thigh,
+            include_unknown=include_unknown,
             shop_id=seller_id,
             category=category,
             gender=gender,

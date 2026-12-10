@@ -22,6 +22,8 @@ const PAGE_SIZE = 30;
 
 const $ = (sel) => document.querySelector(sel);
 let CATEGORY_TREE = [];
+let searchController = null;
+let refineTimer = null;
 
 const state = {
   params: null, products: [], groups: {}, total: 0, nextStart: 1, loading: false, fetchedAt: null,
@@ -70,7 +72,8 @@ async function loadOptions() {
       const chips = el("div", { class: "chips" });
       for (const b of brands) {
         const label = el("label", { class: b.priority === "normal" ? "chip" : "chip featured" });
-        const input = el("input", { type: "checkbox", name: "brand", value: b.brand_ids.join(",") });
+        // 値はマスタの正式名（ID のないブランドも絞り込める）
+        const input = el("input", { type: "checkbox", name: "brand", value: b.name });
         input.checked = groupInput.checked;
         label.append(input, el("span", {}, b.count ? `${b.name} (${b.count})` : b.name));
         chips.append(label);
@@ -131,25 +134,29 @@ function buildParams(form) {
   const q = (fd.get("q") || "").trim();
   if (q) p.set("q", q);
   const brands = fd.getAll("brand").filter(Boolean);
-  if (brands.length) p.set("brand_ids", [...new Set(brands.flatMap((value) => value.split(",")))].join(","));
+  // 数字（カンマ区切り）は Yahoo! のブランドID、それ以外はマスタの正式名
+  const ids = brands.filter((v) => /^[\d,]+$/.test(v));
+  if (ids.length) p.set("brand_ids", [...new Set(ids.flatMap((value) => value.split(",")))].join(","));
+  for (const name of new Set(brands.filter((v) => !/^[\d,]+$/.test(v)))) p.append("brand", name);
   const cat = selectedCategory();
   if (cat) p.set("category", cat);
   const gender = $("#gender").value;
   if (gender) p.set("gender", gender);
-  for (const key of ["seller_id", "condition", "sort", "price_from", "price_to"]) {
+  for (const key of ["seller_id", "condition", "sort", "price_from", "price_to", "sale"]) {
     const v = (fd.get(key) || "").trim();
     if (v) p.set(key, v);
   }
   if (fd.get("in_stock")) p.set("in_stock", "true");
   if (!fd.get("grouped")) p.set("grouped", "false");
+  if (fd.get("brand_unknown")) p.set("brand_unknown", "true");
   p.set("results", String(PAGE_SIZE));
   return p;
 }
 
-async function fetchPage(params, start) {
+async function fetchPage(params, start, signal) {
   const p = new URLSearchParams(params);
   p.set("start", String(start));
-  const res = await fetch(`/api/search?${p.toString()}`);
+  const res = await fetch(`/api/search?${p.toString()}`, { signal });
   let body = null;
   try { body = await res.json(); } catch { /* 本文なし */ }
   if (!res.ok) {
@@ -161,18 +168,63 @@ async function fetchPage(params, start) {
   return body;
 }
 
-async function runSearch(append) {
-  if (state.loading) return;
-  const params = append ? state.params : buildParams($("#search-form"));
+// 指定中の検索条件を、ボタンの件数と一覧の短い文に出す（初期値のものは数えない）
+function updateFilterSummary() {
+  const form = $("#search-form");
+  const fd = new FormData(form);
+  const labels = [];
+  const text = (sel) => (sel && sel.value ? sel.options[sel.selectedIndex].text : "");
+  const brands = fd.getAll("brand").filter(Boolean);
+  if (brands.length) labels.push(brands.length === 1 ? brands[0] : `ブランド ${brands.length}件`);
+  if (fd.get("brand_unknown")) labels.push("ブランド未登録");
+  const cat = $("#category-detail").value ? text($("#category-detail")) : text($("#category-group"));
+  if (cat) labels.push(cat);
+  const gender = $("#gender").value;
+  if (gender !== "men") labels.push(gender ? text($("#gender")) : "性別すべて");
+  const pf = fd.get("price_from"), pt = fd.get("price_to");
+  if (pf || pt) labels.push(`¥${pf || "0"}〜${pt ? `¥${pt}` : ""}`);
+  if (fd.get("sale")) labels.push(fd.get("sale") === "price" ? "値引きあり" : "SALE表記含む");
+  if (fd.get("seller_id")) labels.push(text($("#shop-select")));
+  if (fd.get("condition") !== "new") labels.push(fd.get("condition") ? "中古" : "状態指定なし");
+  if (!fd.get("in_stock")) labels.push("在庫なしも表示");
+  if (!fd.get("grouped")) labels.push("まとめない");
+  const count = $("#filter-count");
+  count.hidden = !labels.length;
+  count.textContent = labels.length ? String(labels.length) : "";
+  $("#active-filters").textContent = labels.length ? labels.join(" ・ ") : "メンズ・新品・在庫あり";
+}
+
+function addRefinements(params) {
+  const f = readFilters();
+  for (const key of ["material", "fabric", "color", "hem", "thigh"]) {
+    params.delete(key);
+    if (f[key] !== "" && f[key] !== null) params.set(key, String(f[key]));
+  }
+  params.set("include_unknown", String(f.includeUnknown));
+  return params;
+}
+
+async function runSearch(append, refineOnly = false) {
+  if (append && state.loading) return;
+  clearTimeout(refineTimer);
+  if (searchController) searchController.abort();
+  const controller = new AbortController();
+  searchController = controller;
+  if (!append && !refineOnly) updateFilterSummary();
+  const params = append ? state.params : addRefinements(
+    refineOnly && state.params ? new URLSearchParams(state.params) : buildParams($("#search-form")),
+  );
+  const filters = append ? state.filters : readFilters();
   state.loading = true;
   $("#search-button").disabled = true;
   $("#more-button").disabled = true;
   setStatus(append ? "続きを読み込み中…" : "検索中…");
   try {
     const start = append ? state.nextStart : 1;
-    const data = await fetchPage(params, start);
+    const data = await fetchPage(params, start, controller.signal);
     if (!append) {
       state.params = params;
+      state.filters = filters;
       state.products = [];
       state.groups = {};
     }
@@ -184,8 +236,10 @@ async function runSearch(append) {
     setStatus("");
     render();
   } catch (e) {
-    setStatus(e.message, true);
+    if (e.name !== "AbortError") setStatus(e.message, true);
   } finally {
+    if (searchController !== controller) return;
+    searchController = null;
     state.loading = false;
     $("#search-button").disabled = false;
     $("#more-button").disabled = false;
@@ -220,7 +274,7 @@ function evaluate(p, f) {
     else results.push(p.fabric_structure.some((x) => x.name === f.fabric) ? "match" : "no");
   }
   if (f.color) {
-    const hay = [...p.colors, p.product_name || ""].join(" ").toLowerCase();
+    const hay = [...p.colors, ...(p.color_families || []), p.product_name || ""].join(" ").toLowerCase();
     if (hay.includes(f.color)) results.push("match");
     else results.push(p.colors.length ? "no" : "unknown");
   }
@@ -237,7 +291,7 @@ function evaluate(p, f) {
 
 // ------------------------------------------------------------------ 描画
 function render() {
-  const f = readFilters();
+  const f = state.filters || readFilters();
   const showImages = $("#show-images").checked;
   const container = $("#results");
   container.replaceChildren();
@@ -245,8 +299,6 @@ function render() {
   let unknownShown = 0;
   for (const p of state.products) {
     const verdict = evaluate(p, f);
-    if (verdict === "no") continue;
-    if (verdict === "unknown" && !f.includeUnknown) continue;
     if (verdict === "unknown") unknownShown += 1;
     container.append(renderCard(p, verdict, showImages));
     shown += 1;
@@ -301,22 +353,23 @@ function renderCard(p, verdict, showImages) {
   }
 
   const brand = node.querySelector(".brand");
-  if (p.brand && Number.isInteger(p.brand_id)) {
-    const button = el("button", { type: "button", class: "brand-link" }, p.brand);
+  // Yahoo! でブランド未登録（p.brand が空）でも、マスタのブランドが判定できていればリンクにする
+  if (p.master_brand || (p.brand && Number.isInteger(p.brand_id))) {
+    const button = el("button", { type: "button", class: "brand-link" }, p.master_brand || p.brand);
     button.addEventListener("click", () => {
       for (const input of $("#brand-list").querySelectorAll("input")) {
         input.checked = false;
         input.indeterminate = false;
       }
       const matching = [...$("#brand-list").querySelectorAll('input[name="brand"]')]
-        .filter((input) => input.value.split(",").includes(String(p.brand_id)));
+        .filter((input) => input.value === p.master_brand);
       if (matching.length) {
         for (const input of matching) {
           input.checked = true;
           input.dispatchEvent(new Event("change", { bubbles: true }));
         }
       } else {
-        $("#selected-card-brand").value = String(p.brand_id);
+        $("#selected-card-brand").value = p.master_brand || String(p.brand_id);
       }
       $("#search-form").elements.q.value = "";
       $("#search-form").requestSubmit();
@@ -324,9 +377,10 @@ function renderCard(p, verdict, showImages) {
     });
     brand.append(button);
   } else {
-    brand.textContent = p.brand || "ブランド不明";
+    brand.textContent = p.master_brand || p.brand || "ブランド不明";
   }
   const badges = node.querySelector(".badges");
+  renderSaleBadge(badges, p);
   if (p.condition === "used") badges.append(el("span", { class: "badge warn" }, "中古"));
   if (p.availability && p.availability.item_in_stock === false) {
     badges.append(el("span", { class: "badge warn" }, "在庫なし"));
@@ -338,8 +392,7 @@ function renderCard(p, verdict, showImages) {
   if (p.product_url && isHttps(p.product_url)) a.href = p.product_url;
   else a.removeAttribute("target");
 
-  node.querySelector(".price").textContent =
-    typeof p.price === "number" ? `¥${p.price.toLocaleString()}` : "価格不明";
+  renderPrice(node.querySelector(".price"), p);
   node.querySelector(".shop").textContent = (p.shop && p.shop.name) || "";
   renderOffers(node.querySelector(".offers"), p);
 
@@ -357,7 +410,7 @@ function renderCard(p, verdict, showImages) {
   addAttr("型番", p.model_number);
   addAttr("素材", p.materials.map(formatMaterial).join("、"));
   addAttr("生地", p.fabric_structure.map((x) => FABRICS[x.name] || x.name).join("、"));
-  addAttr("カラー", p.colors.join("、"));
+  addAttr("カラー", [...new Set([...(p.color_families || []), ...p.colors])].join("、"));
   addAttr("サイズ別在庫", null);
 
   renderMeasurements(node.querySelector(".measure"), p);
@@ -374,6 +427,41 @@ function renderCard(p, verdict, showImages) {
     node.querySelector(".evidence").hidden = true;
   }
   return node;
+}
+
+// 価格。値引きの根拠がある場合は元の価格を打ち消し線で添える
+function renderPrice(box, p) {
+  if (typeof p.price !== "number") { box.textContent = "価格不明"; return; }
+  box.replaceChildren(el("span", { class: "price-now" }, `¥${p.price.toLocaleString()}`));
+  const s = p.sale;
+  if (!s || (s.period_end && new Date(s.period_end).getTime() < Date.now())) return;
+  const was = s.kind === "sale" ? s.regular_price : s.kind === "below_list" ? s.list_price : null;
+  if (typeof was === "number" && was > p.price) {
+    box.classList.add("on-sale");
+    box.append(
+      el("s", { class: "price-was", "aria-label": `元の価格 ${was.toLocaleString()}円` }, `¥${was.toLocaleString()}`),
+      el("span", { class: "price-off" }, `${s.discount_rate}%OFF`),
+    );
+  }
+}
+
+// セール表示。kind ごとに根拠が違うので文言を分ける（app/models/product.py SaleInfo）
+function renderSaleBadge(badges, p) {
+  const s = p.sale;
+  if (!s) return;
+  if (s.period_end && new Date(s.period_end).getTime() < Date.now()) return;  // 期間終了
+  const yen = (v) => `¥${v.toLocaleString()}`;
+  let text = "SALE表記";
+  let title = "商品名に SALE 等の表記があります（値引き額は不明）";
+  if (s.kind === "sale") {
+    text = "SALE";
+    title = `通常価格 ${yen(s.regular_price)} → セール価格 ${yen(s.sale_price)}`;
+    if (s.period_end) title += `（${new Date(s.period_end).toLocaleDateString("ja-JP")} まで）`;
+  } else if (s.kind === "below_list") {
+    text = "定価より安い";
+    title = `定価（メーカー小売希望価格） ${yen(s.list_price)}`;
+  }
+  badges.append(el("span", { class: "badge sale", title }, text));
 }
 
 // 同じ商品のほかの出品（scripts/group_products.py でまとめたもの）。開いたときに DB から読む
@@ -484,17 +572,37 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   $("#brand-list").addEventListener("change", () => { $("#selected-card-brand").value = ""; });
-  loadOptions().then(() => runSearch(false));  // 開いたら保存済みの新着を表示（APIは呼ばない）
+  $("#filter-reset").addEventListener("click", () => {
+    $("#search-form").reset();  // HTML の初期値（メンズ・新品・在庫あり・まとめる）に戻す
+    for (const input of $("#brand-list").querySelectorAll("input")) {
+      input.checked = false;
+      input.indeterminate = false;
+    }
+    $("#selected-card-brand").value = "";
+    fillDetail();
+    updateFilterSummary();
+  });
+  $("#search-form").addEventListener("change", updateFilterSummary);
+  $("#sort-select").addEventListener("change", () => runSearch(false));
+  loadOptions().then(() => { updateFilterSummary(); runSearch(false); });  // 開いたら保存済みの新着を表示（APIは呼ばない）
   $("#search-form").addEventListener("submit", (e) => {
     e.preventDefault();
     runSearch(false);
   });
   $("#more-button").addEventListener("click", () => runSearch(true));
   $("#category-group").addEventListener("change", fillDetail);
-  for (const id of ["#f-material", "#f-fabric", "#f-include-unknown", "#show-images"]) {
-    $(id).addEventListener("change", () => state.params && render());
+  const refineSearch = () => {
+    if (!state.params) return;
+    if (searchController) searchController.abort();
+    clearTimeout(refineTimer);
+    setStatus("絞り込み中…");
+    refineTimer = setTimeout(() => runSearch(false, true), 300);
+  };
+  for (const id of ["#f-material", "#f-fabric", "#f-include-unknown"]) {
+    $(id).addEventListener("change", refineSearch);
   }
+  $("#show-images").addEventListener("change", () => state.params && render());
   for (const id of ["#f-color", "#f-hem", "#f-thigh"]) {
-    $(id).addEventListener("input", () => state.params && render());
+    $(id).addEventListener("input", refineSearch);
   }
 });

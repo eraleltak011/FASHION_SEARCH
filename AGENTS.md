@@ -19,3 +19,6 @@
 ## 構成
 - 取得元ごとの処理は `app/providers/<name>.py` に分ける。共通の型は `app/providers/base.py`。
 - 正規化後のモデルは `app/models/product.py`。素材と生地構造は別の項目として扱う。
+
+## 収集作業
+- 商品収集を行う前に `docs/local/collection-policy.md`（ローカル専用・Git管理外）を読む。ファイルがない環境では収集を行わず、ユーザーに確認する。

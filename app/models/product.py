@@ -66,6 +66,23 @@ class Availability(BaseModel):
     by_color: Literal["unknown"] | dict[str, bool] = "unknown"
 
 
+class SaleInfo(BaseModel):
+    """セール情報。根拠の強い順に kind を決める（推測で割引率を作らない）。
+
+    - "sale":       priceLabel のセール価格 < 通常価格（セール期間つきのことが多い）
+    - "below_list": 価格 < 定価（メーカー小売希望価格）。店の値引き・アウトレット等
+    - "label_only": 商品名に「SALE」「%OFF」等とあるが、価格の根拠はない（割引率なし）
+    """
+
+    kind: Literal["sale", "below_list", "label_only"]
+    discount_rate: int | None = None  # 割引率（%）。基準は sale=通常価格 / below_list=定価
+    regular_price: int | None = None  # 通常価格（defaultPrice）
+    sale_price: int | None = None  # セール価格（discountedPrice）
+    list_price: int | None = None  # 定価（fixedPrice）
+    period_start: datetime | None = None
+    period_end: datetime | None = None
+
+
 class CategoryAssignment(BaseModel):
     """独自カテゴリマスタ（config/category_master.yaml）への割り当て結果。"""
 
@@ -85,13 +102,19 @@ class Product(BaseModel):
     brand_id: int | None = None
     product_name: str | None = None
     model_number: str | None = None
+    # 型番をどこから取ったか: "text"（説明文などの「品番:」表記）/ "name"（商品名の型番らしき語）
+    model_number_source: Literal["text", "name"] | None = None
     jan_code: str | None = None
+    # マスタ（config/brands.yaml）の正式名。brand は Yahoo! の登録のまま残す
+    master_brand: str | None = None
     category: str | None = None
     category_id: int | None = None
     category_path: list[str] = Field(default_factory=list)
     price: int | None = None
+    sale: SaleInfo | None = None
     condition: Literal["new", "used"] | None = None
-    colors: list[str] = Field(default_factory=list)
+    colors: list[str] = Field(default_factory=list)  # 本文の表記のまま（「BLACK」「ブラック」）
+    color_families: list[str] = Field(default_factory=list)  # 色の系統にまとめたもの（「黒」）
     materials: list[MaterialComponent] = Field(default_factory=list)
     materials_status: ExtractionStatus = "unknown"
     fabric_structure: list[FabricStructure] = Field(default_factory=list)

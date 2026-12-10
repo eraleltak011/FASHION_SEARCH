@@ -801,9 +801,14 @@ brands:
   - manufactures-japan
   - fukuraku-store
   - coneyisland-sapporo
-- name: CORONA UTILITY
+- name: CORONA   # 2026-12-10 ユーザー判断: CORONA UTILITY・FATIGUE SLACKS はサブラインとして CORONA にまとめる
   aliases:
   - CORONA UTILITY
+  - THE CORONA UTILITY
+  - コロナ・ユーティリティ
+  - CORONA FATIGUE SLACKS
+  - FATIGUE SLACKS   # CORONA のパンツのライン（商品名に CORONA がない出品もある）
+  - ファティーグスラックス
   group: work_military_denim
   priority: pick
   yahoo_brand_ids: []

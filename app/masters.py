@@ -19,6 +19,61 @@ def brand_key(text: str | None) -> str:
     return re.sub(r"[^0-9a-z぀-ヿ一-鿿]", "", t)
 
 
+# 商品名からブランドを探すとき、短い名前（キー5文字以下）は単語の区切りを必要とする
+# （「FATIGUE SLACKS」の中の UES、「Tsurugi」の中の URU などを拾わない）
+SHORT_NAME_LEN = 5
+# ブランド名と同じ綴りの一般語。後ろにこれらが続くときはブランドとみなさない（アラン柄のニット等）
+GENERIC_FOLLOWERS: dict[str, str] = {
+    "aran": r"\s*(?:柄|ケーブル|cable|knit|ニット|セーター|模様|編み)",
+    "アラン": r"\s*(?:柄|ケーブル|ニット|セーター|模様|編み)",
+}
+
+
+def _norm_text(text: str | None) -> str:
+    return unicodedata.normalize("NFKC", text or "").lower()
+
+
+def _alias_pattern(alias: str) -> re.Pattern[str] | None:
+    """短い別名用の正規表現（区切りつき）。長い別名は None（brand_key の部分一致で探す）。"""
+    key = brand_key(alias)
+    if len(key) > SHORT_NAME_LEN or len(key) < 2:
+        return None
+    t = _norm_text(alias).strip()
+    body = r"\s*".join(re.escape(ch) for ch in t if not ch.isspace())
+
+    def edge(ch: str, side: str) -> str:
+        if re.match(r"[a-z0-9]", ch):
+            cls = "[a-z0-9]"
+        elif re.match(r"[ァ-ヿ]", ch):
+            cls = "[ァ-ヿ]"
+        else:
+            return ""  # 漢字・ひらがなは区切りなし（「山と道」）
+        return f"(?<!{cls})" if side == "l" else f"(?!{cls})"
+
+    tail = f"(?!{GENERIC_FOLLOWERS[t]})" if t in GENERIC_FOLLOWERS else ""
+    return re.compile(edge(t[0], "l") + body + edge(t[-1], "r") + tail)
+
+
+class NameMatcher:
+    """商品名に入っているブランド名（別名）を探す。長い名前を優先する。"""
+
+    def __init__(self, aliases: dict[str, str]):
+        """aliases: 別名の表記 → 返す値（正式名のキーなど）"""
+        self.items: list[tuple[str, re.Pattern[str] | None, str]] = []
+        for alias, value in aliases.items():
+            key = brand_key(alias)
+            if len(key) >= 2 and (len(key) >= 3 or _alias_pattern(alias)):
+                self.items.append((key, _alias_pattern(alias), value))
+        self.items.sort(key=lambda x: len(x[0]), reverse=True)
+
+    def find(self, product_name: str | None) -> str | None:
+        key_text, text = brand_key(product_name), _norm_text(product_name)
+        for key, pat, value in self.items:
+            if pat.search(text) if pat else key in key_text:
+                return value
+        return None
+
+
 # ブランド未登録の商品で、これらを含むカテゴリは服ではないので残さない（同名の映画ソフト等）
 NON_APPAREL_GENRES = (
     "本、雑誌",
@@ -59,6 +114,7 @@ class Masters:
     brand_ids: frozenset[int]
     brand_names: frozenset[str]  # brand_key 済み
     brand_only_sellers: frozenset[str]  # 旧設定（現在は全店舗でマスタのブランドだけ保存する）
+    aliases: tuple[str, ...] = ()  # 別名の表記そのまま（商品名から探す用）
 
     def is_master_brand(self, brand_id: int | None, brand_name: str | None) -> bool:
         return (brand_id is not None and brand_id in self.brand_ids) or (
@@ -88,8 +144,13 @@ class Masters:
             return False
         if any(x in g for g in genre_names or [] for x in NON_APPAREL_GENRES):
             return False
-        name = brand_key(product_name)
-        return any(len(n) >= 3 and n in name for n in self.brand_names)
+        return self.matcher().find(product_name) is not None
+
+    def matcher(self) -> NameMatcher:
+        m = _MATCHERS.get(self.aliases)
+        if m is None:
+            m = _MATCHERS[self.aliases] = NameMatcher({a: a for a in self.aliases})
+        return m
 
     def keep_hit(self, hit: dict[str, Any]) -> bool:
         """API の hit（生JSON）を保存するか。"""
@@ -114,4 +175,8 @@ def load_masters(config_dir: Path = CONFIG) -> Masters:
             k for b in brands for a in [b["name"], *b.get("aliases", [])] if (k := brand_key(a))
         ),
         brand_only_sellers=frozenset(shops.get("brand_only_sellers") or []),
+        aliases=tuple(a for b in brands for a in [b["name"], *b.get("aliases", [])] if a),
     )
+
+
+_MATCHERS: dict[tuple[str, ...], NameMatcher] = {}

@@ -90,3 +90,24 @@ hits[]:
 | （使用中）カテゴリID取得（v1 `json/categorySearch`） | 2026-12-10 にカテゴリ絞り込みのため採用した。`category_id` を指定すると、そのカテゴリと直下の子カテゴリが返る。JSON は `{"ResultSet": {"0": {"Result": {"Categories": {"Current", "Children": {"0": .., "_container": "Child"}}}}}}` のように、配列ではなく数字キーのオブジェクトで返る。メンズファッション=2495、レディースファッション=2494（ファッション=13457 の子） |
 | genre_category_id の親子関係 | 2026-12-10 実APIで確認: 親カテゴリID（メンズボトムス、パンツ=36624）を指定すると、子カテゴリ（ジーンズ、ワーク、カーゴ等）の商品も返る。仕様書には記載なし |
 | 旧 v1 itemSearch | v3 が推奨されているため |
+
+
+## セール情報（priceLabel 等）
+
+- 確認日: 2026-12-10
+- URL: https://developer.yahoo.co.jp/webapi/shopping/v3/itemsearch.html （変更履歴の最新: 2026年7月31日「レスポンスフィールドの説明を追記しました」）
+
+| フィールド | 仕様の説明（原文） | このアプリでの扱い |
+|---|---|---|
+| hits/price | 価格 | 表示価格 |
+| hits/priceLabel/taxable | 税込み価格かどうか | 保存のみ |
+| hits/priceLabel/defaultPrice | 通常価格 | `SaleInfo.regular_price` |
+| hits/priceLabel/discountedPrice | セール価格 | `SaleInfo.sale_price`。通常価格より安ければ kind=`sale` |
+| hits/priceLabel/fixedPrice | 定価（メーカー小売希望価格） | `SaleInfo.list_price`。price がこれより安ければ kind=`below_list` |
+| hits/priceLabel/periodStart / periodEnd | セール期間開始／終了日時（タイムスタンプ） | `SaleInfo.period_start/end`。終了後は「セール」の絞り込み・表示から外す |
+| hits/premiumPrice ほか premium* | プレミアム会員価格・割引率・割引種別 | 使わない（会員向け価格のため） |
+| リクエスト is_discounted | セール対象商品に絞り込み | 未使用（収集で使う場合は要検討） |
+
+- 割引率で並べ替えるソートは API にない（sort は おすすめ・価格・レビュー数のみ）。並べ替えは保存済みデータで行う。
+- 商品名の「SALE」「%OFF」表記は店の記載で、価格の根拠がない。kind=`label_only` とし、割引率は作らない。
+- `premiumPriceStatus` はレスポンス例にのみあり、フィールド表に説明がない。

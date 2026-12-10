@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from app.masters import NO_BRAND, brand_key
+from app.masters import NO_BRAND, NameMatcher, brand_key
 
 # 候補にする商品名の類似度（文字3-gram の Jaccard 係数）と、価格の比の下限
 NAME_SIMILARITY = 0.55
@@ -49,6 +49,7 @@ class Item:
     condition: str | None
     category: str | None = None  # 独自カテゴリ（大分類の比較に使う）
     shop: str | None = None
+    model_source: str | None = None  # "name" なら商品名から補った型番（自動の型番一致には使わない）
 
 
 @dataclass(frozen=True)
@@ -95,15 +96,24 @@ class BrandResolver:
     def __init__(self, brands: Iterable[dict]):
         self.by_id: dict[int, str] = {}
         self.by_name: dict[str, str] = {}
+        self.display: dict[str, str] = {}  # 正式名のキー → 表示名（brands.yaml の name）
         for b in brands:
             canon = brand_key(b["name"])
+            self.display[canon] = b["name"]
             for i in b.get("yahoo_brand_ids") or []:
                 self.by_id[i] = canon
             for a in [b["name"], *(b.get("aliases") or [])]:
                 if k := brand_key(a):
                     self.by_name[k] = canon
-        # 商品名から探すときは長い名前から（「STEIN」より「SSSTEIN」を優先）
-        self._names = sorted((k for k in self.by_name if len(k) >= 3), key=len, reverse=True)
+        # 商品名から探すときは長い名前から（「STEIN」より「SSSTEIN」を優先）。短い名前は単語単位
+        self.matcher = NameMatcher(
+            {
+                a: brand_key(b["name"])
+                for b in brands
+                for a in [b["name"], *(b.get("aliases") or [])]
+                if a
+            }
+        )
 
     def resolve(self, item: Item) -> str | None:
         if item.brand_id is not None and item.brand_id in self.by_id:
@@ -112,11 +122,7 @@ class BrandResolver:
         if k in self.by_name:
             return self.by_name[k]
         if k in NO_BRAND:
-            name = brand_key(item.product_name)
-            for n in self._names:
-                if n in name:
-                    return self.by_name[n]
-            return None
+            return self.matcher.find(item.product_name)
         return f"other:{k}"
 
 
@@ -215,7 +221,8 @@ def build_groups(
     by_model: dict[tuple[str, str, str], list[str]] = defaultdict(list)
     for it in items:
         b, m = brand_of[it.key], norm_model(it.model_number)
-        if b and m:
+        # 商品名から補った型番はシリーズ名のことがあるので、ここでは使わない（下の4.で判定）
+        if b and m and it.model_source != "name":
             by_model[(b, m, it.condition or "")].append(it.key)
     for (b, m, cond), keys in by_model.items():
         link(sorted(keys), "model", f"model:{b}:{m}" + (":used" if cond == "used" else ""))
@@ -248,7 +255,10 @@ def build_groups(
     for (b, _cond), group_items in by_brand.items():
         words = [w for w, c in resolver.by_name.items() if c == b and len(w) >= 2]
         grams = {it.key: _name_grams(it.product_name, words) for it in group_items}
-        models = {it.key: norm_model(it.model_number) for it in group_items}
+        models = {
+            it.key: norm_model(it.model_number) if it.model_source != "name" else None
+            for it in group_items
+        }
         brand_tokens = {re.sub(r"[^0-9A-Z]", "", w.upper()) for w in words}
         raw_tokens = {it.key: name_model_tokens(it.product_name) for it in group_items}
         freq: Counter[str] = Counter(t for ts in raw_tokens.values() for t in ts)
@@ -258,7 +268,7 @@ def build_groups(
                 for t in raw_tokens[it.key]
                 if freq[t] <= MAX_TOKEN_ITEMS and not any(t in b for b in brand_tokens)
             )
-            | ({models[it.key]} - {None})
+            | ({models[it.key]} - {None} if it.model_source != "name" else frozenset())
             for it in group_items
         }
         n = len(group_items)

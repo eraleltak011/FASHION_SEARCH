@@ -85,3 +85,16 @@ def test_non_wear_genres_are_dropped_even_for_master_brands():
         "parentGenreCategories": [{"name": "アウトドア、釣り、旅行用品"}],
     }
     assert not m.keep_hit(tent)
+
+
+def test_short_brand_names_need_word_boundaries():
+    from app.masters import NameMatcher
+
+    m = NameMatcher({"UES": "ues", "URU": "uru", "ARAN": "aran", "アラン": "aran", "山と道": "ymt"})
+    assert m.find("CORONA FATIGUE SLACKS") is None  # 単語の途中の UES
+    assert m.find("Tsurugi Jacket") is None
+    assert m.find("UES デニム 400R") == "ues"
+    assert m.find("ARAN アラン F.2P PT") == "aran"
+    assert m.find("アラン柄ニットポンチョ") is None
+    assert m.find("aran knit cardigan") is None
+    assert m.find("【値下げ】山と道 UL Shirt") == "ymt"

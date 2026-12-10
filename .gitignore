@@ -19,6 +19,9 @@ data/*
 output/
 *.local.json
 
+# ローカル専用の運用メモ（収集方針など）。Gitには入れない
+docs/local/
+
 # OS / editor
 .DS_Store
 .idea/
