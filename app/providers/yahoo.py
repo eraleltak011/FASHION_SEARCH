@@ -347,11 +347,11 @@ class YahooShoppingProvider:
         self._sleep(min(delay, BACKOFF_MAX_SEC))
 
     def _backoff_rate_limited(self, attempt: int, retry_after: float | None) -> None:
-        delay = RATE_LIMIT_BACKOFF_SEC * (2**attempt)
+        delay = min(RATE_LIMIT_BACKOFF_SEC * (2**attempt), RATE_LIMIT_BACKOFF_MAX_SEC)
         if retry_after is not None:
             delay = max(delay, retry_after)
         logger.warning("yahoo itemSearch rate limited (429); waiting %.0f sec", delay)
-        self._sleep(min(delay, RATE_LIMIT_BACKOFF_MAX_SEC))
+        self._sleep(delay)
 
     @staticmethod
     def _json(response: httpx.Response) -> dict[str, Any]:

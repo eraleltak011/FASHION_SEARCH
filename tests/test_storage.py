@@ -105,18 +105,16 @@ def test_purge_removes_expired_rows_and_files(service, ok_payload):
             "UPDATE products SET fetched_at = %s", (datetime.now(UTC) - timedelta(days=8),)
         )
     counts = service.purge(retention_days=7)
-    assert counts == {"search_requests": 1, "products": 1, "group_decisions": 0, "raw_files": 1}
+    assert counts["search_requests"] == counts["products"] == counts["raw_files"] == 1
+    assert counts["group_decisions"] == 0
     assert service.repo.stats()["products"] == 0
     assert list(service.raw.iter_files()) == []
 
 
 def test_purge_keeps_recent(service):
-    assert service.purge(retention_days=7) == {
-        "search_requests": 0,
-        "products": 0,
-        "group_decisions": 0,
-        "raw_files": 0,
-    }
+    counts = service.purge(retention_days=7)
+    assert {"search_requests", "products", "raw_products", "raw_files"} <= set(counts)
+    assert not any(counts.values())
 
 
 @respx.mock

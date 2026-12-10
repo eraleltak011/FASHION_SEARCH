@@ -11,7 +11,7 @@
   商品名に同じ型番らしき語がある、または（別の店どうしで）商品名が似ていて価格も近い
                                            → 候補（自動ではまとめない）
   同じ店の中で名前が似ているだけの組（プリント違いなど）は候補にしない
-- 判断記録で「別」とされた組は候補に出さない
+- 判断記録で「別」とされた組は候補に出さない。ほかの商品を介した推移的な結合でも同じグループにしない
 
 新品と中古は同じグループにしない（価格比較が意味を持たないため）。
 """
@@ -168,8 +168,19 @@ def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
 
 
 class _UnionFind:
-    def __init__(self, keys: Iterable[str]):
+    """「別の商品」と判断された組（different）が同じグループに入る結合はしない。
+
+    A=B（JAN一致）, B=C（型番一致）でも A≠C と判断されていれば、A と C は推移的にもまとめない。
+    """
+
+    def __init__(self, keys: Iterable[str], different: Iterable[tuple[str, str]] = ()):
         self.parent = {k: k for k in keys}
+        self.members: dict[str, set[str]] = {k: {k} for k in self.parent}
+        self.apart: dict[str, set[str]] = defaultdict(set)
+        for a, b in different:
+            if a in self.parent and b in self.parent:
+                self.apart[a].add(b)
+                self.apart[b].add(a)
 
     def find(self, k: str) -> str:
         while self.parent[k] != k:
@@ -177,10 +188,18 @@ class _UnionFind:
             k = self.parent[k]
         return k
 
-    def union(self, a: str, b: str) -> None:
+    def union(self, a: str, b: str) -> bool:
+        """まとめられたら True。different の組をまたぐなら何もしないで False。"""
         ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.parent[max(ra, rb)] = min(ra, rb)
+        if ra == rb:
+            return True
+        small, big = sorted((self.members[ra], self.members[rb]), key=len)
+        if any(self.apart.get(x, set()) & big for x in small):
+            return False
+        keep, drop = min(ra, rb), max(ra, rb)
+        self.parent[drop] = keep
+        self.members[keep] |= self.members.pop(drop)
+        return True
 
 
 def _pair(a: str, b: str) -> tuple[str, str]:
@@ -195,7 +214,7 @@ def build_groups(
     """items をグループにまとめる。decisions: {(a, b): "same" | "different"}（a < b）。"""
     decisions = decisions or {}
     by_key = {it.key: it for it in items}
-    uf = _UnionFind(by_key)
+    uf = _UnionFind(by_key, (pair for pair, d in decisions.items() if d == "different"))
     method: dict[str, str] = {}  # メンバー → まとめた理由（強い順に上書きしない）
     auto_key: dict[str, str] = {}  # メンバー → グループキーの候補
     brand_of = {it.key: resolver.resolve(it) for it in items}
@@ -203,11 +222,11 @@ def build_groups(
     def link(keys: list[str], how: str, gkey: str) -> None:
         if len(keys) < 2:
             return
-        for k in keys:
-            method.setdefault(k, how)
-            auto_key.setdefault(k, gkey)
         for k in keys[1:]:
-            uf.union(keys[0], k)
+            if uf.union(keys[0], k):
+                for m in (keys[0], k):
+                    method.setdefault(m, how)
+                    auto_key.setdefault(m, gkey)
 
     # 1. JAN 一致（新品・中古は分ける）
     by_jan: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -229,10 +248,9 @@ def build_groups(
 
     # 3. 判断記録で「同じ」
     for (a, b), d in decisions.items():
-        if d == "same" and a in by_key and b in by_key:
+        if d == "same" and a in by_key and b in by_key and uf.union(a, b):
             for k in (a, b):
                 method.setdefault(k, "decision")
-            uf.union(a, b)
 
     # 4. 候補（別グループどうし・同じブランド・同じ状態）
     candidates: dict[tuple[str, str], Candidate] = {}
@@ -322,7 +340,8 @@ def build_groups(
     for k in by_key:
         members[uf.find(k)].append(k)
     groups: list[Group] = []
-    for keys in members.values():
+    used_keys: set[str] = set()
+    for keys in sorted(members.values(), key=min):
         keys.sort()
         if len(keys) == 1:
             k = keys[0]
@@ -331,7 +350,9 @@ def build_groups(
         gkeys = sorted({auto_key[k] for k in keys if k in auto_key})
         jan = [g for g in gkeys if g.startswith("jan:")]
         model = [g for g in gkeys if g.startswith("model:")]
-        gkey = (jan or model or [f"item:{keys[0]}"])[0]
+        # different で分かれた2つのグループが同じ JAN・型番のキーを取り合わないようにする
+        gkey = next((g for g in jan + model if g not in used_keys), f"item:{keys[0]}")
+        used_keys.add(gkey)
         how = "jan" if jan else "model" if model else None
         if how is None:
             how = "name_model" if any(method.get(k) == "name_model" for k in keys) else "decision"

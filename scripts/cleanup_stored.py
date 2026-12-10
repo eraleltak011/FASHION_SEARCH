@@ -8,6 +8,9 @@
 
 docker compose run --rm app python scripts/cleanup_stored.py          # 件数だけ表示
 docker compose run --rm app python scripts/cleanup_stored.py --apply  # 削除する
+
+（2026-12-10 の一度きりの掃除用。収集基盤に移行した後は、掲載しなくなった商品の削除は
+ `python -m collection maintenance --remove-unpublished` で行う）
 """
 
 import argparse
@@ -17,8 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.main import get_service  # noqa: E402
 from app.masters import load_masters  # noqa: E402
+from collection.context import open_context  # noqa: E402
 
 CONDITION_KEYS = ("query", "brand_id", "seller_id")
 
@@ -28,7 +31,7 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true")
     apply = ap.parse_args().apply
     masters = load_masters()
-    svc = get_service()
+    svc = open_context()
     raw_root = svc.raw.root
 
     with svc.repo.connect() as conn, conn.transaction():
@@ -77,7 +80,10 @@ def main() -> int:
     rewritten = dropped = 0
     for f in svc.raw.iter_files():
         doc = json.loads(f.read_text(encoding="utf-8"))
-        n = svc._drop_hits(doc["response"])
+        hits = doc["response"].get("hits") or []
+        kept = [h for h in hits if not isinstance(h, dict) or masters.keep_hit(h)]
+        n = len(hits) - len(kept)
+        doc["response"]["hits"] = kept
         if n:
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")

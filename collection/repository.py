@@ -1,0 +1,589 @@
+"""収集基盤の DB 操作（RAW・加工状態・収集の進捗・判断）。接続は app の Repository と共有する。
+
+テーブルは app/storage/schema.sql（raw_products / product_processing / product_overrides /
+collection_runs / collection_tasks / collection_meta）。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from psycopg.types.json import Jsonb
+
+from app.storage.repository import Repository
+
+RAW_COLUMNS = (
+    "external_shop_id",
+    "external_product_code",
+    "brand_id",
+    "brand_name",
+    "name",
+    "description",
+    "headline",
+    "jan_code",
+    "genre_id",
+    "genre_name",
+    "condition",
+    "price",
+    "in_stock",
+    "price_label",
+    "url",
+    "image_url",
+    "raw_json",
+    "content_hash",
+    "market_hash",
+    "fetched_at",
+)
+JSON_COLUMNS = {"price_label", "raw_json"}
+
+
+@dataclass
+class RawRow:
+    provider: str
+    product_id: str
+    external_shop_id: str
+    raw_json: dict[str, Any]
+    content_hash: str
+    market_hash: str
+    first_seen_at: datetime
+    last_seen_at: datetime
+    fetched_at: datetime
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class CollectionRepository:
+    def __init__(self, repo: Repository) -> None:
+        self.repo = repo
+
+    def connect(self):
+        return self.repo.connect()
+
+    # ------------------------------------------------------------ RAW
+    def raw_states(self, provider: str, ids: list[str]) -> dict[str, dict[str, Any]]:
+        """既存の RAW と加工状態。
+
+        {product_id: {content_hash, market_hash, fetched_at, processed_hash}}
+        """
+        if not ids:
+            return {}
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT k.id, r.content_hash, r.market_hash, r.fetched_at, s.input_hash
+                FROM unnest(%s::text[]) AS k(id)
+                LEFT JOIN raw_products r ON r.provider = %s AND r.product_id = k.id
+                LEFT JOIN product_processing s
+                    ON s.source = %s AND s.source_product_id = k.id
+                """,
+                (ids, provider, provider),
+            ).fetchall()
+        return {
+            i: {"content_hash": c, "market_hash": m, "fetched_at": f, "processed_hash": s}
+            for i, c, m, f, s in rows
+            if c is not None or s is not None
+        }
+
+    def upsert_raw(self, provider: str, rows: list[dict[str, Any]]) -> None:
+        """商品ごとに1行。
+
+        古い取得（fetched_at が今より前）では内容を上書きせず、確認日時だけ広げる。
+        """
+        if not rows:
+            return
+        cols = ", ".join(RAW_COLUMNS)
+        marks = ", ".join(["%s"] * (len(RAW_COLUMNS) + 4))
+        newer = "EXCLUDED.fetched_at >= raw_products.fetched_at"
+        sets = ", ".join(
+            f"{c} = CASE WHEN {newer} THEN EXCLUDED.{c} ELSE raw_products.{c} END"
+            for c in RAW_COLUMNS
+        )
+        sql = f"""
+            INSERT INTO raw_products (provider, product_id, {cols}, first_seen_at, last_seen_at)
+            VALUES ({marks})
+            ON CONFLICT (provider, product_id) DO UPDATE SET {sets},
+                first_seen_at = LEAST(raw_products.first_seen_at, EXCLUDED.first_seen_at),
+                last_seen_at = GREATEST(raw_products.last_seen_at, EXCLUDED.last_seen_at)
+        """  # noqa: S608
+        with self.connect() as conn, conn.transaction(), conn.cursor() as cur:
+            cur.executemany(
+                sql,
+                [
+                    (
+                        provider,
+                        r["product_id"],
+                        *(Jsonb(r[c]) if c in JSON_COLUMNS else r[c] for c in RAW_COLUMNS),
+                        r.get("first_seen_at") or r["fetched_at"],
+                        r.get("last_seen_at") or r["fetched_at"],
+                    )
+                    for r in rows
+                ],
+            )
+
+    # ------------------------------------------------------------ 加工
+    def rows_to_process(
+        self,
+        version: str,
+        *,
+        after: tuple[str, str] = ("", ""),
+        limit: int = 500,
+        force: bool = False,
+        keys: list[tuple[str, str]] | None = None,
+    ) -> list[RawRow]:
+        """加工が必要な RAW。
+
+        加工状態がない / 入力が変わった / ルールが変わった / 再処理の指示がある /
+        掲載するはずなのに products にない。
+        """
+        cond = (
+            "TRUE"
+            if force
+            else """(s.source IS NULL OR s.input_hash <> r.content_hash
+                    OR s.rules_version <> %(v)s OR s.needs_process
+                    OR (s.publish AND NOT EXISTS (SELECT 1 FROM products p
+                        WHERE p.source = r.provider AND p.source_product_id = r.product_id)))"""
+        )
+        key_filter = ""
+        args: dict[str, Any] = {"v": version, "ap": after[0], "ai": after[1], "limit": limit}
+        if keys is not None:
+            key_filter = (
+                "AND (r.provider, r.product_id) IN "
+                "(SELECT * FROM unnest(%(kp)s::text[], %(ki)s::text[]))"
+            )
+            args["kp"] = [k[0] for k in keys]
+            args["ki"] = [k[1] for k in keys]
+        sql = f"""
+            SELECT r.provider, r.product_id, r.external_shop_id, r.raw_json, r.content_hash,
+                   r.market_hash, r.first_seen_at, r.last_seen_at, r.fetched_at
+            FROM raw_products r
+            LEFT JOIN product_processing s
+                ON s.source = r.provider AND s.source_product_id = r.product_id
+            WHERE (r.provider, r.product_id) > (%(ap)s, %(ai)s) AND {cond} {key_filter}
+            ORDER BY r.provider, r.product_id LIMIT %(limit)s
+        """  # noqa: S608
+        with self.connect() as conn:
+            return [RawRow(*row) for row in conn.execute(sql, args).fetchall()]
+
+    def count_to_process(self, version: str) -> int:
+        with self.connect() as conn:
+            (n,) = conn.execute(
+                """
+                SELECT count(*) FROM raw_products r
+                LEFT JOIN product_processing s
+                    ON s.source = r.provider AND s.source_product_id = r.product_id
+                WHERE s.source IS NULL OR s.input_hash <> r.content_hash
+                    OR s.rules_version <> %s OR s.needs_process
+                    OR s.market_hash IS DISTINCT FROM r.market_hash
+                """,
+                (version,),
+            ).fetchone()
+        return n
+
+    def rows_market_changed(self, version: str, limit: int = 500) -> list[tuple]:
+        """加工の入力は同じで、価格・在庫・セール・URL・画像だけ変わった商品。"""
+        with self.connect() as conn:
+            return conn.execute(
+                """
+                SELECT r.provider, r.product_id, r.raw_json, r.market_hash, r.fetched_at,
+                       p.product
+                FROM raw_products r
+                JOIN product_processing s
+                    ON s.source = r.provider AND s.source_product_id = r.product_id
+                LEFT JOIN products p
+                    ON p.source = r.provider AND p.source_product_id = r.product_id
+                WHERE s.input_hash = r.content_hash AND s.rules_version = %s
+                  AND NOT s.needs_process AND s.market_hash IS DISTINCT FROM r.market_hash
+                ORDER BY r.provider, r.product_id LIMIT %s
+                """,
+                (version, limit),
+            ).fetchall()
+
+    def overrides_for(self, keys: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
+        """{(source, id): {unit: override}}"""
+        if not keys:
+            return {}
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT o.source, o.source_product_id, o.unit, o.input_hash, o.status, o.value,
+                       o.evidence, o.decided_by
+                FROM product_overrides o
+                JOIN unnest(%s::text[], %s::text[]) AS k(s, i)
+                    ON o.source = k.s AND o.source_product_id = k.i
+                """,
+                ([k[0] for k in keys], [k[1] for k in keys]),
+            ).fetchall()
+        out: dict[tuple[str, str], dict] = {}
+        for s, i, unit, h, status, value, ev, by in rows:
+            out.setdefault((s, i), {})[unit] = {
+                "input_hash": h,
+                "status": status,
+                "value": value,
+                "evidence": ev,
+                "decided_by": by,
+            }
+        return out
+
+    def save_processed(self, items: list[dict[str, Any]]) -> None:
+        """加工結果を1トランザクションで保存。item: {raw, product(dict)|None, state}"""
+        with self.connect() as conn, conn.transaction():
+            for it in items:
+                raw: RawRow = it["raw"]
+                st = it["state"]
+                p = it.get("product")
+                if p is not None:
+                    conn.execute(
+                        """
+                        INSERT INTO products
+                            (source, source_product_id, brand, brand_id, shop_id, price,
+                             condition, in_stock, product, raw_hit, first_seen_at, fetched_at,
+                             own_category_id, own_category_ids, gender, master_brand,
+                             sale_kind, discount_rate, sale_period_end)
+                        VALUES (%(source)s, %(id)s, %(brand)s, %(brand_id)s, %(shop_id)s,
+                                %(price)s, %(condition)s, %(in_stock)s, %(product)s, NULL,
+                                %(first_seen)s, %(fetched)s, %(cat)s, %(cats)s, %(gender)s,
+                                %(master_brand)s, %(sale_kind)s, %(discount)s, %(sale_end)s)
+                        ON CONFLICT (source, source_product_id) DO UPDATE SET
+                            brand = EXCLUDED.brand, brand_id = EXCLUDED.brand_id,
+                            shop_id = EXCLUDED.shop_id, price = EXCLUDED.price,
+                            condition = EXCLUDED.condition, in_stock = EXCLUDED.in_stock,
+                            product = EXCLUDED.product, raw_hit = NULL,
+                            fetched_at = EXCLUDED.fetched_at,
+                            own_category_id = EXCLUDED.own_category_id,
+                            own_category_ids = EXCLUDED.own_category_ids,
+                            gender = EXCLUDED.gender, master_brand = EXCLUDED.master_brand,
+                            sale_kind = EXCLUDED.sale_kind,
+                            discount_rate = EXCLUDED.discount_rate,
+                            sale_period_end = EXCLUDED.sale_period_end
+                        WHERE products.fetched_at <= EXCLUDED.fetched_at
+                        """,
+                        {**p, "product": Jsonb(p["product"])},
+                    )
+                conn.execute(
+                    """
+                    INSERT INTO product_processing
+                        (source, source_product_id, input_hash, market_hash, rules_version,
+                         units, publish, publish_reason, needs_process, last_seen_at,
+                         processed_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                    ON CONFLICT (source, source_product_id) DO UPDATE SET
+                        input_hash = EXCLUDED.input_hash, market_hash = EXCLUDED.market_hash,
+                        rules_version = EXCLUDED.rules_version, units = EXCLUDED.units,
+                        publish = EXCLUDED.publish, publish_reason = EXCLUDED.publish_reason,
+                        needs_process = EXCLUDED.needs_process,
+                        last_seen_at = GREATEST(product_processing.last_seen_at,
+                                                EXCLUDED.last_seen_at),
+                        processed_at = EXCLUDED.processed_at
+                    """,
+                    (
+                        raw.provider,
+                        raw.product_id,
+                        raw.content_hash,
+                        raw.market_hash,
+                        st["rules_version"],
+                        Jsonb(st["units"]),
+                        st["publish"],
+                        st["publish_reason"],
+                        st["needs_process"],
+                        raw.last_seen_at,
+                    ),
+                )
+
+    def save_market(self, items: list[dict[str, Any]]) -> None:
+        """価格・在庫・セール・URL・画像だけを同期する（意味の判定はしない）。"""
+        with self.connect() as conn, conn.transaction():
+            for it in items:
+                if it.get("product") is not None:
+                    conn.execute(
+                        """
+                        UPDATE products SET product = %(product)s, price = %(price)s,
+                            in_stock = %(in_stock)s, sale_kind = %(sale_kind)s,
+                            discount_rate = %(discount)s, sale_period_end = %(sale_end)s,
+                            fetched_at = %(fetched)s
+                        WHERE source = %(source)s AND source_product_id = %(id)s
+                          AND fetched_at <= %(fetched)s
+                        """,
+                        {**it, "product": Jsonb(it["product"])},
+                    )
+                conn.execute(
+                    "UPDATE product_processing SET market_hash = %s "
+                    "WHERE source = %s AND source_product_id = %s",
+                    (it["market_hash"], it["source"], it["id"]),
+                )
+
+    def touch_seen(self) -> dict[str, int]:
+        """再取得で確認できた商品の確認日時だけを進める（加工はしない）。"""
+        with self.connect() as conn, conn.transaction():
+            s = conn.execute(
+                """
+                UPDATE product_processing s SET last_seen_at = r.last_seen_at
+                FROM raw_products r
+                WHERE s.source = r.provider AND s.source_product_id = r.product_id
+                  AND r.last_seen_at > s.last_seen_at
+                """
+            ).rowcount
+            p = conn.execute(
+                """
+                UPDATE products p SET fetched_at = r.last_seen_at
+                FROM raw_products r, product_processing s
+                WHERE p.source = r.provider AND p.source_product_id = r.product_id
+                  AND s.source = r.provider AND s.source_product_id = r.product_id
+                  AND s.input_hash = r.content_hash
+                  AND s.market_hash IS NOT DISTINCT FROM r.market_hash
+                  AND r.last_seen_at > p.fetched_at
+                """
+            ).rowcount
+        return {"processing": s, "products": p}
+
+    # ------------------------------------------------------------ 判断（人・LLM）
+    def unit_state(self, source: str, pid: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT units, input_hash FROM product_processing "
+                "WHERE source = %s AND source_product_id = %s",
+                (source, pid),
+            ).fetchone()
+        return {"units": row[0], "input_hash": row[1]} if row else None
+
+    def save_override(
+        self,
+        source: str,
+        pid: str,
+        unit: str,
+        input_hash: str,
+        status: str,
+        value: Any,
+        evidence: str | None,
+        by: str,
+        note: str | None,
+    ) -> None:
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                """
+                INSERT INTO product_overrides (source, source_product_id, unit, input_hash,
+                    status, value, evidence, decided_by, note, decided_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (source, source_product_id, unit) DO UPDATE SET
+                    input_hash = EXCLUDED.input_hash, status = EXCLUDED.status,
+                    value = EXCLUDED.value, evidence = EXCLUDED.evidence,
+                    decided_by = EXCLUDED.decided_by, note = EXCLUDED.note,
+                    decided_at = EXCLUDED.decided_at
+                """,
+                (source, pid, unit, input_hash, status, Jsonb(value), evidence, by, note),
+            )
+            conn.execute(
+                "UPDATE product_processing SET needs_process = true "
+                "WHERE source = %s AND source_product_id = %s",
+                (source, pid),
+            )
+
+    def override(self, source: str, pid: str, unit: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT input_hash, status, value, decided_by FROM product_overrides "
+                "WHERE source = %s AND source_product_id = %s AND unit = %s",
+                (source, pid, unit),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"input_hash": row[0], "status": row[1], "value": row[2], "decided_by": row[3]}
+
+    def raw_json(self, source: str, pid: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT raw_json FROM raw_products WHERE provider = %s AND product_id = %s",
+                (source, pid),
+            ).fetchone()
+        return row[0] if row else None
+
+    def group_decision(self, a: str, b: str) -> tuple[str, str] | None:
+        """(decision, decided_by)。a < b に並べ替えて引く。"""
+        a, b = (a, b) if a < b else (b, a)
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT decision, decided_by FROM group_decisions WHERE a_key = %s AND b_key = %s",
+                (a, b),
+            ).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def grouping_info(self, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """重複まとめの判断に使う値（候補の一覧と同じ項目）。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT source || ':' || source_product_id, brand, product->>'product_name', "
+                "product->>'model_number', price, shop_id FROM products "
+                "WHERE source || ':' || source_product_id = ANY(%s)",
+                (keys,),
+            ).fetchall()
+        cols = ("key", "brand", "name", "model", "price", "shop")
+        return {r[0]: dict(zip(cols, r, strict=True)) for r in rows}
+
+    def review_rows(self, units: tuple[str, ...], limit: int, offset: int = 0) -> tuple[int, list]:
+        """追加の判断が必要（status=review）な加工単位と、判断に使う RAW。"""
+        with self.connect() as conn:
+            base = """
+                FROM product_processing s
+                JOIN raw_products r ON r.provider = s.source AND r.product_id = s.source_product_id
+                CROSS JOIN unnest(%s::text[]) AS u(unit)
+                WHERE s.units -> u.unit ->> 'status' = 'review' AND s.publish
+            """
+            (total,) = conn.execute(f"SELECT count(*) {base}", (list(units),)).fetchone()  # noqa: S608
+            rows = conn.execute(
+                "SELECT s.source, s.source_product_id, u.unit, "
+                f"s.units -> u.unit ->> 'input_hash', "  # noqa: S608
+                f"r.raw_json, r.external_shop_id {base} "
+                "ORDER BY u.unit, s.source, s.source_product_id OFFSET %s LIMIT %s",
+                (list(units), offset, limit),
+            ).fetchall()
+        return total, rows
+
+    def unit_counts(self) -> dict[str, dict[str, int]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.key, u.value ->> 'status', count(*)
+                FROM product_processing s, jsonb_each(s.units) u
+                WHERE s.publish GROUP BY 1, 2
+                """
+            ).fetchall()
+        out: dict[str, dict[str, int]] = {}
+        for unit, status, n in rows:
+            out.setdefault(unit, {})[status] = n
+        return out
+
+    # ------------------------------------------------------------ 収集の実行と進捗
+    def start_run(self, shops: list[str]) -> int:
+        with self.connect() as conn, conn.transaction():
+            (rid,) = conn.execute(
+                "INSERT INTO collection_runs (status, shops, started_at) "
+                "VALUES ('running', %s, now()) RETURNING id",
+                (shops,),
+            ).fetchone()
+        return rid
+
+    def reopen_run(self, run_id: int) -> None:
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                "UPDATE collection_runs SET status = 'running', finished_at = NULL, error = NULL "
+                "WHERE id = %s",
+                (run_id,),
+            )
+
+    def finish_run(
+        self, run_id: int, status: str, stats: dict, requests: int, error: str | None = None
+    ) -> None:
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                "UPDATE collection_runs SET status = %s, stats = %s, error = %s, "
+                "request_count = request_count + %s, finished_at = now() WHERE id = %s",
+                (status, Jsonb(stats), error, requests, run_id),
+            )
+
+    def run(self, run_id: int) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id, status, shops, request_count, stats, error, started_at, finished_at "
+                "FROM collection_runs WHERE id = %s",
+                (run_id,),
+            ).fetchone()
+        keys = ("id", "status", "shops", "request_count", "stats", "error", "started", "finished")
+        return dict(zip(keys, row, strict=True)) if row else None
+
+    def latest_run(self, statuses: tuple[str, ...] | None = None) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM collection_runs WHERE %s::text[] IS NULL OR status = ANY(%s) "
+                "ORDER BY id DESC LIMIT 1",
+                (list(statuses) if statuses else None, list(statuses) if statuses else None),
+            ).fetchone()
+        return self.run(row[0]) if row else None
+
+    def add_task(
+        self, run_id: int, shop: str, key: str, partition: dict, parent_id: int | None
+    ) -> int | None:
+        with self.connect() as conn, conn.transaction():
+            row = conn.execute(
+                """
+                INSERT INTO collection_tasks (run_id, shop_id, partition_key, partition,
+                    parent_id, status, updated_at)
+                VALUES (%s, %s, %s, %s, %s, 'pending', now())
+                ON CONFLICT (run_id, shop_id, partition_key) DO NOTHING RETURNING id
+                """,
+                (run_id, shop, key, Jsonb(partition), parent_id),
+            ).fetchone()
+        return row[0] if row else None
+
+    def tasks(self, run_id: int, shop: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, partition_key, partition, parent_id, status, total, next_start, "
+                "pages, items, error FROM collection_tasks WHERE run_id = %s AND shop_id = %s "
+                "ORDER BY id",
+                (run_id, shop),
+            ).fetchall()
+        keys = ("id", "key", "partition", "parent_id", "status", "total", "next_start", "pages")
+        return [dict(zip((*keys, "items", "error"), r, strict=True)) for r in rows]
+
+    def update_task(self, task_id: int, **fields: Any) -> None:
+        allowed = {"status", "total", "next_start", "pages", "items", "error"}
+        if not fields or set(fields) - allowed:
+            raise ValueError(f"unknown task fields: {set(fields) - allowed}")
+        sets = ", ".join(f"{k} = %({k})s" for k in fields)
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                f"UPDATE collection_tasks SET {sets}, updated_at = now() WHERE id = %(id)s",  # noqa: S608
+                {**fields, "id": task_id},
+            )
+
+    # ------------------------------------------------------------ メタ情報
+    def meta(self, key: str) -> Any:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT value FROM collection_meta WHERE key = %s", (key,)
+            ).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: Any) -> None:
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                "INSERT INTO collection_meta (key, value, updated_at) VALUES (%s, %s, now()) "
+                "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                (key, Jsonb(value)),
+            )
+
+    # ------------------------------------------------------------ 状況
+    def counts(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            (raw, raw_shops) = conn.execute(
+                "SELECT count(*), count(DISTINCT external_shop_id) FROM raw_products"
+            ).fetchone()
+            (proc, published, needs) = conn.execute(
+                "SELECT count(*), count(*) FILTER (WHERE publish), "
+                "count(*) FILTER (WHERE needs_process) FROM product_processing"
+            ).fetchone()
+            (products,) = conn.execute("SELECT count(*) FROM products").fetchone()
+            (unpublished_listed,) = conn.execute(
+                "SELECT count(*) FROM products p JOIN product_processing s "
+                "ON s.source = p.source AND s.source_product_id = p.source_product_id "
+                "WHERE NOT s.publish"
+            ).fetchone()
+            sizes = dict(
+                conn.execute(
+                    "SELECT relname, pg_total_relation_size(oid) FROM pg_class WHERE relname = "
+                    "ANY(ARRAY['raw_products', 'products', 'product_processing'])"
+                ).fetchall()
+            )
+        return {
+            "raw_products": raw,
+            "raw_shops": raw_shops,
+            "processed": proc,
+            "published": published,
+            "needs_process": needs,
+            "products": products,
+            "unpublished_but_listed": unpublished_listed,
+            "bytes": sizes,
+        }

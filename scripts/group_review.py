@@ -7,6 +7,7 @@
           docker compose run --rm -T app python scripts/group_review.py \\
               decide-file - < decisions.txt
 判断のあとに scripts/group_products.py を実行すると、グループに反映される。
+新しい作業口（入力ハッシュの確認・重複防止つき）: python -m collection review list --type grouping
 """
 
 import argparse
@@ -16,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.main import get_service  # noqa: E402
+from collection.context import open_context  # noqa: E402
 
 DECISIONS = ("same", "different")
 
@@ -38,7 +39,7 @@ def main() -> int:
     f.add_argument("path")
     f.add_argument("--by", default="claude", choices=("claude", "user"))
     args = ap.parse_args()
-    repo = get_service().repo
+    repo = open_context().repo
 
     if args.cmd == "list":
         total, items = repo.pending_candidates(args.limit, args.offset)

@@ -5,7 +5,7 @@ description: 商品説明文からのサイズ別寸法の読み取り（app/ext
 
 # 寸法抽出の改善
 
-保存済みの説明文（DBの raw_hit）だけを使い、読み取りルールを足して再処理する。API は呼ばない。
+保存済みの説明文（DBの raw_products）だけを使い、読み取りルールを足して再処理する。API は呼ばない。
 
 ## 手順
 
@@ -37,8 +37,11 @@ description: 商品説明文からのサイズ別寸法の読み取り（app/ext
      新しく読めた例をいくつか目で見て、列ずれ・桁違いがないこと。
 
 6. **DBに反映する**
-   `docker compose run --rm app python scripts/reclassify.py`
-   収集（collect.py / collect_keywords.py）が動いている間は実行しない（古いコードの結果と混ざる）。
+   `docker compose run --rm app python -m collection process`
+   `app/extraction.py` を変えると加工ルールのバージョンが変わるので、全件が機械で加工し直される
+   （LLM は使わない）。収集と同時には動かない（排他制御。終了コード 3 なら少し待つ）。
+   機械で読めるようになった項目は、LLM の判断より優先される。
+   判断待ちの件数の変化は `python -m collection review status` で見る。
 
 7. **報告する**（日本語で）：改善前後のカバー率、追加したパターン、取れないと判断したもの。
 

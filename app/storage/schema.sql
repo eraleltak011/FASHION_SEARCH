@@ -106,3 +106,110 @@ CREATE TABLE IF NOT EXISTS brand_tags (
     tag text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS brand_tags_name ON brand_tags (brand_name);
+
+-- ===================================================================================
+-- 収集基盤（collection/。2026-12-10 リファクタリング）
+-- RAW（API の商品をそのまま）と、加工済みマスター（products ＋ 加工状態）を分ける
+-- ===================================================================================
+-- products は加工済み（画面が読む）。生の hit は raw_products に置く（以前の行は raw_hit を持つ）
+ALTER TABLE products ALTER COLUMN raw_hit DROP NOT NULL;
+
+-- RAW 商品。商品ごとに1行（取得のたびに INSERT しない）。最終取得から RETENTION_DAYS で削除
+CREATE TABLE IF NOT EXISTS raw_products (
+    provider               text        NOT NULL,
+    product_id             text        NOT NULL,  -- products.source_product_id と同じ（<店舗ID>_<hits.code>）
+    external_shop_id       text        NOT NULL,  -- seller.sellerId
+    external_product_code  text        NOT NULL,  -- hits.code（加工しない）
+    brand_id               integer,
+    brand_name             text,
+    name                   text,
+    description            text,
+    headline               text,
+    jan_code               text,
+    genre_id               integer,
+    genre_name             text,
+    condition              text,
+    price                  integer,
+    in_stock               boolean,
+    price_label            jsonb,
+    url                    text,
+    image_url              text,
+    raw_json               jsonb       NOT NULL,  -- API の hit そのもの
+    content_hash           text        NOT NULL,  -- 加工に使う項目のハッシュ（価格・在庫・日時は含めない）
+    market_hash            text        NOT NULL,  -- 価格・在庫・セール・URL・画像のハッシュ
+    first_seen_at          timestamptz NOT NULL,
+    last_seen_at           timestamptz NOT NULL,
+    fetched_at             timestamptz NOT NULL,  -- 今の内容を取得した日時（古い取得で上書きしない）
+    PRIMARY KEY (provider, product_id),
+    UNIQUE (provider, external_shop_id, external_product_code)
+);
+CREATE INDEX IF NOT EXISTS raw_products_last_seen ON raw_products (last_seen_at);
+CREATE INDEX IF NOT EXISTS raw_products_shop ON raw_products (external_shop_id);
+
+-- 加工状態（加工済みマスターの管理情報）。掲載しない商品の状態もここに残す
+CREATE TABLE IF NOT EXISTS product_processing (
+    source             text        NOT NULL,
+    source_product_id  text        NOT NULL,
+    input_hash         text        NOT NULL,  -- 加工に使った raw_products.content_hash
+    market_hash        text,
+    rules_version      text        NOT NULL,  -- 加工ルール（コード・マスタ）のバージョン
+    units              jsonb       NOT NULL DEFAULT '{}',  -- 加工単位ごとの {status, source, input_hash}
+    publish            boolean     NOT NULL,  -- 画面（products）に載せるか
+    publish_reason     text,
+    needs_process      boolean     NOT NULL DEFAULT false,  -- 判断の反映・失敗の再試行
+    last_seen_at       timestamptz NOT NULL,
+    processed_at       timestamptz NOT NULL,
+    PRIMARY KEY (source, source_product_id)
+);
+CREATE INDEX IF NOT EXISTS product_processing_last_seen ON product_processing (last_seen_at);
+
+-- 人・LLM による加工結果（加工単位ごと）。入力（input_hash）が変わったら使わない
+CREATE TABLE IF NOT EXISTS product_overrides (
+    source             text        NOT NULL,
+    source_product_id  text        NOT NULL,
+    unit               text        NOT NULL,  -- measurements / materials / category
+    input_hash         text        NOT NULL,
+    status             text        NOT NULL CHECK (status IN ('processed', 'unknown')),
+    value              jsonb,
+    evidence           text,
+    decided_by         text        NOT NULL CHECK (decided_by IN ('llm', 'user')),
+    note               text,
+    decided_at         timestamptz NOT NULL,
+    PRIMARY KEY (source, source_product_id, unit)
+);
+
+-- 収集の実行と進捗（キャッシュとは別。中断した収集を続きから再開する）
+CREATE TABLE IF NOT EXISTS collection_runs (
+    id             bigserial   PRIMARY KEY,
+    status         text        NOT NULL,  -- running / completed / interrupted / failed
+    shops          text[]      NOT NULL DEFAULT '{}',
+    request_count  integer     NOT NULL DEFAULT 0,  -- 再試行を含む実際の HTTP リクエスト数
+    stats          jsonb       NOT NULL DEFAULT '{}',
+    error          text,
+    started_at     timestamptz NOT NULL,
+    finished_at    timestamptz
+);
+CREATE TABLE IF NOT EXISTS collection_tasks (
+    id             bigserial   PRIMARY KEY,
+    run_id         bigint      NOT NULL REFERENCES collection_runs (id) ON DELETE CASCADE,
+    shop_id        text        NOT NULL,
+    partition_key  text        NOT NULL,
+    partition      jsonb       NOT NULL,  -- {categories, brands, price_from, price_to}
+    parent_id      bigint,
+    status         text        NOT NULL,  -- pending / running / done / split / truncated / failed
+    total          integer,
+    next_start     integer     NOT NULL DEFAULT 1,
+    pages          integer     NOT NULL DEFAULT 0,
+    items          integer     NOT NULL DEFAULT 0,
+    error          text,
+    updated_at     timestamptz NOT NULL,
+    UNIQUE (run_id, shop_id, partition_key)
+);
+CREATE INDEX IF NOT EXISTS collection_tasks_shop ON collection_tasks (shop_id, status);
+
+-- 店舗ごとの最終完了日時・グループ化の入力の署名など
+CREATE TABLE IF NOT EXISTS collection_meta (
+    key         text        PRIMARY KEY,
+    value       jsonb       NOT NULL,
+    updated_at  timestamptz NOT NULL
+);

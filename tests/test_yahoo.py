@@ -184,12 +184,12 @@ def test_429_retries_then_raises(provider, clock):
 def test_429_respects_retry_after(provider, clock, ok_payload):
     respx.get(ENDPOINT).mock(
         side_effect=[
-            httpx.Response(429, headers={"Retry-After": "90"}),
+            httpx.Response(429, headers={"Retry-After": "180"}),
             httpx.Response(200, json=ok_payload),
         ]
     )
     provider.search(Q)
-    assert 90 in clock.sleeps  # Retry-After が既定の待ち時間より長ければそれに従う
+    assert 180 in clock.sleeps  # Retry-After が既定の待ち時間より長ければそれに従う
 
 
 @respx.mock

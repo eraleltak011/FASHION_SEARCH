@@ -23,6 +23,7 @@ PY
 RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
 
 COPY --chown=app:app app ./app
+COPY --chown=app:app collection ./collection
 COPY --chown=app:app scripts ./scripts
 COPY --chown=app:app config ./config
 COPY --chown=app:app tests ./tests

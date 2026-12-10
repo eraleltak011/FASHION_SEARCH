@@ -134,3 +134,36 @@ shops:
 - name: グッドオープンエアズ myX
   yahoo_seller_id: kt-gigaweb
   verified: null
+- name: SEEK
+  yahoo_seller_id: seek-sapporo
+  verified: "2026-12-10 APIで確認（seller.name: SEEK、商品数 441）"
+- name: TAMAYA-GROUP
+  yahoo_seller_id: tamaya-group
+  verified: "2026-12-10 APIで確認（seller.name: TAMAYA-GROUP Yahoo!店、商品数 12163）"
+- name: JALANA
+  yahoo_seller_id: jalana
+  verified: "2026-12-10 APIで確認（seller.name: Jalana(ジャラーナ)、商品数 1367）"
+- name: ARTIF
+  yahoo_seller_id: artif
+  verified: "2026-12-10 APIで確認（seller.name: ARTIF、商品数 7487）"
+- name: SPACE MOO
+  yahoo_seller_id: spacemoo
+  verified: "2026-12-10 APIで確認（seller.name: SPACE MOO ヤフーショップ、商品数 1500）"
+- name: LIBERACION
+  yahoo_seller_id: liberacion
+  verified: "2026-12-10 APIで確認（seller.name: LIBERACION、商品数 539）"
+- name: CDC GENERAL STORE
+  yahoo_seller_id: cdcstores
+  verified: "2026-12-10 保存済みAPIレスポンスで sellerId・店舗名（CDC GENERAL STORE）・新品（VOIRY）を確認"
+- name: BROWN FLOOR
+  yahoo_seller_id: brownfloor
+  verified: "2026-12-10 APIで確認（seller.name: BROWN FLOOR、商品数 1937）"
+- name: Deepinsideinc.
+  yahoo_seller_id: deepinsideinc
+  verified: "2026-12-10 APIで確認（seller.name: Deepinsideinc.com Store、商品数 4926）"
+- name: andPheb
+  yahoo_seller_id: andpheb
+  verified: "2026-12-10 APIで確認（seller.name: アンドフェブヤフー店、商品数 1712）"
+- name: JScompany
+  yahoo_seller_id: jscompany-store
+  verified: "2026-12-10 保存済みAPIレスポンスで sellerId・店舗名（JScompany Yahoo!店）・新品（NARU）を確認"

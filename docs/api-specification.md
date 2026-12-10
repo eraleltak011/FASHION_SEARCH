@@ -111,3 +111,18 @@ hits[]:
 - 割引率で並べ替えるソートは API にない（sort は おすすめ・価格・レビュー数のみ）。並べ替えは保存済みデータで行う。
 - 商品名の「SALE」「%OFF」表記は店の記載で、価格の根拠がない。kind=`label_only` とし、割引率は作らない。
 - `premiumPriceStatus` はレスポンス例にのみあり、フィールド表に説明がない。
+
+## 収集基盤での使い方（2026-12-10 リファクタリング）
+
+- 確認日: 2026-12-10。一次情報: https://developer.yahoo.co.jp/webapi/shopping/v3/itemsearch.html
+- 条件: `seller_id` ＋ `genre_category_id`（対象カテゴリのカンマ区切り OR）＋ `condition=new`。`in_stock` は指定しない
+- `results`: 50（既存の収集で実績あり）。仕様ページに上限の記載がないため、100 などは
+  `python -m collection probe-page-size` で指定値・返却件数・エラーを確かめ、正常だった値だけを
+  `config/collection.yaml` の `verified_page_sizes` に足す（未確認の値は設定できない）
+- `start + results <= 1000`（仕様）。1条件で取れるのは 999 件まで。超えたら条件を分ける（`collection/README.md`）
+- `price_from` / `price_to` は両端を含む（仕様）。価格帯の分割は `[a, m]` と `[m+1, b]` にして重複・欠落を防ぐ
+- 親カテゴリIDの指定で子カテゴリの商品も返る（2026-12-10 実APIで確認。仕様書には記載なし）。
+  子カテゴリの合計が親の件数より少ない場合、その差は「子カテゴリに属さない商品」として未収集範囲に報告する
+- `hits.code`: 加工せず `raw_products.external_product_code` に保存する。2026-12-10 時点の保存データ
+  27,042件では、`code` は「<店舗ID>_<商品コード>」の形で、すべて異なっていた（仕様書に一意性の記載はない）。
+  一意制約は (provider, 店舗ID, code)。商品ID（`source_product_id`）は従来どおり「<店舗ID>_<code>」

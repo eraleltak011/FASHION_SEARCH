@@ -1,6 +1,7 @@
-"""保持期間（RETENTION_DAYS, 既定7日）を過ぎた DB レコードと生JSONを削除する。
+"""互換ラッパー: `python -m collection maintenance --apply`（API は呼ばない）。
 
-アプリ起動中は1時間ごとに自動実行される。手動実行:
+保持期間を過ぎたデータを削除する。件数の確認だけなら python -m collection maintenance。
+
 docker compose run --rm app python scripts/purge.py
 """
 
@@ -9,19 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.config import get_settings  # noqa: E402
-from app.logging_setup import setup_logging  # noqa: E402
-from app.main import get_service  # noqa: E402
-
-
-def main() -> int:
-    setup_logging()
-    days = get_settings().retention_days
-    counts = get_service().purge(days)
-    print(f"retention_days={days} removed={counts}")
-    print(f"storage: {get_service().repo.stats()}")
-    return 0
-
+from collection.cli import main  # noqa: E402
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(["maintenance", "--apply"]))

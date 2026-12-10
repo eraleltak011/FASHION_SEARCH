@@ -5,11 +5,12 @@
 ```
 compose.yaml ── app（python:3.12-slim、非root uid 10001）
              │   ├─ FastAPI（/ /search /brands /shops /products /sale /favorites の画面, /api/search, /api/products, /api/groups, /api/options, /api/categories, /api/home, /api/brands, /api/shops, /api/storage, /health）127.0.0.1:8000 のみに公開
-             │   └─ scripts/*.py（docker compose run --rm app python ...）
+             │   ├─ collection/（収集・加工の基盤。python -m collection。app.main を import しない）
+             │   └─ scripts/*.py（互換ラッパーと調査用。docker compose run --rm app python ...）
              └── db（postgres:18.7-alpine。ポート非公開、volume pgdata）
 
-収集の流れ（裏側のスクリプト）: Yahoo! API → data/raw/ に生JSONを書き出す → そのファイルから DB に保存
-                               （24時間以内に取得済みの条件はスキップ）
+収集の流れ（collection/）: Yahoo! API → data/raw/ に生JSON → raw_products（RAW）
+                         → 変わった商品だけ機械加工 → products（加工済み）＋ product_processing（加工状態）
 画面の流れ: ブラウザ → /api/*（DBだけを検索。Yahoo! API は呼ばない）
 app/
 ├─ config.py          環境変数 → Settings（Client ID は SecretStr）
@@ -130,3 +131,49 @@ app/
 - **新着順**: `first_seen_at`（初めて保存した日時。再取得では変えない）
 - **件数のそろえ方**: `LISTED`（新品・在庫あり）で、同じ商品は `GROUP_KEY` で1つと数える。ブランド・ショップ・カテゴリの件数と、そこから開く検索（初期条件）の件数が同じになる
 - **一覧の読み込み**: 検索以外のページは `core.js` の `productList` に共通化。条件の変更で前の通信を止め（AbortController）、世代番号で古い結果を捨てる。「さらに表示」は通信中は押せず、同じ商品は1回だけ表示し、追加読み込みに失敗しても表示済みの商品は残す
+
+## 収集・加工基盤（2026-12-10 リファクタリング）
+
+詳しい使い方は `collection/README.md`。担当エージェント向けのルールは `collection/AGENTS.md`。
+
+```
+collection/
+├─ cli.py / __main__.py   python -m collection（plan / collect / resume / process / group / run / review /
+│                          status / maintenance / migrate / ingest-raw / probe-page-size）
+├─ config.py              config/collection.yaml と shops.yaml の collection（店舗ごとの方針）の読み込み・検証
+├─ context.py             設定・DB・生JSON・Provider（app.main に依存しない）
+├─ repository.py          RAW・加工状態・判断・収集の進捗の SQL
+├─ collectors/            planner（条件と分割。API なし）/ yahoo（ページ取得・RAW 保存・中断と再開）/
+│                          rate_limit（3秒以上の間隔・advisory lock）
+├─ processors/            common（変更の見分け・機械加工・判断の反映・掲載）/ shops/（店舗固有の加工）
+├─ review/                LLM・人の判断（一覧・検証・反映）
+├─ grouping/              重複まとめの実行（入力が同じなら価格帯の更新だけ）
+├─ maintenance/           保持期限（dry-run つき）
+└─ ingest.py              旧データの移行・生JSONの再取り込み
+```
+
+### テーブル
+
+| テーブル | 中身 | 保持 |
+|---|---|---|
+| `raw_products` | API の商品（商品ごとに1行。`external_product_code` = `hits.code`、`raw_json`、`content_hash`、`market_hash`、`first_seen_at` / `last_seen_at` / `fetched_at`） | 最終取得から7日 |
+| `products` | 加工済み（画面が読む。従来と同じ列。新しい行の `raw_hit` は NULL） | 最終取得から7日 |
+| `product_processing` | 加工状態（`input_hash`・`rules_version`・加工単位ごとの状態・掲載するか） | 最終取得から7日 |
+| `product_overrides` | 人・LLM の判断（加工単位ごと。`input_hash` が変わったら使わない） | 商品と一緒 |
+| `collection_runs` / `collection_tasks` | 収集の実行と条件ごとの進捗（次の開始位置） | 30日 |
+| `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
+| `search_requests` / `search_results` | 旧方式の検索キャッシュ（収集基盤では使わない。7日で消える） | 7日 |
+
+| 判断 | 理由 |
+|---|---|
+| RAW と加工済みを別テーブルにし、加工済みかは加工側の `input_hash`・`rules_version` で決める | RAW のフラグだと、RAW を消して取り直したときに加工結果を使い回せないため。入力が同じなら加工し直さない |
+| 画面が読む `products` はそのまま残し、加工状態は `product_processing` に分けた | 検索 API・画面を変えずに済む。掲載しない商品の加工状態も持てる |
+| ハッシュを `content_hash`（加工の入力）と `market_hash`（価格・在庫・セール・URL・画像）に分けた | 価格・在庫だけの変更で、素材・実寸・カテゴリを判定し直さないため |
+| `rules_version` は加工に使うコードとマスタのファイルの中身から自動で作る | バージョンの上げ忘れで古いルールの結果が残らないように。変わると全件を機械で加工し直す（数万件で数分、LLM なし） |
+| 判断の失効は加工単位ごとの入力のハッシュで見る | 説明文が変わっても、カテゴリの判断（商品名・カテゴリが入力）は失効させないため |
+| LLM の判断より機械の加工を優先する（人の判断だけが機械を上書きできる） | 根拠のある機械の結果を、確率的な判断で崩さないため |
+| 実寸・素材の LLM の判断は、根拠（原文）に値の数字があることを機械で確かめる | 推測で埋めた値を受け付けないため |
+| 収集の進捗（`collection_tasks`）と検索キャッシュ（`search_requests`）を分けた | 中断したページから再開するため。キャッシュの有効期限で取りこぼさないため |
+| 排他制御は PostgreSQL の advisory lock | 新しいインフラ（Redis 等）を足さずに、cron の重なりを防げる |
+| 条件の分割はカテゴリ → 価格帯 → ブランドID、分割は次回も使う | 少ないリクエストで上限を避けるため。商品が増えれば、使い回した条件をさらに分ける |
+| 重複まとめで「別」と判断された組は、ほかの商品を介しても同じグループにしない（`app/grouping.py`） | JAN 一致・型番一致の連鎖で、別と判断した商品がまとまってしまうのを防ぐため |

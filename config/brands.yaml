@@ -1686,6 +1686,7 @@ brands:
 - name: blurhms
   aliases:
   - blurhms
+  - blurhms ROOTSTOCK
   group: everyday_domestic
   priority: normal
   yahoo_brand_ids:
@@ -1863,7 +1864,7 @@ brands:
 - name: YASHIKI
   aliases:
   - YASHIKI
-  group: everyday_domestic
+  group: sweat_knit_fabric
   priority: normal
   yahoo_brand_ids:
   - 46785
@@ -2383,3 +2384,836 @@ brands:
   - sundaymountain
   - soulmate1981
   - kt-gigaweb
+- name: "IMPRESTORE"
+  aliases: ["IMPRESTORE", "インプレストア"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 107、主なbrand: ブランド登録なし）"
+- name: "remilla"
+  aliases: ["remilla"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [14542]
+  verified: "2026-12-10 APIで確認（brand.name: remilla、検索総件数 155）"
+  seen_sellers: ["brownfloor","seek-sapporo"]
+- name: "Nasngwam."
+  aliases: ["Nasngwam."]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [12821]
+  verified: "2026-12-10 APIで確認（brand.name: Nasngwam、検索総件数 296）"
+  seen_sellers: ["lymeondish","seek-sapporo","tamaya-group","reveshop"]
+- name: "VOIRY"
+  aliases: ["VOIRY"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 410、主なbrand: ブランド登録なし）"
+- name: "MADE IN STANDARD"
+  aliases: ["MADE IN STANDARD"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [45015]
+  verified: "2026-12-10 APIで確認（brand.name: made in standard、検索総件数 6758）"
+  seen_sellers: ["zozo","aranciato","rococo","marcarrows","cleverwebshop","freekstore"]
+- name: "NECESSARY or UNNECESSARY"
+  aliases: ["NECESSARY or UNNECESSARY"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [12915]
+  verified: "2026-12-10 APIで確認（brand.name: NECESSARY or UNNECESSARY、検索総件数 146）"
+  seen_sellers: ["cdcstores","zozo","itempost","aranciato"]
+- name: "sage de cret"
+  aliases: ["sage de cret"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [6352]
+  verified: "2026-12-10 APIで確認（brand.name: sage de cret、検索総件数 51）"
+  seen_sellers: ["brownfloor","zozo","looponline"]
+- name: "BRENA"
+  aliases: ["BRENA"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [40977]
+  verified: "2026-12-10 APIで確認（brand.name: BRENA、検索総件数 28）"
+  seen_sellers: ["5minutes","marcarrows","drop-kaitori"]
+- name: "OLD PARK"
+  aliases: ["OLD PARK"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [43132]
+  verified: "2026-12-10 APIで確認（brand.name: OLD PARK、検索総件数 233）"
+  seen_sellers: ["zozo","cliff-wht-hitachi"]
+- name: "yoused"
+  aliases: ["yoused"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 34、主なbrand: なし）"
+- name: "oddment"
+  aliases: ["oddment"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 34、主なbrand: ブランド登録なし）"
+- name: "SUS-SOUS"
+  aliases: ["SUS-SOUS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 6、主なbrand: なし）"
+- name: "BONCOURA"
+  aliases: ["BONCOURA"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [46804]
+  verified: "2026-12-10 APIで確認（brand.name: BONCOURA、検索総件数 17）"
+  seen_sellers: ["looponline","drop-kaitori"]
+- name: "RATS"
+  aliases: ["RATS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 2028、主なbrand: WEIRDO）"
+- name: "COOTIE PRODUCTIONS"
+  aliases: ["COOTIE PRODUCTIONS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [41500]
+  verified: "2026-12-10 APIで確認（brand.name: COOTIE PRODUCTIONS、検索総件数 6）"
+  seen_sellers: ["zozo","vectorpremium"]
+- name: "RADIALL"
+  aliases: ["RADIALL"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [8403]
+  verified: "2026-12-10 APIで確認（brand.name: RADIALL、検索総件数 1262）"
+  seen_sellers: ["artif","battleline-web","flashcadillackustom"]
+- name: "CALEE"
+  aliases: ["CALEE"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [6104]
+  verified: "2026-12-10 APIで確認（brand.name: CALEE、検索総件数 23）"
+  seen_sellers: ["asahipenstore","edenki","buddy-stl","ranranrantoshi","ebuhin"]
+- name: "GLAD HAND"
+  aliases: ["GLAD HAND"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [11391]
+  verified: "2026-12-10 APIで確認（brand.name: GLAD HAND、検索総件数 2269）"
+  seen_sellers: ["artif","barnstormer2","rezar","earthmarket1","flashcadillackustom","rogues"]
+- name: "GANGSTERVILLE"
+  aliases: ["GANGSTERVILLE"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [11303]
+  verified: "2026-12-10 APIで確認（brand.name: GANGSTERVILLE、検索総件数 960）"
+  seen_sellers: ["flashcadillackustom","rezar","rogues","earthmarket1","wolfpack-ss"]
+- name: "WEIRDO"
+  aliases: ["WEIRDO"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [10744]
+  verified: "2026-12-10 APIで確認（brand.name: WEIRDO、検索総件数 1519）"
+  seen_sellers: ["rezar","artif","flashcadillackustom","rogues","wolfpack-ss"]
+- name: "FREEWHEELERS"
+  aliases: ["FREEWHEELERS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 1793、主なbrand: なし）"
+- name: "COLIMBO"
+  aliases: ["COLIMBO"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 1790、主なbrand: なし）"
+- name: "JELADO"
+  aliases: ["JELADO"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [33928]
+  verified: "2026-12-10 APIで確認（brand.name: JELADO、検索総件数 2008）"
+  seen_sellers: ["tigers-brothers","barnstormer2","wolfpack-ss","first-stadium","the-whites-wolf","rogues","dstock-net","lahaina-mie"]
+- name: "THE REAL McCOY'S"
+  aliases: ["THE REAL McCOY'S"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [11732]
+  verified: "2026-12-10 APIで確認（brand.name: THE REAL McCOY'S、検索総件数 35）"
+  seen_sellers: ["speed-addict"]
+- name: "THE FLAT HEAD"
+  aliases: ["THE FLAT HEAD"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [11634]
+  verified: "2026-12-10 APIで確認（brand.name: The Flat Head、検索総件数 2239）"
+  seen_sellers: ["kurokawa96","myu-clothing","first-stadium","ragtim-store","americanbass","neatstyle","flamingosapporo","barnstormer2"]
+- name: "DELUXEWARE"
+  aliases: ["DELUXEWARE"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [16017]
+  verified: "2026-12-10 APIで確認（brand.name: DELUXEWARE、検索総件数 4445）"
+  seen_sellers: ["e2nd","barnstormer2","gmmstore","topjimmy","porkys1985","celluloid","o-mureys","first-stadium"]
+- name: "STUDIO D'ARTISAN"
+  aliases: ["STUDIO D'ARTISAN"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [2574]
+  verified: "2026-12-10 APIで確認（brand.name: STUDIO D'ARTISAN、検索総件数 3756）"
+  seen_sellers: ["more-net2","amekajishop-klax-on","gmmstore","urbene","plustokageya","rodeomatubara","heath","easy-navy"]
+- name: "SAMURAI JEANS"
+  aliases: ["SAMURAI JEANS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 309、主なbrand: なし）"
+- name: "RESOLUTE"
+  aliases: ["RESOLUTE"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [10248]
+  verified: "2026-12-10 APIで確認（brand.name: RESOLUTE、検索総件数 2198）"
+  seen_sellers: ["manufactures-japan","m-s-sato","snb-shop","topjimmy","chamber","ot-emens","barnstormer2","highball"]
+- name: "SLOW HANDS"
+  aliases: ["SLOW HANDS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 347、主なbrand: なし）"
+- name: "GYPSY&SONS"
+  aliases: ["GYPSY&SONS"]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [11901]
+  verified: "2026-12-10 APIで確認（brand.name: GYPSY&SONS、検索総件数 194）"
+  seen_sellers: ["organweb","moveclothing","barnstormer2","lua-shopping","gmmstore","cg-store","seek-sapporo","rogues"]
+- name: "GOLDEN MILLS INC."
+  aliases: ["GOLDEN MILLS INC."]
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: [64533]
+  verified: "2026-12-10 APIで確認（brand.name: GOLDEN MILLS INC.、検索総件数 41）"
+  seen_sellers: ["zozo","rococo","marcarrows","protocol","sundaymountain"]
+- name: "NATAL DESIGN"
+  aliases: ["NATAL DESIGN"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [12903]
+  verified: "2026-12-10 APIで確認（brand.name: natal design、検索総件数 683）"
+  seen_sellers: ["zozo","sundaymountain","sundaymountain-deals"]
+- name: "SOUTH2 WEST8"
+  aliases: ["SOUTH2 WEST8"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [11663]
+  verified: "2026-12-10 APIで確認（brand.name: South2 West8、検索総件数 55）"
+  seen_sellers: ["looponline","drop-kaitori"]
+- name: "hobo"
+  aliases: ["hobo"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [7963]
+  verified: "2026-12-10 APIで確認（brand.name: hobo、検索総件数 4815）"
+  seen_sellers: ["galleria-store"]
+- name: "08sircus"
+  aliases: ["08sircus"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [9201]
+  verified: "2026-12-10 APIで確認（brand.name: 08sircus、検索総件数 185）"
+  seen_sellers: ["golden-state","zozo"]
+- name: "Product Twelve"
+  aliases: ["Product Twelve"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [69123]
+  verified: "2026-12-10 APIで確認（brand.name: Product Twelve、検索総件数 111）"
+  seen_sellers: ["zozo"]
+- name: "F/ACSION"
+  aliases: ["F/ACSION"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 28、主なbrand: なし）"
+- name: "MARMOT CAPITAL"
+  aliases: ["MARMOT CAPITAL"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [88682]
+  verified: "2026-12-10 APIで確認（brand.name: MARMOT CAPITAL、検索総件数 91）"
+  seen_sellers: ["zozo","arknets"]
+- name: "MOUNTAIN MARTIAL ARTS"
+  aliases: ["MOUNTAIN MARTIAL ARTS"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 5、主なbrand: なし）"
+- name: "ROTOL"
+  aliases: ["ROTOL"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [47149]
+  verified: "2026-12-10 APIで確認（brand.name: ROTOL、検索総件数 48）"
+  seen_sellers: ["zozo","octavia-wkym"]
+- name: "VICTIM"
+  aliases: ["VICTIM"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 1923、主なbrand: なし）"
+- name: "D-VEC"
+  aliases: ["D-VEC"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 381、主なbrand: ブランド登録なし）"
+- name: "WISLOM"
+  aliases: ["WISLOM"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 3、主なbrand: なし）"
+- name: "POLIQUANT"
+  aliases: ["POLIQUANT"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: [46630]
+  verified: "2026-12-10 APIで確認（brand.name: POLIQUANT、検索総件数 103）"
+  seen_sellers: ["noix","zozo"]
+- name: "MofM"
+  aliases: ["MofM"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 127、主なbrand: snow peak）"
+- name: "AXESQUIN -modified-"
+  aliases: ["AXESQUIN -modified-"]
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 2727、主なbrand: AXESQUIN、ブランド登録なし）"
+- name: "N.HOOLYWOOD"
+  aliases: ["N.HOOLYWOOD", "N.HOOLYWOOD COMPILE", "N.HOOLYWOOD TEST PRODUCT EXCHANGE SERVICE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [5852,48259,48260]
+  verified: "2026-12-10 APIで確認（brand.name: N.HOOLYWOOD、N.HOOLYWOOD COMPILE、N.HOOLYWOOD TEST PRODUCT EXCHANGE SERVICE、検索総件数 755）"
+  seen_sellers: ["zozo"]
+- name: "SEDAN ALL-PURPOSE"
+  aliases: ["SEDAN ALL-PURPOSE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [58147]
+  verified: "2026-12-10 APIで確認（brand.name: SEDAN ALL-PURPOSE、検索総件数 268）"
+  seen_sellers: ["zozo","tamaya-group","arknets"]
+- name: "SON OF THE CHEESE"
+  aliases: ["SON OF THE CHEESE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [44929]
+  verified: "2026-12-10 APIで確認（brand.name: SON OF THE CHEESE、検索総件数 113）"
+  seen_sellers: ["zozo","charger","rococo","vectorpremium","tamaya-group"]
+- name: "is-ness"
+  aliases: ["is-ness"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [5633]
+  verified: "2026-12-10 APIで確認（brand.name: is-ness、検索総件数 208）"
+  seen_sellers: ["zozo","arknets"]
+- name: "miffew"
+  aliases: ["miffew"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [86957]
+  verified: "2026-12-10 APIで確認（brand.name: miffew、検索総件数 165）"
+  seen_sellers: ["zozo","aranciato","hafen","daigochi","s-musee"]
+- name: "FLISTFIA"
+  aliases: ["FLISTFIA"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [13468]
+  verified: "2026-12-10 APIで確認（brand.name: FLISTFIA、検索総件数 88）"
+  seen_sellers: ["5minutes","zozo","liberacion","midlandship"]
+- name: "PERS PROJECTS"
+  aliases: ["PERS PROJECTS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 89、主なbrand: なし）"
+- name: "nonnative"
+  aliases: ["nonnative"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [7326]
+  verified: "2026-12-10 APIで確認（brand.name: nonnative、検索総件数 69）"
+  seen_sellers: ["vectorpremium","mavazishopping"]
+- name: "NEEDLES"
+  aliases: ["NEEDLES", "REBUILD by NEEDLES"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [7249]
+  verified: "2026-12-10 APIで確認（brand.name: Needles、検索総件数 1921）"
+  seen_sellers: ["drop-kaitori"]
+- name: "A.PRESSE"
+  aliases: ["A.PRESSE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [95569]
+  verified: "2026-12-10 APIで確認（brand.name: A.PRESSE、検索総件数 139）"
+  seen_sellers: ["andpheb","looponline"]
+- name: "HERILL"
+  aliases: ["HERILL"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 48、主なbrand: Scye、ブランド登録なし）"
+- name: "AUBERGE"
+  aliases: ["AUBERGE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [82718]
+  verified: "2026-12-10 APIで確認（brand.name: AUBERGE、検索総件数 247）"
+  seen_sellers: ["zozo","arknets","andpheb","chamber","deepinsideinc"]
+- name: "NEAT"
+  aliases: ["NEAT"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 1944、主なbrand: なし）"
+- name: "ANCELLM"
+  aliases: ["ANCELLM"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [96154]
+  verified: "2026-12-10 APIで確認（brand.name: ANCELLM、検索総件数 64）"
+  seen_sellers: ["vectorpremium","looponline"]
+- name: "INTERIM"
+  aliases: ["INTERIM"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [96121]
+  verified: "2026-12-10 APIで確認（brand.name: INTERIM、検索総件数 767）"
+  seen_sellers: ["o-mureys"]
+- name: "KANEMASA PHIL."
+  aliases: ["KANEMASA PHIL."]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [96250]
+  verified: "2026-12-10 APIで確認（brand.name: KANEMASA PHIL.、検索総件数 186）"
+  seen_sellers: ["zozo"]
+- name: "SEEALL"
+  aliases: ["SEEALL"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [54575]
+  verified: "2026-12-10 APIで確認（brand.name: SEEALL、検索総件数 201）"
+  seen_sellers: ["zozo","looponline","vectorpremium","drop-kaitori"]
+- name: "KAPOK KNOT"
+  aliases: ["KAPOK KNOT"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 11、主なbrand: SHINYAKOZUKA）"
+- name: "CONFECT"
+  aliases: ["CONFECT"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 305、主なbrand: なし）"
+- name: "nest Robe"
+  aliases: ["nest Robe"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [12914]
+  verified: "2026-12-10 APIで確認（brand.name: nest Robe、検索総件数 864）"
+  seen_sellers: ["drop-kaitori"]
+- name: "THE HINOKI"
+  aliases: ["THE HINOKI"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [42760]
+  verified: "2026-12-10 APIで確認（brand.name: THE HINOKI、検索総件数 47）"
+  seen_sellers: ["c-countly","drop-kaitori"]
+- name: "COSMIC WONDER"
+  aliases: ["COSMIC WONDER"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [4576]
+  verified: "2026-12-10 APIで確認（brand.name: COSMIC WONDER、検索総件数 120）"
+  seen_sellers: ["drop-kaitori"]
+- name: "evam eva"
+  aliases: ["evam eva"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [5795]
+  verified: "2026-12-10 APIで確認（brand.name: evam eva、検索総件数 750）"
+  seen_sellers: ["aranciato","midlandship","shoesgallery-hana","old","drop-kaitori"]
+- name: "ARTS&SCIENCE"
+  aliases: ["ARTS&SCIENCE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [5361]
+  verified: "2026-12-10 APIで確認（brand.name: ARTS & SCIENCE、検索総件数 867）"
+  seen_sellers: ["drop-kaitori","kiitti"]
+- name: "Scye"
+  aliases: ["Scye", "SCYE BASICS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [6357,44232]
+  verified: "2026-12-10 APIで確認（brand.name: SCYE BASICS、Scye、検索総件数 664）"
+  seen_sellers: ["zozo","realclothing","golden-state","aranciato","liberacion"]
+- name: "D.C.WHITE"
+  aliases: ["D.C.WHITE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [40973]
+  verified: "2026-12-10 APIで確認（brand.name: D.C.WHITE、検索総件数 249）"
+  seen_sellers: ["tigers-brothers","explorer","rococo","cocochiya"]
+- name: "melple"
+  aliases: ["melple"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [10179]
+  verified: "2026-12-10 APIで確認（brand.name: melple、検索総件数 307）"
+  seen_sellers: ["midlandship","c-countly","jxt-style","itempost"]
+- name: "Kelen"
+  aliases: ["Kelen"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [11512]
+  verified: "2026-12-10 APIで確認（brand.name: Kelen、検索総件数 1575）"
+  seen_sellers: ["zozo","aranciato","marcarrows"]
+- name: "IKIJI"
+  aliases: ["IKIJI"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 13、主なbrand: なし）"
+- name: "THE RERACS"
+  aliases: ["THE RERACS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [33949]
+  verified: "2026-12-10 APIで確認（brand.name: THE RERACS、検索総件数 28）"
+  seen_sellers: ["golden-state","vectorpremium","zozo"]
+- name: "THE CLASIK"
+  aliases: ["THE CLASIK"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [50353]
+  verified: "2026-12-10 APIで確認（brand.name: The CLASIK、検索総件数 2）"
+  seen_sellers: ["vectorpremium","looponline"]
+- name: "FUMITO GANRYU"
+  aliases: ["FUMITO GANRYU"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [46916]
+  verified: "2026-12-10 APIで確認（brand.name: FUMITO GANRYU、検索総件数 126）"
+  seen_sellers: ["golden-state","arknets"]
+- name: "REVERBERATE"
+  aliases: ["REVERBERATE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [48234]
+  verified: "2026-12-10 APIで確認（brand.name: REVERBERATE、検索総件数 327）"
+  seen_sellers: ["zozo"]
+- name: "SHINYAKOZUKA"
+  aliases: ["SHINYAKOZUKA"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [46806]
+  verified: "2026-12-10 APIで確認（brand.name: SHINYAKOZUKA、検索総件数 581）"
+  seen_sellers: ["zozo","ecoandstyle"]
+- name: "KHOKI"
+  aliases: ["KHOKI"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [80406]
+  verified: "2026-12-10 APIで確認（brand.name: KHOKI、検索総件数 204）"
+  seen_sellers: ["zozo"]
+- name: "MASU"
+  aliases: ["MASU"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [66438]
+  verified: "2026-12-10 APIで確認（brand.name: MASU、検索総件数 1182）"
+  seen_sellers: ["zozo","locondo-shopping"]
+- name: "UJOH"
+  aliases: ["UJOH"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [10865]
+  verified: "2026-12-10 APIで確認（brand.name: UJOH、検索総件数 286）"
+  seen_sellers: ["zozo"]
+- name: "tumugu:"
+  aliases: ["tumugu:"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [12514]
+  verified: "2026-12-10 APIで確認（brand.name: tumugu、検索総件数 1107）"
+  seen_sellers: ["daigochi","crouka","aranciato","recherche-web","spacemoo","jscompany-store","1em-rue","cocoberry"]
+- name: "prit"
+  aliases: ["prit"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [7789]
+  verified: "2026-12-10 APIで確認（brand.name: prit、検索総件数 1345）"
+  seen_sellers: ["more-net2","spacemoo","zozo","crouka","midlandship"]
+- name: "COMFORTABLE REASON"
+  aliases: ["COMFORTABLE REASON"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [46922]
+  verified: "2026-12-10 APIで確認（brand.name: COMFORTABLE REASON、検索総件数 7）"
+  seen_sellers: ["zozo"]
+- name: "NOROLL"
+  aliases: ["NOROLL"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 0、主なbrand: なし）"
+- name: "TIGHTBOOTH"
+  aliases: ["TIGHTBOOTH"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 484、主なbrand: なし）"
+- name: "Evisen Skateboards"
+  aliases: ["Evisen Skateboards"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [48144]
+  verified: "2026-12-10 APIで確認（brand.name: Evisen Skateboards、検索総件数 412）"
+  seen_sellers: ["oddball-skate-snow","tamaya-group","zozo","arknets","ecoandstyle"]
+- name: "C.E"
+  aliases: ["C.E"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [14997]
+  verified: "2026-12-10 APIで確認（brand.name: C.E、検索総件数 497190）"
+  seen_sellers: ["zozo"]
+- name: "WTAPS"
+  aliases: ["WTAPS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [9195]
+  verified: "2026-12-10 APIで確認（brand.name: WTAPS、検索総件数 565）"
+  seen_sellers: ["nanainternational","vectorpremium"]
+- name: "NEIGHBORHOOD"
+  aliases: ["NEIGHBORHOOD"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [3665]
+  verified: "2026-12-10 APIで確認（brand.name: NEIGHBORHOOD、検索総件数 2146）"
+  seen_sellers: ["nanainternational","vectorpremium","wine-king","merci-p"]
+- name: "DESCENDANT"
+  aliases: ["DESCENDANT"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [42882]
+  verified: "2026-12-10 APIで確認（brand.name: DESCENDANT、検索総件数 197）"
+  seen_sellers: ["vectorpremium","nanainternational"]
+- name: "SOPHNET."
+  aliases: ["SOPHNET."]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [6868]
+  verified: "2026-12-10 APIで確認（brand.name: SOPHNET.、検索総件数 736）"
+  seen_sellers: ["zozo","filt-yshopping"]
+- name: "uniform experiment"
+  aliases: ["uniform experiment"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [14157]
+  verified: "2026-12-10 APIで確認（brand.name: uniform experiment、検索総件数 290）"
+  seen_sellers: ["zozo","filt-yshopping"]
+- name: "F.C.Real Bristol"
+  aliases: ["F.C.Real Bristol"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [5866]
+  verified: "2026-12-10 APIで確認（brand.name: F.C.Real Bristol、検索総件数 685）"
+  seen_sellers: ["zozo"]
+- name: "UNDERCOVER"
+  aliases: ["UNDERCOVER"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [3696]
+  verified: "2026-12-10 APIで確認（brand.name: UNDERCOVER、検索総件数 3121）"
+  seen_sellers: ["zozo","vectorpremium","g-tsutayabooks"]
+- name: "sacai"
+  aliases: ["sacai"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [6365]
+  verified: "2026-12-10 APIで確認（brand.name: sacai、検索総件数 263）"
+  seen_sellers: ["s-musee","drop-kaitori","lifecreate-kc","stst-used"]
+- name: "kolor"
+  aliases: ["kolor", "kolor BEACON"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [44523,50636]
+  verified: "2026-12-10 APIで確認（brand.name: kolor、kolor / BEACON、検索総件数 1019）"
+  seen_sellers: ["zozo"]
+- name: "FACETASM"
+  aliases: ["FACETASM"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [13315]
+  verified: "2026-12-10 APIで確認（brand.name: FACETASM、検索総件数 467）"
+  seen_sellers: ["zozo","faithstore2017","attachment-store","itempost"]
+- name: "doublet"
+  aliases: ["doublet"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [33964]
+  verified: "2026-12-10 APIで確認（brand.name: doublet、検索総件数 315）"
+  seen_sellers: ["deepinsideinc","locondo-shopping","vectorpremium"]
+- name: "DAIRIKU"
+  aliases: ["DAIRIKU"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [47404]
+  verified: "2026-12-10 APIで確認（brand.name: DAIRIKU、検索総件数 284）"
+  seen_sellers: ["zozo"]
+- name: "JieDa"
+  aliases: ["JieDa"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [9733]
+  verified: "2026-12-10 APIで確認（brand.name: JIEDA、検索総件数 643）"
+  seen_sellers: ["zozo","incense-web-shop","octavia-wkym"]
+- name: "UNUSED"
+  aliases: ["UNUSED"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 2818、主なbrand: なし）"
+- name: "BEDWIN & THE HEARTBREAKERS"
+  aliases: ["BEDWIN & THE HEARTBREAKERS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [43384]
+  verified: "2026-12-10 APIで確認（brand.name: BEDWIN & THE HEARTBREAKERS、検索総件数 244）"
+  seen_sellers: ["zozo","charger"]
+- name: "WACKO MARIA"
+  aliases: ["WACKO MARIA"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [10301]
+  verified: "2026-12-10 APIで確認（brand.name: WACKO MARIA、検索総件数 96）"
+  seen_sellers: ["vectorpremium","oss"]
+- name: "CHALLENGER"
+  aliases: ["CHALLENGER"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: [12494]
+  verified: "2026-12-10 APIで確認（brand.name: CHALLENGER、検索総件数 23408）"
+  seen_sellers: ["vectorpremium"]
+- name: "THE UNION"
+  aliases: ["THE UNION", "THE UNION THE FABRIC"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 2930、主なbrand: なし）"
+- name: "SEE SEE"
+  aliases: ["SEE SEE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 46639、主なbrand: なし）"
+- name: "ROTOTO"
+  aliases: ["ROTOTO"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: [39768]
+  verified: "2026-12-10 APIで確認（brand.name: ROTOTO、検索総件数 1122）"
+  seen_sellers: ["belmani","waiper","rococo","sundaymountain","mario","daigochi","cliff-wht-hitachi","underfieldonline"]
+- name: "YETINA"
+  aliases: ["YETINA"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 59、主なbrand: ブランド登録なし）"
+- name: "LOOP & WEFT"
+  aliases: ["LOOP & WEFT"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 59、主なbrand: なし）"
+- name: "ENTRY SG"
+  aliases: ["ENTRY SG"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 50、主なbrand: なし）"
+- name: "Two Moon"
+  aliases: ["Two Moon"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: [12669]
+  verified: "2026-12-10 APIで確認（brand.name: Two Moon、検索総件数 2360）"
+  seen_sellers: ["takeoff-clothing","first-stadium","lymeondish","cream05","kaizoku-pirates"]
+- name: "NISHIGUCHI KUTSUSHITA"
+  aliases: ["NISHIGUCHI KUTSUSHITA"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 0、主なbrand: なし）"
+- name: "OLDE HOMESTEADER"
+  aliases: ["OLDE HOMESTEADER"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 1、主なbrand: なし）"
+- name: "Olde H & Daughter"
+  aliases: ["Olde H & Daughter"]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 10、主なbrand: なし）"
+- name: rinoneca
+  aliases: [rinoneca, リノネカ]
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: "2026-12-10 一致するbrand.idなし（総件数 6、主なbrand: なし）"

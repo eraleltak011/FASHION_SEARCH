@@ -58,20 +58,28 @@ class RawStore:
     def read(path: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def size_bytes(self) -> int:
+        return sum(p.stat().st_size for p in self.iter_files())
+
     def iter_files(self, provider: str | None = None):
         base = self.root / provider if provider else self.root
         if base.exists():
             yield from sorted(base.rglob("*.json"))
 
-    def purge(self, retention_days: int, now: datetime | None = None) -> int:
-        """fetched_at（ファイル名の日付ディレクトリと更新時刻）が保持期間を過ぎたファイルを削除。"""
+    def purge(
+        self, retention_days: int, now: datetime | None = None, *, dry_run: bool = False
+    ) -> int:
+        """保持期間を過ぎたファイル（更新時刻 = 取得日時）を削除。dry_run なら数えるだけ。"""
         now = now or datetime.now(UTC)
         cutoff = (now - timedelta(days=retention_days)).timestamp()
         removed = 0
         for path in self.iter_files():
             if path.stat().st_mtime < cutoff:
-                path.unlink(missing_ok=True)
+                if not dry_run:
+                    path.unlink(missing_ok=True)
                 removed += 1
+        if dry_run:
+            return removed
         for d in sorted(self.root.rglob("*"), reverse=True):
             if d.is_dir() and not any(d.iterdir()):
                 d.rmdir()

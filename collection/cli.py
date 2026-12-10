@@ -1,0 +1,397 @@
+"""python -m collection <コマンド>。出力はエージェント向けの短い JSON（商品の中身は出さない）。
+
+  plan                      API を呼ばずに収集計画を確認
+  collect [--shop ID ...]   収集（前回の完了から interval_hours たった店舗。--force で無視）
+  resume                    中断した収集を続きから
+  process [--all]           未加工・変更分の機械加工（--all は全件）
+  group [--force]           重複まとめ
+  run [--shop ID ...]       collect → process → group
+  review list|apply|status  LLM・人の判断
+  status                    状況
+  maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
+  migrate [--apply]         旧データ（products.raw_hit）を RAW へ写す（既定は dry-run）
+  ingest-raw                data/raw の生JSONを RAW に取り込み直す
+  probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
+
+終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。resume で再開） /
+           3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止）
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from app.logging_setup import setup_logging
+from app.providers.base import ProviderError
+from collection.collectors.planner import (
+    Partition,
+    initial_partitions,
+    is_due,
+    pages_needed,
+    targets_signature,
+)
+from collection.collectors.rate_limit import LockedError, interval_sec
+from collection.collectors.yahoo import Collector, CollectStats, StopCollection
+from collection.config import ConfigError, ShopPolicy
+from collection.context import Context, open_context
+from collection.grouping import run_grouping
+from collection.ingest import ingest_raw_files, migrate_legacy
+from collection.maintenance import run_maintenance
+from collection.processors.common import Processor
+from collection.review import (
+    TYPES,
+    ReviewError,
+    apply_decisions,
+    list_items,
+    review_status,
+    unknown_brands,
+)
+
+UNCOLLECTED_SHOWN = 10
+
+
+def out(obj: Any) -> None:
+    print(json.dumps(obj, ensure_ascii=False, default=str, separators=(",", ":")))
+
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="python -m collection")
+    ap.add_argument("--verbose", action="store_true", help="ログを INFO で出す")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("plan")
+    p.add_argument("--shop", nargs="*")
+    for name in ("collect", "run"):
+        c = sub.add_parser(name)
+        c.add_argument("--shop", nargs="*", help="店舗ID（省略時は有効な全店舗）")
+        c.add_argument("--force", action="store_true", help="interval_hours を無視する")
+    sub.add_parser("resume")
+    pr = sub.add_parser("process")
+    pr.add_argument("--all", action="store_true", help="変更がなくても全件を機械加工し直す")
+    pr.add_argument("--limit", type=int)
+    g = sub.add_parser("group")
+    g.add_argument("--force", action="store_true")
+    r = sub.add_parser("review")
+    rs = r.add_subparsers(dest="review_cmd", required=True)
+    rl = rs.add_parser("list")
+    rl.add_argument("--type", choices=TYPES, default="extraction")
+    rl.add_argument("--limit", type=int, default=20)
+    rl.add_argument("--offset", type=int, default=0)
+    rl.add_argument("--json", action="store_true", help="（互換用。出力は常に JSON）")
+    ra = rs.add_parser("apply")
+    ra.add_argument("path", help="判断の JSON ファイル（- で標準入力）")
+    ra.add_argument("--by", choices=("llm", "user"), default="llm")
+    rs.add_parser("status")
+    st = sub.add_parser("status")
+    st.add_argument("--json", action="store_true", help="（互換用。出力は常に JSON）")
+    m = sub.add_parser("maintenance")
+    mode = m.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="件数だけ（既定）")
+    mode.add_argument("--apply", action="store_true")
+    m.add_argument("--remove-unpublished", action="store_true")
+    mg = sub.add_parser("migrate")
+    mg.add_argument("--apply", action="store_true")
+    sub.add_parser("ingest-raw")
+    pp = sub.add_parser("probe-page-size")
+    pp.add_argument("--shop", required=True)
+    pp.add_argument("--sizes", default="50,100")
+    return ap
+
+
+def select_shops(ctx: Context, ids: list[str] | None) -> list[ShopPolicy]:
+    if ids:
+        unknown = [i for i in ids if ctx.cfg.shop(i) is None]
+        if unknown:
+            raise ConfigError(f"shops.yaml にない店舗ID: {unknown}")
+        return [ctx.cfg.shop(i) for i in ids]  # type: ignore[misc]
+    return [s for s in ctx.cfg.shops if s.enabled]
+
+
+def due(ctx: Context, shops: list[ShopPolicy], force: bool) -> tuple[list, list]:
+    now = datetime.now(UTC)
+    todo, skipped = [], []
+    for s in shops:
+        if not s.enabled:
+            skipped.append({"shop": s.seller_id, "reason": "disabled"})
+        elif force or is_due(s, ctx.db.meta(f"shop_completed:{s.seller_id}"), now):
+            todo.append(s)
+        else:
+            skipped.append({"shop": s.seller_id, "reason": "interval"})
+    return todo, skipped
+
+
+def collect_summary(stats: dict[str, Any], requests: int) -> dict[str, Any]:
+    unc = stats.get("uncollected") or []
+    return {
+        "shops": len(stats.get("shops") or []),
+        "shops_done": len(stats.get("shops_done") or []),
+        "requests": requests,
+        "pages": stats.get("pages", 0),
+        "hits": stats.get("hits", 0),
+        "stored": stats.get("stored", 0),
+        "new": stats.get("new", 0),
+        "unchanged": stats.get("unchanged", 0),
+        "market_changed": stats.get("market_changed", 0),
+        "content_changed": stats.get("content_changed", 0),
+        "stale_ignored": stats.get("stale", 0),
+        "excluded": stats.get("excluded") or {},
+        "errors": stats.get("errors") or {},
+        "uncollected_count": len(unc),
+        "uncollected": unc[:UNCOLLECTED_SHOWN],
+    }
+
+
+def do_collect(
+    ctx: Context, shops: list[ShopPolicy], run_id: int | None = None
+) -> tuple[int, dict]:
+    provider = ctx.provider()
+    col = Collector(ctx.db, ctx.raw, provider, ctx.cfg)
+    before = provider.request_count
+    code, status = 0, "completed"
+    try:
+        res = col.collect(shops, run_id)
+        run_id = res["run_id"]
+    except StopCollection as e:
+        code, status = (4 if e.status == "failed" else 2), e.status
+        run = ctx.db.latest_run()
+        run_id = run["id"] if run else None
+    result = {
+        "run_id": run_id,
+        "status": status,
+        **collect_summary(col.stats.as_dict(), provider.request_count - before),
+    }
+    if code == 2:
+        result["next"] = "429・5xx が続いたため中断。15分以上あけて `python -m collection resume`"
+    if code == 4:
+        result["next"] = "認証エラー（401/403）。Client ID・利用上限を確認するまで再実行しない"
+    return code, result
+
+
+def do_process(ctx: Context, *, force: bool = False, limit: int | None = None, keys=None) -> dict:
+    proc = Processor(ctx.db, ctx.cfg)
+    before = ctx.db.count_to_process(proc.version)
+    stats = proc.run(force=force, limit=limit, keys=keys)
+    return {"targets": before, **stats.as_dict()}
+
+
+def storage(ctx: Context) -> dict[str, Any]:
+    c = ctx.db.counts()
+    return {**c, "raw_files_bytes": ctx.raw.size_bytes()}
+
+
+def status(ctx: Context) -> dict[str, Any]:
+    proc = Processor(ctx.db, ctx.cfg)
+    last = ctx.db.latest_run()
+    now = datetime.now(UTC)
+    shops = [s for s in ctx.cfg.shops if s.enabled]
+    due_n = sum(is_due(s, ctx.db.meta(f"shop_completed:{s.seller_id}"), now) for s in shops)
+    review = review_status(ctx.repo, ctx.db)
+    return {
+        "shops": {"enabled": len(shops), "disabled": len(ctx.cfg.shops) - len(shops), "due": due_n},
+        "last_run": None
+        if last is None
+        else {
+            "id": last["id"],
+            "status": last["status"],
+            "started": last["started"],
+            "finished": last["finished"],
+            "error": last["error"],
+            **collect_summary(last["stats"] or {}, last["request_count"]),
+        },
+        "to_process": ctx.db.count_to_process(proc.version),
+        "review_pending": review["pending"],
+        "unknown_brands": len(unknown_brands(ctx.db, top=100_000)),
+        "storage": storage(ctx),
+    }
+
+
+def plan(ctx: Context, ids: list[str] | None) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    shops = select_shops(ctx, ids) if ids else list(ctx.cfg.shops)
+    rows, total_req, unknown = [], 0, 0
+    for s in shops:
+        last = ctx.db.meta(f"shop_completed:{s.seller_id}")
+        saved = ctx.db.meta(f"partitions:{s.seller_id}") or {}
+        reused = saved.get("signature") == targets_signature(s, ctx.cfg) and saved.get("leaves")
+        leaves = (
+            saved["leaves"] if reused else [p.to_dict() for p in initial_partitions(s, ctx.cfg)]
+        )
+        totals = [lf.get("_total") for lf in leaves]
+        est = (
+            sum(pages_needed(t, ctx.cfg.page_size) for t in totals)
+            if all(t is not None for t in totals)
+            else None
+        )
+        is_due_now = s.enabled and is_due(s, last, now)
+        if is_due_now:
+            if est is None:
+                unknown += 1
+            else:
+                total_req += est
+        rows.append(
+            {
+                "shop": s.seller_id,
+                "name": s.name,
+                "enabled": s.enabled,
+                "verified": s.verified,
+                "strategy": s.strategy,
+                "brand_policy": s.brand_policy,
+                "interval_hours": s.interval_hours,
+                "last_completed": last,
+                "due": is_due_now,
+                "conditions": len(leaves),
+                "reused_split": bool(reused),
+                "estimated_requests": est,
+                "first_condition": Partition.from_dict(leaves[0]).label(ctx.cfg)
+                if leaves
+                else None,
+            }
+        )
+    return {
+        "page_size": ctx.cfg.page_size,
+        "interval_sec": interval_sec(ctx.settings, ctx.cfg),
+        "target_categories": len(ctx.cfg.target_categories),
+        "due_shops": sum(r["due"] for r in rows),
+        "estimated_requests": total_req,
+        "shops_without_estimate": unknown,
+        "shops": rows,
+    }
+
+
+def probe(ctx: Context, shop_id: str, sizes: list[int]) -> dict[str, Any]:
+    shop = ctx.cfg.shop(shop_id)
+    if shop is None:
+        raise ConfigError(f"shops.yaml にない店舗ID: {shop_id}")
+    provider = ctx.provider()
+    col = Collector(ctx.db, ctx.raw, provider, ctx.cfg)
+    p = initial_partitions(shop, ctx.cfg)[0]
+    results = []
+    for size in sizes:
+        if not 1 <= size <= 999:
+            results.append({"results": size, "error": "1〜999 のみ"})
+            continue
+        try:
+            page = col.fetch(p.query(shop.seller_id, 1, size, ctx.cfg.image_size), shop=shop)
+            results.append({"results": size, "returned": page.returned, "total": page.total})
+        except ProviderError as e:
+            results.append({"results": size, "error": f"{type(e).__name__}({e.status_code})"})
+    return {
+        "shop": shop_id,
+        "requests": provider.request_count,
+        "results": results,
+        "note": "正常に返った値を config/collection.yaml の verified_page_sizes に足してから使う",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    setup_logging()
+    if not args.verbose:
+        logging.getLogger().setLevel(logging.WARNING)
+    try:
+        ctx = open_context()
+    except ConfigError as e:
+        out({"error": "config", "message": str(e)})
+        return 1
+    try:
+        return _dispatch(ctx, args)
+    except LockedError as e:
+        out({"error": "locked", "message": str(e)})
+        return 3
+    except (ConfigError, ReviewError) as e:
+        out({"error": "input", "message": str(e)})
+        return 1
+    finally:
+        ctx.close()
+
+
+def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
+    cmd = args.cmd
+    if cmd == "plan":
+        out(plan(ctx, args.shop))
+        return 0
+    if cmd == "status":
+        out(status(ctx))
+        return 0
+    if cmd == "review" and args.review_cmd in ("list", "status"):
+        if args.review_cmd == "list":
+            out(list_items(ctx.repo, ctx.db, ctx.cfg, args.type, args.limit, args.offset))
+        else:
+            out(review_status(ctx.repo, ctx.db))
+        return 0
+    if cmd == "maintenance" and not args.apply:
+        out(run_maintenance(ctx.repo, ctx.raw, ctx.settings.retention_days))
+        return 0
+    if cmd == "migrate" and not args.apply:
+        out(migrate_legacy(ctx.repo, ctx.db, apply=False))
+        return 0
+
+    with ctx.lock():
+        if cmd in ("collect", "run"):
+            shops, skipped = due(ctx, select_shops(ctx, args.shop), args.force)
+            code, result = do_collect(ctx, shops) if shops else (0, {"shops": 0})
+            result["skipped"] = skipped
+            if cmd == "run" and code == 0:
+                result["process"] = do_process(ctx)
+                result["group"] = run_grouping(ctx.repo, ctx.db)
+                result["review_pending"] = review_status(ctx.repo, ctx.db)["pending"]
+                result["storage"] = storage(ctx)
+            out(result)
+            return code
+        if cmd == "resume":
+            run = ctx.db.latest_run(("interrupted", "running"))
+            if run is None:
+                out({"resumed": None, "message": "中断した収集はありません"})
+                return 0
+            shops = [s for i in run["shops"] if (s := ctx.cfg.shop(i)) is not None]
+            code, result = do_collect(ctx, shops, run["id"])
+            out({"resumed": run["id"], **result})
+            return code
+        if cmd == "process":
+            out(do_process(ctx, force=args.all, limit=args.limit))
+            return 0
+        if cmd == "group":
+            out(run_grouping(ctx.repo, ctx.db, force=args.force))
+            return 0
+        if cmd == "review":  # apply
+            text = sys.stdin.read() if args.path == "-" else Path(args.path).read_text("utf-8")
+            try:
+                decisions = json.loads(text)
+            except json.JSONDecodeError as e:
+                raise ReviewError(f"JSON として読めません（{e.lineno}行目）") from None
+            res = apply_decisions(ctx.repo, ctx.db, decisions, args.by)
+            keys = res.pop("keys")
+            if keys:
+                res["process"] = do_process(ctx, keys=keys)
+            out(res)
+            return 0
+        if cmd == "maintenance":
+            out(
+                run_maintenance(
+                    ctx.repo,
+                    ctx.raw,
+                    ctx.settings.retention_days,
+                    apply=True,
+                    remove_unpublished=args.remove_unpublished,
+                )
+            )
+            return 0
+        if cmd == "migrate":
+            out(migrate_legacy(ctx.repo, ctx.db, apply=True))
+            return 0
+        if cmd == "ingest-raw":
+            out(ingest_raw_files(ctx.raw, ctx.db))
+            return 0
+        if cmd == "probe-page-size":
+            sizes = [int(x) for x in args.sizes.split(",") if x.strip()]
+            out(probe(ctx, args.shop, sizes))
+            return 0
+    raise ConfigError(f"unknown command: {cmd}")
+
+
+__all__ = ["CollectStats", "main"]

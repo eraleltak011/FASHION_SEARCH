@@ -14,6 +14,7 @@ services:
       - "127.0.0.1:8000:8000"   # ローカルからのみアクセス可能
     volumes:
       - ./app:/app/app:ro
+      - ./collection:/app/collection:ro
       - ./scripts:/app/scripts:ro
       - ./config:/app/config:ro
       - ./tests:/app/tests:ro
@@ -37,13 +38,14 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # 裏側の収集（マスタのブランドを1日1回 Yahoo! API から取得してDBに貯める）。既定では起動しない
-  #   開始: docker compose --profile collector up -d collector
-  #   停止: docker compose --profile collector stop collector
+  # 裏側の収集（collection/。収集 → 加工 → 重複まとめ）。既定では起動しない
+  # 定期実行（cron 等）への登録・常駐化は、受け入れテストのあとにユーザーと決める
+  #   1回だけ: docker compose run --rm app python -m collection run
+  #   常駐:   docker compose --profile collector up -d collector（1時間ごとに、時期の来た店舗だけ）
   collector:
     image: fashion-search-app:dev
     profiles: ["collector"]
-    command: ["sh", "-c", "while true; do python scripts/collect.py; sleep 86400; done"]
+    command: ["sh", "-c", "while true; do python -m collection run; sleep 3600; done"]
     env_file:
       - path: .env
         required: false
@@ -54,6 +56,7 @@ services:
     # ポートは公開しない
     volumes:
       - ./app:/app/app:ro
+      - ./collection:/app/collection:ro
       - ./scripts:/app/scripts:ro
       - ./config:/app/config:ro
       - ./data:/app/data

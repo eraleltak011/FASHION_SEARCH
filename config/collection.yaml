@@ -1,0 +1,41 @@
+# 収集基盤（collection/）の設定。店舗ごとの設定は shops.yaml の各店舗の collection に書く
+# 変更したら `python -m collection plan` で API を呼ばずに確認できる
+
+# 1回の取得件数。verified_page_sizes（実APIで正常に取れることを確認した値）以外は使えない
+# 確認方法: python -m collection probe-page-size --shop <店舗ID> --sizes 50,100（1サイズ1リクエスト）
+page_size: 50
+verified_page_sizes: [50]  # 2026-12-10 時点。results=50 は既存の収集で実績あり
+
+# API の間隔（秒）。3秒未満にはできない（docs/local/collection-policy.md）
+min_interval_sec: 3.0
+image_size: 300
+
+# 店舗の collection を省略したときの値
+defaults:
+  strategy: shop_category  # 店舗 × 対象カテゴリ
+  interval_hours: 24       # 前回の完了からこの時間がたつまで、その店舗は収集しない
+  brand_policy: all        # all / exclude / include
+
+# 対象カテゴリ: roots の直下のカテゴリのうち、名前に exclude_words を含まないもの
+# （config/yahoo_categories.yaml の階層を使う。分割のときも子カテゴリをここから引く）
+categories:
+  roots: [2495, 2494]  # メンズファッション, レディースファッション
+  exclude_words: [下着, 靴下, 部屋着, 水着, 着物, 浴衣, 和装, 学生服, "ドレス、ブライダル", ネクタイ, フォーマル, コスチューム, レイングッズ, 傘]
+
+# 1条件で取れる件数（start + results <= 1000）を超えたときの価格での分割範囲（円、両端を含む）
+price_split:
+  min: 0
+  max: 10000000
+  min_width: 100  # これより狭い価格帯には分けない（取れない分は未収集範囲として報告）
+
+# 加工済みマスター（画面）に載せる範囲
+publish:
+  # マスタ（brands.yaml）にないブランドの商品も載せるか。現行の方針は「マスタのブランドだけ」
+  unknown_brands: false
+
+# LLM の作業（python -m collection review）
+review:
+  # 商品の本文（説明文・商品名など）を出力してよい作業の種類。
+  # API の商品データをクラウドの LLM に渡す範囲はユーザーと確認して決める（2026-12-10 時点では
+  # 以前から行っている重複まとめ（/resolve-groups）だけ）。ここにない種類は件数とIDだけを出す
+  share_input_types: [grouping]

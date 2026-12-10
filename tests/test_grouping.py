@@ -148,3 +148,24 @@ def test_same_shop_similar_names_are_not_candidates():
         R,
     )
     assert r.candidates == []
+
+
+def test_different_decision_blocks_transitive_merge():
+    # A=B（JAN一致）、B=C（型番一致）でも、A≠C と判断されていれば A と C は同じグループにしない
+    a = item("y:1", jan="4900000000017", model="FW-1001")
+    b = item("y:2", jan="4900000000017", model="FW-2002")
+    c = item("y:3", model="FW-2002")
+    merged = build_groups([a, b, c], R)
+    assert groups_of(merged).get(("y:1", "y:2", "y:3"))
+    split = build_groups([a, b, c], R, {("y:1", "y:3"): "different"})
+    members = [tuple(g.members) for g in split.groups]
+    assert not any("y:1" in m and "y:3" in m for m in members)
+    keys = [g.key for g in split.groups]
+    assert len(keys) == len(set(keys))  # グループキーが重ならない（保存時に混ざらない）
+
+
+def test_same_decision_does_not_override_different_chain():
+    a, b, c = item("y:1"), item("y:2"), item("y:3")
+    d = {("y:1", "y:2"): "same", ("y:2", "y:3"): "same", ("y:1", "y:3"): "different"}
+    members = [tuple(g.members) for g in build_groups([a, b, c], R, d).groups]
+    assert not any("y:1" in m and "y:3" in m for m in members)

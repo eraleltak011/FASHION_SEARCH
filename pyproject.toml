@@ -21,7 +21,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["app*", "collection*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

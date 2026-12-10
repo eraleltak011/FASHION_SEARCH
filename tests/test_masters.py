@@ -27,7 +27,8 @@ def test_shops_are_user_specified_list():
 
     shops = load("shops.yaml")["shops"]
     names = [s["name"] for s in shops]
-    ids = [s["yahoo_seller_id"] for s in shops]
+    assert all(bool(s.get("yahoo_seller_id")) != bool(s.get("reported_seller_id")) for s in shops)
+    ids = [s.get("yahoo_seller_id") or s["reported_seller_id"] for s in shops]
     assert len(names) == len(set(names)) and len(ids) == len(set(ids))
     assert "zozo" not in ids  # 2026-12-10 ユーザー判断: ZOZOTOWN は対象外
     assert all(re.fullmatch(r"[a-z0-9\-]+", i) for i in ids)

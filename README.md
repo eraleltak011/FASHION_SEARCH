@@ -37,19 +37,23 @@ docker compose run --rm --no-deps app ruff check .
 docker compose run --rm --no-deps app ruff format --check .
 ```
 
-## 商品の収集（裏側の処理）
+## 商品の収集・加工（裏側の処理。`collection/`）
 
-収集の方針（対象・間隔・保存ルール）はローカル専用のメモ `docs/local/collection-policy.md`（Git 管理外）にあります。収集する前に必ず読んでください。
+収集の方針（対象・間隔・保存ルール）はローカル専用のメモ `docs/local/collection-policy.md`（Git 管理外）にあります。収集する前に必ず読んでください。収集基盤の使い方は [`collection/README.md`](collection/README.md)、担当エージェント向けの最小限のルールは [`collection/AGENTS.md`](collection/AGENTS.md)。
 
 ```bash
-docker compose run --rm app python scripts/collect.py            # マスタの店舗 × ブランド
-docker compose run --rm app python scripts/collect_keywords.py   # Yahoo! にブランドIDがないブランドを名前で
-docker compose run --rm app python scripts/reclassify.py         # 保存データからカテゴリ・寸法・色・セール等を作り直す（API は呼ばない）
-docker compose run --rm app python scripts/group_products.py     # 同じ商品のまとめを作り直す（API は呼ばない）
+docker compose run --rm app python -m collection plan        # API を呼ばずに収集計画を確認
+docker compose run --rm app python -m collection run         # 収集 → 機械加工 → 重複まとめ（時期の来た店舗だけ）
+docker compose run --rm app python -m collection status      # 状況（JSON）
+docker compose run --rm app python -m collection review list --type grouping --limit 20   # 判断待ち
+docker compose run --rm app python -m collection maintenance # 保持期限の確認（--apply で削除）
 ```
 
-- API は1件ずつ直列、間隔は最低3秒。24時間以内に取得済みの条件はスキップ
-- 未確定の「同じ商品かもしれない」組は `/resolve-groups` スキル（`scripts/group_review.py`）、寸法の読み取り改善は `/improve-extraction` スキル
+- 店舗駆動: `config/shops.yaml` の店舗 × 対象カテゴリ（`config/collection.yaml`）で、新品をすべて集める。店舗ごとに `brand_policy`（all / exclude / include）・`interval_hours`・`enabled` を設定できる
+- API は1件ずつ直列、間隔は最低3秒。1条件 1,000 件の上限を超えたら、カテゴリ → 価格帯 → ブランドIDの順に条件を分ける
+- RAW（`raw_products`）と加工済み（`products`・`product_processing`）を分け、変わった商品だけ加工し直す。価格・在庫だけの変更は加工せずに同期する
+- LLM がいなくても収集・加工は終わる。機械で決められなかった項目だけを `review` で判断する
+- `scripts/collect.py`・`reclassify.py`・`group_products.py`・`ingest_raw.py`・`purge.py` は互換ラッパー（`python -m collection` を呼ぶ）
 
 ## 画面
 
@@ -107,14 +111,14 @@ API（すべて保存データのみ。Yahoo! API は呼ばない）:
 
 ## データの保存（ローカルDB）
 
-- 収集した API のレスポンスは、まず生JSONを `data/raw/yahoo/<日付>/` に書き出し、そこから PostgreSQL のレコードを作る
-- 7日を過ぎたDBレコードと生JSONは自動で削除する（起動中は1時間ごと）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
+- 収集した API のレスポンスは、生JSONを `data/raw/yahoo/<日付>/` に書き出し、商品ごとに `raw_products`（RAW）へ保存する。画面は加工済みの `products` だけを読む
+- 最終取得から7日を過ぎた RAW・加工済みの商品と、取得から7日を過ぎた生JSONは自動で削除する（起動中は1時間ごと。`python -m collection maintenance --apply` でも）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
 - 設定: `.env` の `POSTGRES_PASSWORD`（必須）、`CACHE_TTL_HOURS`（既定24）、`RETENTION_DAYS`（既定7）
 - 一時的に外部へ共有するときは `.env` に `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` を入れると Basic 認証がかかる（`/health` は除く）
 
 ```bash
-docker compose run --rm app python scripts/ingest_raw.py   # 生JSONからDBを作り直す（API は呼ばない）
-docker compose run --rm app python scripts/purge.py        # 期限切れデータを今すぐ削除
+docker compose run --rm app python -m collection ingest-raw         # 生JSONから RAW を作り直す（API は呼ばない）
+docker compose run --rm app python -m collection maintenance --apply # 期限切れデータを今すぐ削除
 docker compose down -v                                     # DBのデータも含めてすべて削除（data/raw は手動で削除）
 ```
 

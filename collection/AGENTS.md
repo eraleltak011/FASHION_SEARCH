@@ -1,0 +1,38 @@
+# collection/AGENTS.md — 収集・加工の担当者向け（これだけ読めばよい）
+
+## 守ること
+- 収集の前に `docs/local/collection-policy.md`（Git 管理外）を読む。ない環境では収集しない。
+- 認証情報（`YAHOO_CLIENT_ID` 等）を表示・記録しない。`cat .env` もしない。
+- API は直列・最低3秒間隔（コードが強制する）。並列にしない。大量の収集・定期実行の登録はユーザーの許可を得てから。
+- 401/403 が出たら（終了コード 4）再実行しない。Client ID・利用上限をユーザーに確認する。
+- 429・5xx で止まったら（終了コード 2）、15分以上あけて `resume`。
+- 取れない情報は推測しない（unknown のまま）。サイズ別の在庫を推測しない。
+- 削除（`maintenance --apply --remove-unpublished`）は、件数と例をユーザーに見せて承認を得てから。
+- 保持期限（RAW・加工済み7日、判断記録180日）を延ばす変更はユーザーに確認する。
+- API の商品データを外部（クラウドの LLM を含む）に渡す範囲は `config/collection.yaml` の
+  `review.share_input_types` だけ。広げるときはユーザーに確認する。
+
+## いつもの流れ（Web の CSS・JS・画面のコードは読まなくてよい）
+```bash
+docker compose run --rm app python -m collection status   # 状況（JSON）
+docker compose run --rm app python -m collection plan     # API を呼ばずに計画（時期・推定リクエスト数）
+docker compose run --rm app python -m collection run      # 収集 → 機械加工 → 重複まとめ
+```
+出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
+
+## LLM の判断（機械で決められなかった項目だけ）
+```bash
+python -m collection review status
+python -m collection review list --type grouping --limit 20
+python -m collection review apply decisions.json        # --by user は人の判断
+python -m collection group                              # 重複まとめの判断を反映
+```
+- `list` の `output_format` の形で JSON の配列を作る。`id` と `input_hash` はそのまま写す。
+- 実寸・素材は `evidence` に入力の原文をそのまま入れる（値の数字を含むこと。ないと受け付けない）。
+- 迷うものは書かない（保留）。同じパターンが何十件も続くなら、判断を積むより機械のルール
+  （`app/extraction.py`・`app/grouping.py`・`collection/processors/shops/`）を直す。
+
+## 設定
+- 店舗: `config/shops.yaml`（`enabled`、`collection: {strategy, interval_hours, brand_policy, include_brands, exclude_brands, request_brands}`）
+- 収集全体: `config/collection.yaml`（取得件数・対象カテゴリ・掲載範囲・LLM に渡す範囲）
+- 店舗を足したら `plan` で確認してから `collect --shop <ID>`。

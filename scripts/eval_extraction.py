@@ -1,6 +1,6 @@
 """寸法抽出のカバー率と、取りこぼし・怪しい結果を表示する。
 
-DBの raw_hit を読むだけ（API・DB更新なし）。
+RAW（raw_products）の説明文を読むだけ（API・DB更新なし）。
   docker compose run --rm app python scripts/eval_extraction.py \\
       [--misses N] [--seed S]
   --misses N  寸法の語があるのに読めなかった説明文を、店舗ごとに最大 N 件表示
@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.extraction import _KEY_ALT, MEASURE_KEYS, clean_text, extract_all  # noqa: E402
-from app.main import get_service  # noqa: E402
+from collection.context import open_context  # noqa: E402
 
 WORDS = ("着丈", "身幅", "肩幅", "袖丈", "股下", "裾幅", "ウエスト", "わたり", "ワタリ")
 
@@ -28,10 +28,11 @@ def main() -> int:
     args = ap.parse_args()
     random.seed(args.seed)
 
-    with get_service().repo.connect() as conn:
+    with open_context().repo.connect() as conn:
         rows = conn.execute(
-            "SELECT shop_id, product->>'measurements_status', raw_hit->>'name', "
-            "raw_hit->>'headLine', raw_hit->>'description' FROM products"
+            "SELECT r.external_shop_id, p.product->>'measurements_status', r.name, r.headline, "
+            "r.description FROM raw_products r LEFT JOIN products p "
+            "ON p.source = r.provider AND p.source_product_id = r.product_id"
         ).fetchall()
 
     stored = sum(1 for r in rows if r[1] == "found")

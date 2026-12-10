@@ -1,0 +1,493 @@
+"""共通の加工バッチ: RAW → 加工済みマスター（products ＋ product_processing）。
+
+優先順位（加工単位ごと）:
+  1. 人の判断（product_overrides, decided_by=user）
+  2. 店舗固有の機械加工（processors/shops/）
+  3. 共通の機械加工（app/normalize.py の build_product：抽出・分類・ブランド・セール）
+  4. LLM の判断（product_overrides, decided_by=llm。根拠の確認済み）
+  5. 不明（unknown）・保留（review）
+人・LLM の判断は、判断したときの入力（加工単位の input_hash）が変わったら使わない（失効）。
+
+変更の見分け方
+- content_hash: 加工に使う項目（商品名・説明・ブランド・カテゴリ・JAN 等）。変わったら加工し直す
+- market_hash: 価格・在庫・セール・URL・画像。これだけ変わったら該当の項目だけを同期する
+- rules_version: 加工に使うコードとマスタのハッシュ。変わったら全件を機械加工し直す
+  （LLM は使わない）
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from app.category_master import FALLBACK_ID, CategoryMaster, get_master
+from app.extraction import clean_text
+from app.masters import Masters, is_wear_genre, load_masters
+from app.models.product import (
+    CategoryAssignment,
+    Evidence,
+    MaterialComponent,
+    Measurement,
+    Product,
+)
+from app.normalize import build_product
+from app.normalize_extra import sale_info
+from app.providers.yahoo import YHit, to_product
+from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
+from collection.processors.shops import parser_for, parser_sources
+from collection.repository import CollectionRepository, RawRow
+
+logger = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parents[2]
+
+# 加工に使う項目（価格・在庫・取得日時・レビュー等は含めない）
+CONTENT_KEYS = (
+    "code",
+    "name",
+    "description",
+    "headLine",
+    "janCode",
+    "condition",
+    "brand",
+    "parentBrands",
+    "genreCategory",
+    "parentGenreCategories",
+)
+MARKET_KEYS = ("price", "priceLabel", "inStock", "url", "exImage", "image")
+# 加工単位ごとの入力（判断の失効はこの単位で見る）
+UNITS: dict[str, tuple[str, ...]] = {
+    "brand": ("name", "brand", "parentBrands"),
+    "category": ("name", "brand", "parentBrands", "genreCategory", "parentGenreCategories"),
+    "measurements": ("name", "headLine", "description"),
+    "materials": ("name", "headLine", "description"),
+}
+# LLM・人が判断を入れられる単位（brand はマスタの編集で直す）
+DECIDABLE_UNITS = ("measurements", "materials", "category")
+STATUSES = ("pending", "processed", "unknown", "review", "failed")
+SOURCES = ("batch", "shop_parser", "llm", "user")
+
+MEASURE_WORDS = (
+    "着丈",
+    "身幅",
+    "肩幅",
+    "袖丈",
+    "股下",
+    "裾幅",
+    "ウエスト",
+    "わたり",
+    "ワタリ",
+    "股上",
+)
+MATERIAL_WORDS = ("素材", "組成", "混率", "品質表示")
+# 加工ルールのバージョンに入れるファイル（中身が変わったら全件を機械加工し直す）
+RULE_FILES = (
+    "app/normalize.py",
+    "app/normalize_extra.py",
+    "app/extraction.py",
+    "app/category_master.py",
+    "app/masters.py",
+    "app/grouping.py",
+    "app/providers/yahoo.py",
+    "app/models/product.py",
+    "collection/processors/common.py",
+    "config/brands.yaml",
+    "config/category_master.yaml",
+)
+
+
+def _pick(hit: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: hit.get(k) for k in keys}
+
+
+def content_hash(hit: dict[str, Any]) -> str:
+    seller = hit.get("seller") if isinstance(hit.get("seller"), dict) else {}
+    return stable_hash({**_pick(hit, CONTENT_KEYS), "seller": seller.get("sellerId")}, n=32)
+
+
+def market_hash(hit: dict[str, Any]) -> str:
+    return stable_hash(_pick(hit, MARKET_KEYS), n=32)
+
+
+def unit_hash(hit: dict[str, Any], unit: str) -> str:
+    return stable_hash({"unit": unit, **_pick(hit, UNITS[unit])}, n=32)
+
+
+@lru_cache(maxsize=8)
+def _file_hashes(paths: tuple[str, ...]) -> str:
+    h = hashlib.sha256()
+    for p in paths:
+        path = ROOT / p
+        h.update(p.encode())
+        h.update(path.read_bytes() if path.exists() else b"-")
+    return h.hexdigest()[:16]
+
+
+def rules_version(cfg: CollectionConfig) -> str:
+    return stable_hash(
+        {
+            "files": _file_hashes(RULE_FILES),
+            "shop_parsers": _file_hashes(tuple(parser_sources())),
+            "publish": cfg.publish_signature(),
+        }
+    )
+
+
+def raw_row_from_hit(hit: dict[str, Any], fetched_at: datetime) -> dict[str, Any] | None:
+    """API の hit → raw_products の行。
+
+    商品コード・店舗IDがない hit は None（別商品として登録しない）。
+    """
+    code = hit.get("code")
+    seller = hit.get("seller") if isinstance(hit.get("seller"), dict) else {}
+    sid = seller.get("sellerId")
+    if not isinstance(code, str) or not code or not isinstance(sid, str) or not sid:
+        return None
+    y = YHit.model_validate(hit)
+    image = (y.ex_image.url if y.ex_image else None) or (y.image.medium if y.image else None)
+    return {
+        "product_id": f"{sid}_{code}",  # 既存の source_product_id と同じ作り方（to_product）
+        "external_shop_id": sid,
+        "external_product_code": code,
+        "brand_id": y.brand.id if y.brand else None,
+        "brand_name": y.brand.name if y.brand else None,
+        "name": y.name,
+        "description": y.description,
+        "headline": y.head_line,
+        "jan_code": y.jan_code,
+        "genre_id": y.genre_category.id if y.genre_category else None,
+        "genre_name": y.genre_category.name if y.genre_category else None,
+        "condition": y.condition,
+        "price": y.price,
+        "in_stock": y.in_stock,
+        "price_label": hit.get("priceLabel"),
+        "url": y.url,
+        "image_url": image,
+        "raw_json": hit,
+        "content_hash": content_hash(hit),
+        "market_hash": market_hash(hit),
+        "fetched_at": fetched_at,
+    }
+
+
+def unit_text(hit: dict[str, Any]) -> str:
+    return " ".join(
+        clean_text(hit.get(k)) for k in ("name", "headLine", "description") if hit.get(k)
+    )
+
+
+def norm_text(text: str) -> str:
+    t = unicodedata.normalize("NFKC", text or "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def genre_names(hit: dict[str, Any]) -> list[str]:
+    genres = [hit.get("genreCategory") or {}, *(hit.get("parentGenreCategories") or [])]
+    return [str(g.get("name") or "") for g in genres if isinstance(g, dict)]
+
+
+# ---------------------------------------------------------------------------
+# 加工単位の状態
+# ---------------------------------------------------------------------------
+def machine_units(p: Product, hit: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """共通の機械加工の結果から、加工単位ごとの状態を決める。"""
+    text = unit_text(hit)
+
+    def st(status: str) -> dict[str, str]:
+        return {"status": status, "source": "batch"}
+
+    units = {
+        "brand": st("processed" if p.master_brand else "unknown"),
+        "category": st(
+            "review"
+            if p.own_category is None or p.own_category.matched_by == "fallback"
+            else "processed"
+        ),
+        "measurements": st(
+            "processed"
+            if p.measurements_status == "found"
+            else "review"
+            if any(w in text for w in MEASURE_WORDS)
+            else "unknown"
+        ),
+        "materials": st(
+            "processed"
+            if p.materials_status == "found"
+            else "review"
+            if any(w in text for w in MATERIAL_WORDS)
+            else "unknown"
+        ),
+    }
+    return units
+
+
+def apply_override(p: Product, unit: str, ov: dict[str, Any], master: CategoryMaster) -> None:
+    """人・LLM の判断を Product に書き込む（値の検証は review.apply で済んでいる）。"""
+    by = ov["decided_by"]
+    if ov["status"] == "unknown":
+        if unit == "measurements":
+            p.measurements, p.measurements_status = [], "not_found"
+        elif unit == "materials":
+            p.materials, p.materials_status = [], "not_found"
+        return
+    ev = Evidence(source_field="description", snippet=(ov.get("evidence") or "")[:200])
+    if unit == "measurements":
+        p.measurements = [Measurement(**m, evidence=ev) for m in ov["value"]]
+        p.measurements_status = "found"
+    elif unit == "materials":
+        p.materials = [MaterialComponent(**m, evidence=ev) for m in ov["value"]]
+        p.materials_status = "found"
+    elif unit == "category":
+        cid = ov["value"]
+        p.own_category = CategoryAssignment(
+            id=cid,
+            name=master.nodes[cid].name,
+            path=master.path(cid),
+            matched_by=f"{by}:override",
+        )
+        p.own_category_ids = master.ancestors_and_self(cid)
+
+
+@dataclass
+class ProcessStats:
+    processed: int = 0
+    new: int = 0
+    published: int = 0
+    unpublished: dict[str, int] = field(default_factory=Counter)
+    market_synced: int = 0
+    failed: int = 0
+    overrides_applied: int = 0
+    overrides_expired: int = 0
+    units: dict[str, Counter] = field(default_factory=dict)
+    touched: dict[str, int] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "processed": self.processed,
+            "new": self.new,
+            "published": self.published,
+            "unpublished": dict(self.unpublished),
+            "market_synced": self.market_synced,
+            "failed": self.failed,
+            "overrides_applied": self.overrides_applied,
+            "overrides_expired": self.overrides_expired,
+            "units": {u: dict(c) for u, c in self.units.items()},
+            "touched": self.touched,
+        }
+
+
+class Processor:
+    def __init__(
+        self,
+        db: CollectionRepository,
+        cfg: CollectionConfig,
+        master: CategoryMaster | None = None,
+        masters: Masters | None = None,
+    ) -> None:
+        self.db = db
+        self.cfg = cfg
+        self.master = master or get_master()
+        self.masters = masters or load_masters(CONFIG_DIR)
+        self.version = rules_version(cfg)
+
+    # -- 1件 ---------------------------------------------------------------
+    def publish(self, hit: dict[str, Any]) -> tuple[bool, str | None]:
+        seller = (hit.get("seller") or {}).get("sellerId")
+        shop = self.cfg.shop(seller) if seller else None
+        if shop is not None:
+            ok, reason = shop.allows(hit)
+            if not ok:
+                return False, reason
+        if self.masters.keep_hit(hit):
+            return True, None
+        if is_wear_genre(genre_names(hit)) is False:
+            return False, "non_wear"
+        if self.cfg.publish_unknown_brands:
+            return True, None
+        return False, "not_master_brand"
+
+    def build(self, raw: RawRow, overrides: dict[str, dict]) -> tuple[Product, dict, Counter]:
+        hit = raw.raw_json
+        p = build_product(YHit.model_validate(hit), raw.fetched_at, self.master)
+        p.source, p.source_product_id = raw.provider, raw.product_id
+        units = machine_units(p, hit)
+        parser = parser_for(raw.external_shop_id)
+        if parser is not None:
+            for unit in parser(hit, p) or ():
+                units[unit] = {"status": "processed", "source": "shop_parser"}
+        events: Counter = Counter()
+        for unit, ov in overrides.items():
+            if unit not in units:
+                continue
+            if ov["input_hash"] != unit_hash(hit, unit):
+                events["expired"] += 1  # 判断したときと入力が違う → 使わない
+                continue
+            machine_done = units[unit]["status"] == "processed"
+            if ov["decided_by"] == "user" or not machine_done:
+                apply_override(p, unit, ov, self.master)
+                units[unit] = {"status": ov["status"], "source": ov["decided_by"]}
+                events["applied"] += 1
+        for unit in units:
+            units[unit]["input_hash"] = unit_hash(hit, unit)
+        return p, units, events
+
+    # -- バッチ ------------------------------------------------------------
+    def run(
+        self,
+        *,
+        force: bool = False,
+        keys: list[tuple[str, str]] | None = None,
+        limit: int | None = None,
+        batch: int = 500,
+    ) -> ProcessStats:
+        stats = ProcessStats()
+        after = ("", "")
+        done = 0
+        while limit is None or done < limit:
+            size = batch if limit is None else min(batch, limit - done)
+            rows = self.db.rows_to_process(
+                self.version, after=after, limit=size, force=force, keys=keys
+            )
+            if not rows:
+                break
+            self._process_rows(rows, stats)
+            done += len(rows)
+            after = (rows[-1].provider, rows[-1].product_id)
+        self._sync_market(stats)
+        stats.touched = self.db.touch_seen()
+        return stats
+
+    def _process_rows(self, rows: list[RawRow], stats: ProcessStats) -> None:
+        keys = [(r.provider, r.product_id) for r in rows]
+        overrides = self.db.overrides_for(keys)
+        existing = self.db.raw_states(rows[0].provider, [r.product_id for r in rows])
+        items = []
+        for raw in rows:
+            ovs = overrides.get((raw.provider, raw.product_id), {})
+            try:
+                p, units, events = self.build(raw, ovs)
+                publish, reason = self.publish(raw.raw_json)
+            except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない（再試行できる）
+                logger.warning("process failed %s: %s", raw.product_id, type(e).__name__)
+                stats.failed += 1
+                items.append(
+                    {
+                        "raw": raw,
+                        "product": None,
+                        "state": {
+                            "rules_version": self.version,
+                            "units": {u: {"status": "failed", "source": "batch"} for u in UNITS},
+                            "publish": False,
+                            "publish_reason": f"failed:{type(e).__name__}",
+                            "needs_process": True,
+                        },
+                    }
+                )
+                continue
+            stats.processed += 1
+            stats.new += existing.get(raw.product_id, {}).get("processed_hash") is None
+            stats.overrides_applied += events["applied"]
+            stats.overrides_expired += events["expired"]
+            for u, st in units.items():
+                stats.units.setdefault(u, Counter())[st["status"]] += 1
+            if publish:
+                stats.published += 1
+            else:
+                stats.unpublished[reason or "unknown"] += 1
+            items.append(
+                {
+                    "raw": raw,
+                    "product": product_columns(p, raw) if publish else None,
+                    "state": {
+                        "rules_version": self.version,
+                        "units": units,
+                        "publish": publish,
+                        "publish_reason": reason,
+                        "needs_process": False,
+                    },
+                }
+            )
+        self.db.save_processed(items)
+
+    def _sync_market(self, stats: ProcessStats) -> None:
+        while True:
+            rows = self.db.rows_market_changed(self.version)
+            if not rows:
+                return
+            items = []
+            for source, pid, hit, mhash, fetched, product in rows:
+                item: dict[str, Any] = {
+                    "source": source,
+                    "id": pid,
+                    "market_hash": mhash,
+                    "product": None,
+                }
+                if product is not None:
+                    y = YHit.model_validate(hit)
+                    p = Product.model_validate(product)
+                    base = to_product(y, fetched)
+                    p.price = y.price
+                    p.sale = sale_info(y.price, y.price_label, y.name)
+                    p.availability.item_in_stock = y.in_stock
+                    p.product_url, p.image_url, p.fetched_at = (
+                        base.product_url,
+                        base.image_url,
+                        fetched,
+                    )
+                    s = p.sale
+                    item.update(
+                        product=p.model_dump(mode="json"),
+                        price=p.price,
+                        in_stock=y.in_stock,
+                        sale_kind=s.kind if s else None,
+                        discount=s.discount_rate if s else None,
+                        sale_end=s.period_end if s else None,
+                        fetched=fetched,
+                    )
+                items.append(item)
+            self.db.save_market(items)
+            stats.market_synced += len(items)
+
+
+def product_columns(p: Product, raw: RawRow) -> dict[str, Any]:
+    s = p.sale
+    return {
+        "source": raw.provider,
+        "id": raw.product_id,
+        "brand": p.brand,
+        "brand_id": p.brand_id,
+        "shop_id": p.shop.shop_id if p.shop else raw.external_shop_id,
+        "price": p.price,
+        "condition": p.condition,
+        "in_stock": p.availability.item_in_stock,
+        "product": p.model_dump(mode="json"),
+        "first_seen": raw.first_seen_at,
+        "fetched": raw.fetched_at,
+        "cat": p.own_category.id if p.own_category else None,
+        "cats": p.own_category_ids,
+        "gender": p.gender,
+        "master_brand": p.master_brand,
+        "sale_kind": s.kind if s else None,
+        "discount": s.discount_rate if s else None,
+        "sale_end": s.period_end if s else None,
+    }
+
+
+__all__ = [
+    "DECIDABLE_UNITS",
+    "FALLBACK_ID",
+    "Processor",
+    "content_hash",
+    "market_hash",
+    "raw_row_from_hit",
+    "rules_version",
+    "unit_hash",
+    "unit_text",
+]
