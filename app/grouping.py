@@ -4,6 +4,8 @@
 - JAN コードが一致                         → 自動で確定（method=jan）
 - 同じブランド・同じ状態で、型番が一致      → 自動で確定（method=model）
   型番は英数字以外と大文字小文字の違いを無視して比べる
+  商品名の中の型番らしき語（6文字以上）が、別商品の型番の欄と一致するときも同じ（型番の欄が
+  ない店が多いため）。店のシステム番号らしい値（UNRELIABLE_MODEL）は型番として使わない
 - 判断記録（Decision）で「同じ」とされた組   → まとめる（method=decision）
 - 型番の欄が空でも、別の店どうしで商品名に同じ型番らしき語があり、
   商品名もかなり似ていて（AUTO_NAME_SIMILARITY 以上）価格も近い → 自動（method=name_model）
@@ -11,6 +13,9 @@
   商品名に同じ型番らしき語がある、または（別の店どうしで）商品名が似ていて価格も近い
                                            → 候補（自動ではまとめない）
   同じ店の中で名前が似ているだけの組（プリント違いなど）は候補にしない
+  カテゴリが違う組は比べない。ただし「その他」（未分類）はどのカテゴリとも比べる
+- 型番らしき語のうち、一般語（TYPE1・6PANEL・9THIRTY・SALE30 等）や、3ブランド以上の
+  商品名に出る語は型番として使わない
 - 判断記録で「別」とされた組は候補に出さない。ほかの商品を介した推移的な結合でも同じグループにしない
 
 新品と中古は同じグループにしない（価格比較が意味を持たないため）。
@@ -31,6 +36,16 @@ NAME_SIMILARITY = 0.55
 AUTO_NAME_SIMILARITY = 0.7
 # 1ブランドでこれより多くの商品名に出る語は型番でなくシリーズ名とみなす（TYPE1・9THIRTY 等）
 MAX_TOKEN_ITEMS = 15
+# これ以上のブランドの商品名に出る語は一般語とみなす（6PANEL・LEVEL7 等）
+MAX_TOKEN_BRANDS = 3
+# 商品名の型番語を、別商品の型番の欄と突き合わせて自動でまとめるときの最低の長さ
+MIN_NAME_MODEL_LEN = 6
+# どのカテゴリとも比べる独自カテゴリ（大分類）。未分類のため
+WILDCARD_CATEGORIES = frozenset({"other"})
+# 店ごとの、型番の欄に入るがメーカーの型番ではない値（店のシステム番号）
+UNRELIABLE_MODEL = {
+    "zozo": re.compile(r"^(?:\d{9}|\d{3}-\d{7}|\d{11,14})$"),
+}
 PRICE_RATIO = 0.6
 MAX_PAIRS_PER_BRAND = (
     3_000_000  # 1ブランドの比較回数の上限（極端に大きいブランドで止まらないように）
@@ -144,7 +159,12 @@ def _name_grams(name: str | None, brand_words: Iterable[str]) -> frozenset[str]:
 
 
 _TOKEN_RE = re.compile(r"[A-Z0-9][A-Z0-9\-./]{3,}[A-Z0-9]")
-_NOT_MODEL_RE = re.compile(r"^(?:20\d\d|\d+(?:OZ|CM|MM|G|KG|%|SS|AW|FW)|\d{1,4})$")
+_NOT_MODEL_RE = re.compile(
+    r"^(?:20\d\d|\d+(?:OZ|CM|MM|G|KG|%|SS|AW|FW)|\d{1,4}"
+    # 一般語: TYPE1・LEVEL7・SALE30 / 6PANEL・5POCKET・9THIRTY・59FIFTY・760FP・30OFF・3LAYER
+    r"|(?:TYPE|LEVEL|SALE|VOL|SIZE|GEN|MARK|MK)\d+"
+    r"|\d+(?:PANELS?|POCKETS?|THIRTY|FORTY|FIFTY|TWENTY|FP|OFF|WAY|TUCKS?|LAYERS?|PCS|PACK|SET))$"
+)
 
 
 def name_model_tokens(name: str | None) -> frozenset[str]:
@@ -158,6 +178,16 @@ def name_model_tokens(name: str | None) -> frozenset[str]:
         if len(tok) >= 5:
             out.add(tok)
     return frozenset(out)
+
+
+def field_model(item: Item) -> str | None:
+    """型番の欄の値（比較用キー）。商品名から補ったもの・店のシステム番号は使わない。"""
+    if item.model_source == "name" or not item.model_number:
+        return None
+    pat = UNRELIABLE_MODEL.get(item.shop or "")
+    if pat and pat.match(unicodedata.normalize("NFKC", item.model_number).strip()):
+        return None
+    return norm_model(item.model_number)
 
 
 def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
@@ -202,6 +232,39 @@ class _UnionFind:
         return True
 
 
+def _specific_tokens(
+    items: list[Item], brand_of: dict[str, str | None], resolver: BrandResolver
+) -> dict[str, frozenset[str]]:
+    """商品ごとの、型番として使える商品名の語。
+
+    同じブランドの MAX_TOKEN_ITEMS 件より多くの商品名に出る語（シリーズ名）、
+    MAX_TOKEN_BRANDS 以上のブランドに出る語（一般語）、ブランド名を含む語は除く。
+    """
+    raw = {it.key: name_model_tokens(it.product_name) for it in items}
+    per_brand: Counter[tuple[str | None, str]] = Counter()
+    brands_of: dict[str, set[str | None]] = defaultdict(set)
+    for it in items:
+        for t in raw[it.key]:
+            per_brand[(brand_of[it.key], t)] += 1
+            brands_of[t].add(brand_of[it.key])
+    brand_words: dict[str, set[str]] = defaultdict(set)
+    for w, canon in resolver.by_name.items():
+        if len(w) >= 2:
+            brand_words[canon].add(re.sub(r"[^0-9A-Z]", "", w.upper()))
+    out = {}
+    for it in items:
+        b = brand_of[it.key]
+        bw = brand_words.get(b or "", set())
+        out[it.key] = frozenset(
+            t
+            for t in raw[it.key]
+            if per_brand[(b, t)] <= MAX_TOKEN_ITEMS
+            and len(brands_of[t]) < MAX_TOKEN_BRANDS
+            and not any(t in w for w in bw if w)
+        )
+    return out
+
+
 def _pair(a: str, b: str) -> tuple[str, str]:
     return (a, b) if a < b else (b, a)
 
@@ -238,13 +301,34 @@ def build_groups(
 
     # 2. 同じブランド・同じ状態で型番一致
     by_model: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+    fmodel = {it.key: field_model(it) for it in items}
     for it in items:
-        b, m = brand_of[it.key], norm_model(it.model_number)
-        # 商品名から補った型番はシリーズ名のことがあるので、ここでは使わない（下の4.で判定）
-        if b and m and it.model_source != "name":
+        b, m = brand_of[it.key], fmodel[it.key]
+        # 商品名から補った型番はシリーズ名のことがあるので、ここでは使わない（下の2b.・4.で判定）
+        if b and m:
             by_model[(b, m, it.condition or "")].append(it.key)
     for (b, m, cond), keys in by_model.items():
         link(sorted(keys), "model", f"model:{b}:{m}" + (":used" if cond == "used" else ""))
+
+    # 2b. 商品名の型番語（一般語・頻出語を除く）が、同じブランドの別商品の型番の欄と一致
+    tokens = _specific_tokens(items, brand_of, resolver)
+    for it in items:
+        b, cond = brand_of[it.key], it.condition or ""
+        if not b:
+            continue
+        found = {t for t in tokens[it.key] if len(t) >= MIN_NAME_MODEL_LEN}
+        # 商品名に型番らしき語が2つ以上あるもの（「ジャケット＆パンツ [BJ-1 / BP-1]」のセット出品、
+        # 「BJ-50026 とセットアップ」等）はまとめない。自分の型番の欄と同じ語も数に入れる
+        if len(found) != 1:
+            continue
+        t = next(iter(found))
+        if t == fmodel[it.key] or (b, t, cond) not in by_model:
+            continue
+        own = norm_model(it.model_number) if it.model_source == "name" else None
+        if own and own != t:  # 商品名から補った型番が別の値
+            continue
+        keys = sorted(by_model[(b, t, cond)])
+        link([keys[0], it.key], "model", f"model:{b}:{t}" + (":used" if cond == "used" else ""))
 
     # 3. 判断記録で「同じ」
     for (a, b), d in decisions.items():
@@ -273,22 +357,8 @@ def build_groups(
     for (b, _cond), group_items in by_brand.items():
         words = [w for w, c in resolver.by_name.items() if c == b and len(w) >= 2]
         grams = {it.key: _name_grams(it.product_name, words) for it in group_items}
-        models = {
-            it.key: norm_model(it.model_number) if it.model_source != "name" else None
-            for it in group_items
-        }
-        brand_tokens = {re.sub(r"[^0-9A-Z]", "", w.upper()) for w in words}
-        raw_tokens = {it.key: name_model_tokens(it.product_name) for it in group_items}
-        freq: Counter[str] = Counter(t for ts in raw_tokens.values() for t in ts)
-        tokens = {
-            it.key: frozenset(
-                t
-                for t in raw_tokens[it.key]
-                if freq[t] <= MAX_TOKEN_ITEMS and not any(t in b for b in brand_tokens)
-            )
-            | ({models[it.key]} - {None} if it.model_source != "name" else frozenset())
-            for it in group_items
-        }
+        models = {it.key: fmodel[it.key] for it in group_items}
+        toks = {it.key: tokens[it.key] | ({models[it.key]} - {None}) for it in group_items}
         n = len(group_items)
         if n * (n - 1) // 2 > MAX_PAIRS_PER_BRAND:
             continue
@@ -305,7 +375,12 @@ def build_groups(
                         continue
                 if mx and my and mx != my:
                     continue  # 型番が両方あって違う → 別の商品
-                if x.category and y.category and x.category != y.category:
+                if (
+                    x.category
+                    and y.category
+                    and x.category != y.category
+                    and not {x.category, y.category} & WILDCARD_CATEGORIES
+                ):
                     continue
                 if (
                     x.price
@@ -315,7 +390,7 @@ def build_groups(
                     continue
                 s = _jaccard(grams[x.key], grams[y.key])
                 other_shop = x.shop != y.shop
-                shared = tokens[x.key] & tokens[y.key]
+                shared = toks[x.key] & toks[y.key]
                 if shared:
                     tok = max(shared, key=len)
                     if other_shop and s >= AUTO_NAME_SIMILARITY:

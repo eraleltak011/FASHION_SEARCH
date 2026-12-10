@@ -1,6 +1,14 @@
 """重複まとめの判定（app/grouping.py）。データはすべて架空。"""
 
-from app.grouping import BrandResolver, Item, build_groups, norm_jan, norm_model
+from app.grouping import (
+    BrandResolver,
+    Item,
+    build_groups,
+    field_model,
+    name_model_tokens,
+    norm_jan,
+    norm_model,
+)
 
 BRANDS = [
     {"name": "FICTION WORKS", "aliases": ["フィクションワークス"], "yahoo_brand_ids": [9001]},
@@ -20,10 +28,21 @@ def item(
     condition="new",
     category="pants",
     shop=None,
+    model_source=None,
 ):
     # 店舗を指定しなければ商品ごとに別の店にする
     return Item(
-        key, brand_id, brand, name, model, jan, price, condition, category, shop or f"shop-{key}"
+        key,
+        brand_id,
+        brand,
+        name,
+        model,
+        jan,
+        price,
+        condition,
+        category,
+        shop or f"shop-{key}",
+        model_source,
     )
 
 
@@ -169,3 +188,105 @@ def test_same_decision_does_not_override_different_chain():
     d = {("y:1", "y:2"): "same", ("y:2", "y:3"): "same", ("y:1", "y:3"): "different"}
     members = [tuple(g.members) for g in build_groups([a, b, c], R, d).groups]
     assert not any("y:1" in m and "y:3" in m for m in members)
+
+
+def test_model_in_name_matches_model_field_of_other_item():
+    # 片方は型番の欄、もう片方は商品名にだけ型番。カテゴリが「その他」でもまとめる
+    r = build_groups(
+        [
+            item(
+                "y:1",
+                name="FICTION WORKS メッシュTシャツ FX66142 半袖",
+                model="FX66142",
+                category="other",
+            ),
+            item(
+                "y:2",
+                name="フィクションワークス Tシャツ メッシュ ワッフル FX66142",
+                category="tops",
+            ),
+            item(
+                "y:3",
+                name="FICTION WORKS Mesh Tee / 全3色",
+                model="FX66142",
+                category="tops",
+                model_source="name",
+            ),
+        ],
+        R,
+    )
+    assert groups_of(r)[("y:1", "y:2")] == "model"
+
+
+def test_model_in_name_matching_two_models_is_not_merged():
+    # セット商品など、商品名が2つの型番に当たるものは自動でまとめない
+    r = build_groups(
+        [
+            item("y:1", model="FX10001"),
+            item("y:2", model="FX20002"),
+            item("y:3", name="FICTION WORKS セット FX10001 + FX20002"),
+            # 片方の型番だけが欄にある別商品を、商品名で参照しているもの（セットアップのパンツ）
+            item("y:4", name="FICTION WORKS パンツ FX30003 ジャケット FX10001 とセットアップ"),
+            # セット出品: 型番の欄はジャケット、商品名に両方（パンツのグループとつながない）
+            item(
+                "y:5", name="FICTION WORKS JACKET & TROUSERS [FX10001 / FX20002]", model="FX10001"
+            ),
+        ],
+        R,
+    )
+    g = groups_of(r)
+    assert g[("y:3",)] == "single"
+    assert g[("y:4",)] == "single"
+    assert g[("y:2",)] == "single"  # セット出品を介してジャケットとまとまらない
+
+
+def test_generic_words_are_not_model_tokens():
+    assert name_model_tokens("TYPE1 6PANEL CAP 9THIRTY SALE30 760FP 5POCKET LEVEL7") == set()
+    assert name_model_tokens("FICTION WORKS FX-66142 TYPE2") == {"FX66142"}
+
+
+def test_token_used_by_many_brands_is_not_a_model():
+    common = "XK-99217"
+    r = build_groups(
+        [
+            item("y:1", name=f"FICTION WORKS ジャケット {common} 中綿"),
+            item("y:2", name=f"FICTION WORKS パーカー {common} フード付き 裏起毛"),
+            item("y:3", name=f"DUMMY OUTDOOR {common}", brand_id=9002, brand="DUMMY OUTDOOR"),
+            item("y:4", name=f"ANOTHER {common}", brand_id=None, brand="ANOTHER LABEL"),
+        ],
+        R,
+    )
+    assert not [c for c in r.candidates if c.reason.startswith("name_model")]
+
+
+def test_shop_system_number_is_not_a_model():
+    assert field_model(item("y:1", model="123456789", shop="zozo")) is None
+    assert field_model(item("y:2", model="781-6257203", shop="zozo")) is None
+    assert field_model(item("y:3", model="FCRB-260166", shop="zozo")) == "FCRB260166"
+    assert field_model(item("y:4", model="123456789", shop="other-shop")) == "123456789"
+    assert field_model(item("y:5", model="FX-1001", model_source="name")) is None
+
+
+def test_system_number_does_not_block_name_match():
+    # 型番の欄が店のシステム番号でも「型番が違う」とはみなさない
+    r = build_groups(
+        [
+            item("y:1", name="FICTION WORKS ニット 2603-001 モスステッチ", model="2603-001"),
+            item("y:2", name="セーター ニット 2603-001 メンズ", model="126400587", shop="zozo"),
+        ],
+        R,
+    )
+    assert groups_of(r)[("y:1", "y:2")] == "model"
+
+
+def test_other_category_is_compared_with_any_category():
+    names = (
+        "FICTION WORKS ウールワイドパンツ グレー 秋冬",
+        "FICTION WORKS ウール ワイド パンツ 秋冬 メンズ",
+    )
+    r = build_groups([item("y:1", name=names[0], category="other"), item("y:2", name=names[1])], R)
+    diff = build_groups(
+        [item("y:1", name=names[0], category="tops"), item("y:2", name=names[1])], R
+    )
+    assert r.candidates or len(r.groups) == 1
+    assert not diff.candidates and len(diff.groups) == 2
