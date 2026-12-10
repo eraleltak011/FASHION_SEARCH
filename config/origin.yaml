@@ -176,7 +176,7 @@ countries:
     aliases: [BRAZIL]
   - id: honduras
     label: ホンジュラス
-    aliases: [HONDURAS]
+    aliases: [HONDURAS, ホンデュラス]
   - id: el_salvador
     label: エルサルバドル
     aliases: [EL SALVADOR]

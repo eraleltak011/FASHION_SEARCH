@@ -36,9 +36,9 @@ from app.config import MissingCredentialsError, get_settings
 from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.models.product import Product
-from app.providers.yahoo import YahooShoppingProvider
 from app.origin import OTHER as ORIGIN_OTHER
 from app.origin import load_origins
+from app.providers.yahoo import YahooShoppingProvider
 from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository, product_key
@@ -489,8 +489,8 @@ def api_search(
         Query(
             max_length=200,
             description=(
-                "生産国（japan / china / ... / other。カンマ区切り・複数指定可。どれかに当たる商品。"
-                "other は選択肢にない国）"
+                "生産国（japan / china / ... / other。カンマ区切り・複数指定可。"
+                "どれかに当たる商品。other は選択肢にない国）"
             ),
         ),
     ] = None,

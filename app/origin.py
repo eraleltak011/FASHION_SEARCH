@@ -5,7 +5,8 @@
 2. 「MADE IN JAPAN」「Made in Portugal」（商品名でも使う）
 3. 単独の「日本製」「中国製」（前後が区切り。「日本製の生地」「日本製ならでは」は読まない）
 
-生地・付属の産地（「生地原産国: イタリア」「生地: 日本製」「fabric Made in Italy」）は生産国にしない。
+生地・付属の産地（「生地原産国: イタリア」「生地: 日本製」「fabric Made in Italy」）は
+生産国にしない。
 読めた国が2つ以上に分かれたら決めない（not_found）。ブランドの国などから推測しない。
 """
 
@@ -80,7 +81,7 @@ def load_origins(path: Path = ORIGIN_FILE) -> OriginDict:
         raise ValueError(f"'{OTHER}' is reserved in {Path(path).name}")
     country = rf"(?:{_alt(list(by_alias))})"
     # 国名のあとに語が続くもの（「タイト」「日本企画」「インドネシア」の途中）は国にしない
-    end = rf"(?:製|産)?(?![{_WORD}])"
+    end = rf"(?:共和国|製|産)?(?![{_WORD}])"
     one = rf"{country}{end}"
     labels = _alt([_norm(str(x)) for x in d["labels"]])
     part_labels = {_norm(str(w)) for w in d.get("part_labels") or ()}
@@ -233,7 +234,9 @@ def extract_origin(
     return OriginResult(origin, "found")
 
 
-def apply_origin(product: Any, name: str | None, headline: str | None, description: str | None) -> None:
+def apply_origin(
+    product: Any, name: str | None, headline: str | None, description: str | None
+) -> None:
     """product（Product）に生産国を付ける。"""
     r = extract_origin(name, headline, description)
     product.origin, product.origin_status = r.origin, r.status

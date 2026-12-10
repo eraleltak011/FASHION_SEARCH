@@ -34,6 +34,7 @@ def _country(name=None, headline=None, description=None):
         ("MADE IN U.S.A 素材:Cotton 100%", "usa"),
         ("原産国:インドネシア カラー", "indonesia"),
         ("生産国：アイルランド", "ireland"),
+        ("■原産国  ホンジュラス共和国  ※", "honduras"),
         ("裾にゴム。日本製。サイズ1〜3展開。", "japan"),
         ("ポリエステル100% ・日本製 ・水洗い可", "japan"),
         ("■ウール原産国：ニュージーランド ■製品製造国：日本", "japan"),
