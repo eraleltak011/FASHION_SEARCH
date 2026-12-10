@@ -52,6 +52,7 @@ class SearchResult:
 def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
     color_families: list[str] | None = None,
+    silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
     measures: dict[str, tuple[float | None, float | None]],
 ) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
     """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
@@ -95,6 +96,15 @@ def _refinement_checks(
             )
         )
         args.append(list(color_families))
+    if silhouettes:
+        # パンツのシルエット（複数はどれかに当たる）。シルエットのない商品は判定不可。
+        # 推定を含めないときは、推定（estimated=true）のシルエットも判定不可にする
+        # （不一致にはしない）
+        known = "jsonb_typeof(p.product->'silhouette') = 'object'"
+        if not silhouette_estimated:
+            known += " AND coalesce((p.product->'silhouette'->>'estimated')::boolean, true) = false"
+        checks.append((f"({known}) AND p.product->'silhouette'->>'value' = ANY(%s)", known))
+        args.append(list(silhouettes))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
         return checks, args, "NULL::text[]", []
@@ -242,6 +252,8 @@ class Repository:
         fabric: str | None = None,
         color: str | None = None,
         color_families: list[str] | None = None,
+        silhouettes: list[str] | None = None,
+        silhouette_estimated: bool = True,
         measures: dict[str, tuple[float | None, float | None]] | None = None,
         verdict: str = "match",
         shop_id: str | None = None,
@@ -260,8 +272,9 @@ class Repository:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
         - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
-        - 抽出情報の条件（素材・生地・カラー・実寸）は出品ごとに 一致 / 判定不可 / 不一致 を
-          全件に対して判定する。不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
+        - 抽出情報の条件（素材・生地・カラー・シルエット・実寸）は出品ごとに
+          一致 / 判定不可 / 不一致 を全件に対して判定する。
+          不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
         - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
         - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
           グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
@@ -356,8 +369,16 @@ class Repository:
             fabric=fabric,
             color=color,
             color_families=color_families,
+            silhouettes=silhouettes,
+            silhouette_estimated=silhouette_estimated,
             measures=measures or {},
         )
+        if silhouettes:
+            # シルエットはパンツ（ショーツ・スカートを除く）だけに付く
+            where.append(
+                "own_category_ids @> ARRAY['pants']::text[] "
+                "AND NOT own_category_ids && ARRAY['shorts', 'skirt']::text[]"
+            )
         if measures:
             fields = {f for f, (lo, hi) in measures.items() if lo is not None or hi is not None}
             if fields & PANTS_MEASURES:

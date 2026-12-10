@@ -15,6 +15,7 @@ from app.normalize_extra import (
     sale_info,
 )
 from app.providers.yahoo import YHit, to_product
+from app.silhouette import apply_silhouette
 
 
 def classify_hit(
@@ -103,4 +104,6 @@ def build_product(
     (master or get_master()).apply_brand_rules(p)
     (master or get_master()).apply_length_rules(p)
     apply_measure_scope(p, master)
+    # シルエットは実寸・カテゴリ（丈のルールを含む）が決まったあとで付ける
+    apply_silhouette(p)
     return p

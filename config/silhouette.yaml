@@ -1,0 +1,30 @@
+# パンツのシルエット（ワイド / ストレート / スリム / テーパード）の判定ルール
+# 2026-12-11 ユーザー決定。値を変えたら全件を機械加工し直す（RULE_FILES に入っている）
+#
+# 対象: own_category_ids に within を含み、exclude のどれも含まない商品
+# 判定に使うサイズ: ウエスト順に並べた真ん中の行（偶数のときは小さいほうの真ん中）
+# 周囲（ぐるり）から換算した値（notes の <項目>:from_circumference）も使う
+within: pants
+exclude: [shorts, skirt]
+
+# 1. 裾幅（hem_width_cm）がある → 実寸で判定（source: measured）。上から順に当てはめる
+measured:
+  wide_min_hem_cm: 24        # 裾幅がこれ以上 → ワイド
+  slim_max_hem_cm: 18        # 裾幅がこれ以下 かつ
+  slim_max_thigh_cm: 31      #   わたり幅がこれ以下 → スリム（わたり幅がないときはスリムにしない）
+  tapered_max_ratio: 0.6     # 裾幅 ÷ わたり幅 がこれ未満 → テーパード（わたり幅があるとき）
+  # どれにも当たらなければストレート（＝裾幅 24 未満）
+
+# 2. 裾幅がない → 推定（estimated: true）
+#   商品名の語を優先（source: name）。上のシルエットから順に見て、最初に語が当たったもの
+#   （英字は大文字・小文字を区別しない。全角・半角も区別しない）
+name_keywords:
+  wide: [WIDE, ワイド, BAGGY, バギー, FLARE, フレア]
+  tapered: [TAPERED, テーパード, JOGGER, ジョガー, BALLOON, バルーン]
+  slim: [SLIM, スリム, SKINNY, スキニー, NARROW]
+  straight: [STRAIGHT, ストレート]
+#   語がなければわたり幅（source: thigh）
+thigh:
+  wide_min_cm: 38            # これ以上 → ワイド（テーパード系の語があるときは付けない）
+  slim_max_cm: 30            # これ以下 → スリム
+# どれにも当たらなければ付けない（None）

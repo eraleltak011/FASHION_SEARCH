@@ -42,6 +42,7 @@ from app.models.product import (
 from app.normalize import apply_measure_scope, build_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
+from app.silhouette import apply_silhouette
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
 from collection.repository import CollectionRepository, RawRow, with_details
@@ -103,6 +104,8 @@ RULE_FILES = (
     "config/brands.yaml",
     "config/category_master.yaml",
     "config/color_families.yaml",
+    "app/silhouette.py",
+    "config/silhouette.yaml",
 )
 
 
@@ -442,6 +445,9 @@ class Processor:
         # あとでもう一度確かめる（人が実寸を入れた商品は人の判断を優先する）
         if units["measurements"].get("source") != "user" and apply_measure_scope(p, self.master):
             units["measurements"] = _unit("processed", "not_applicable")
+        # パンツのシルエット。店舗固有の加工・人や LLM の判断で実寸・カテゴリが変わるので
+        # 最後に付け直す
+        apply_silhouette(p)
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
         return p, units, events

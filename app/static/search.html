@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/css/layout.css?v=20261211-c1">
   <link rel="stylesheet" href="/static/css/editorial.css?v=20261211-c1">
   <link rel="stylesheet" href="/static/css/responsive.css?v=20261211-c1">
-  <script type="module" src="/static/js/search.js?v=20261211-c1"></script>
+  <script type="module" src="/static/js/search.js?v=20261211-s1"></script>
 </head>
 <body class="search-body">
   <a class="skip-link" href="#main">本文へ移動</a>
@@ -74,6 +74,16 @@
                   <label><input type="radio" name="pants_length" value="full"><span>フルレングス</span></label>
                   <label><input type="radio" name="pants_length" value="shorts"><span>ショーツ</span></label>
                 </div>
+              </fieldset>
+              <fieldset class="field field-wide category-detail" id="silhouette-field" hidden>
+                <legend>シルエット<small>（複数選ぶと、どれかに当たる商品。ショーツは対象外）</small></legend>
+                <div class="check-list">
+                  <label class="check-item"><input type="checkbox" name="silhouette" value="wide"><span>ワイド</span></label>
+                  <label class="check-item"><input type="checkbox" name="silhouette" value="straight"><span>ストレート</span></label>
+                  <label class="check-item"><input type="checkbox" name="silhouette" value="slim"><span>スリム</span></label>
+                  <label class="check-item"><input type="checkbox" name="silhouette" value="tapered"><span>テーパード</span></label>
+                </div>
+                <label class="check"><input type="checkbox" name="silhouette_estimated" checked> 推定を含める（裾幅の実寸がなく、商品名・わたり幅で決めたもの）</label>
               </fieldset>
             </div>
           </section>

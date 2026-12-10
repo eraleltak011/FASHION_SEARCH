@@ -510,6 +510,14 @@ function measureTable(p, highlight) {
     highlight.length ? el("p", { class: "hint" }, "色の付いた行は、検索した実寸の条件に合ったサイズです。") : null);
 }
 
+// パンツのシルエット。実寸（真ん中のサイズの裾幅）で決めたものと、推定（商品名・わたり幅）を分けて出す
+const SILHOUETTE_NAMES = { wide: "ワイド", straight: "ストレート", slim: "スリム", tapered: "テーパード" };
+const SILHOUETTE_SOURCES = { measured: "実寸（真ん中のサイズの裾幅）から", name: "推定・商品名から", thigh: "推定・わたり幅から" };
+function silhouetteText(s) {
+  if (!s) return null;
+  return `${SILHOUETTE_NAMES[s.value] || s.value}（${SILHOUETTE_SOURCES[s.source] || (s.estimated ? "推定" : "実寸から")}）`;
+}
+
 async function renderProduct(source, id) {
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
   let data;
@@ -536,6 +544,9 @@ async function renderProduct(source, id) {
   const addAttr = (label, value, missing = "不明") => attrs.append(el("dt", {}, label), el("dd", {}, value || el("span", { class: "muted" }, missing)));
   addAttr("型番", p.model_number);
   addAttr("カテゴリ", p.own_category ? p.own_category.path.join(" › ") : null);
+  if ((p.own_category_ids || []).includes("pants") && !(p.own_category_ids || []).some((c) => c === "shorts" || c === "skirt")) {
+    addAttr("シルエット", silhouetteText(p.silhouette), "判定できませんでした");
+  }
   addAttr("素材・混率", (p.materials || []).map(formatMaterial).join("、"), "商品ページから読み取れませんでした");
   addAttr("生地", (p.fabric_structure || []).map((x) => FABRICS[x.name] || x.name).join("、"), "商品ページから読み取れませんでした");
   addAttr("カラー", [...new Set(p.colors || [])].join("、"));

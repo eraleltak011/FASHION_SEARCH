@@ -96,6 +96,20 @@ class CategoryAssignment(BaseModel):
 Gender = Literal["men", "women", "unisex"]
 
 
+class Silhouette(BaseModel):
+    """パンツのシルエット（config/silhouette.yaml。2026-12-11 ユーザー決定）。
+
+    - source="measured": 真ん中のサイズの裾幅（・わたり幅）の実寸で判定（estimated=False）
+    - source="name":     裾幅がなく、商品名の語（WIDE / テーパード など）で推定（estimated=True）
+    - source="thigh":    裾幅も語もなく、わたり幅で推定（estimated=True）
+    判定できなければ Product.silhouette は None（推測で埋めない）。
+    """
+
+    value: Literal["wide", "straight", "slim", "tapered"]
+    source: Literal["measured", "name", "thigh"]
+    estimated: bool
+
+
 class Product(BaseModel):
     source: str
     source_product_id: str | None = None
@@ -122,6 +136,8 @@ class Product(BaseModel):
     fabric_structure_status: ExtractionStatus = "unknown"
     measurements: list[Measurement] = Field(default_factory=list)
     measurements_status: ExtractionStatus = "unknown"
+    # パンツのシルエット（実寸・カテゴリの確定後に app/silhouette.py で付ける）
+    silhouette: Silhouette | None = None
     shop: Shop | None = None
     product_url: str | None = None
     image_url: str | None = None

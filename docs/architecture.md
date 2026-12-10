@@ -80,6 +80,16 @@ app/
 - 検索: `/api/search?color_family=black&color_family=navy`（どれかに当たる）。系統がない商品は判定不可。画面は色見本つきのチップ（選択肢は `/api/options` の `colors`）
 - 辞書を変えると加工ルールのバージョンが変わり、次の `process` で全件を加工し直す
 
+## パンツのシルエット（2026-12-11 追加。ルールはユーザー決定）
+- 定義: `config/silhouette.yaml`（数値・商品名の語）。判定は `app/silhouette.py`。対象は `pants` を含み `shorts` / `skirt` を含まない商品
+- 判定に使うサイズ: ウエスト順に並べた真ん中の行。一周の長さから換算した値（`from_circumference`）も使う
+  1. 裾幅あり（実寸。`source: measured`）: 裾24以上 → ワイド / 裾18以下かつわたり31以下 → スリム / 裾÷わたり < 0.6 → テーパード / それ以外 → ストレート
+  2. 裾幅なし（推定。`estimated: true`）: 商品名の語（`source: name`）→ わたり幅（`source: thigh`。38以上 → ワイド、30以下 → スリム）
+  3. どれにも当たらなければ付けない（`silhouette: null`）
+- 保存: product JSON の `silhouette: {value, source, estimated}`。加工（`build_product` と `Processor.build` の最後）で付ける
+- 検索: `/api/search?silhouette=straight,wide`（どれかに当たる）。`silhouette_estimated=false` で推定を一致にしない（判定不可の側に出す）。シルエットのない商品は判定不可
+- 設定を変えると加工ルールのバージョンが変わり、次の `process` で全件を加工し直す
+
 ## 独自カテゴリ（2026-12-10 追加）
 - 定義: `config/category_master.yaml`（カテゴリ階層・変換ルール）。取得元のカテゴリ体系には準拠しない
 - 変換: 取り込み時（`app/normalize.py` → `app/category_master.py`）

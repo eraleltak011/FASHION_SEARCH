@@ -34,6 +34,7 @@ from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.models.product import Product
 from app.providers.yahoo import YahooShoppingProvider
+from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository, product_key
 from app.storage.service import SearchService
@@ -450,6 +451,20 @@ def api_search(
         list[str] | None,
         Query(max_length=20, description="色の系統（black / navy など。複数はどれかに当たる）"),
     ] = None,
+    silhouette: Annotated[
+        list[str] | None,
+        Query(
+            max_length=60,
+            description=(
+                "パンツのシルエット（wide / straight / slim / tapered。"
+                "カンマ区切り・複数指定可。どれかに当たる商品）"
+            ),
+        ),
+    ] = None,
+    silhouette_estimated: bool = Query(
+        default=True,
+        description="シルエットの推定（裾幅の実寸がなく商品名・わたり幅で決めたもの）を含めるか",
+    ),
     verdict: Literal["match", "unknown"] = Query(
         default="match", description="match=条件に一致 / unknown=情報がなく判定できない商品"
     ),
@@ -476,6 +491,12 @@ def api_search(
         if cid not in color_ids:
             raise HTTPException(400, f"不明な色の系統です: {cid}")
         families.append(color_ids[cid].name)
+    silhouettes = list(
+        dict.fromkeys(v.strip() for raw in silhouette or [] for v in raw.split(",") if v.strip())
+    )
+    for v in silhouettes:
+        if v not in SILHOUETTES:
+            raise HTTPException(400, f"不明なシルエットです: {v[:20]}")
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
@@ -493,6 +514,8 @@ def api_search(
             fabric=fabric,
             color=color,
             color_families=families,
+            silhouettes=silhouettes,
+            silhouette_estimated=silhouette_estimated,
             measures=measures,
             verdict=verdict,
             shop_id=seller_id,

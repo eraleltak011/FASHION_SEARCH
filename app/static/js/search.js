@@ -40,6 +40,8 @@ const S = {
 // ================================================================= 検索条件 ⇔ URL
 const SOURCES = ["colorme", "yahoo"];  // 取得元（既定はすべて）
 const SOURCE_NAMES = { colorme: "カラーミー", yahoo: "Yahoo!" };
+// パンツのシルエット（config/silhouette.yaml で判定したタグ）
+const SILHOUETTES = { wide: "ワイド", straight: "ストレート", slim: "スリム", tapered: "テーパード" };
 
 function defaultQuery() {
   return {
@@ -47,11 +49,12 @@ function defaultQuery() {
     q: "", gender: "men", categories: [], length: "", brands: new Set(), sources: new Set(SOURCES),
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
     color_families: [],  // 色の系統の id（複数可。どれかに当たる商品）
+    silhouettes: [], silhouette_estimated: true,  // パンツのシルエット（複数可）と推定を含めるか
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
 }
 
-function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families] }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families], silhouettes: [...q.silhouettes] }; }
 
 // 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
 const queryTop = (q) => topCategory(q.categories[0]);
@@ -80,6 +83,10 @@ function queryToParams(q, { forApi = false } = {}) {
   if (q.sources.size && q.sources.size < SOURCES.length) q.sources.forEach((s) => p.append("source", s));
   q.categories.forEach((c) => p.append("category", c));
   if (q.length) p.set("length", q.length);
+  if (q.silhouettes.length) {
+    p.set("silhouette", q.silhouettes.join(","));
+    if (!q.silhouette_estimated) p.set("silhouette_estimated", "false");
+  }
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
     if (q[k]) p.set(k, q[k]);
@@ -106,6 +113,10 @@ function paramsToQuery(p) {
   q.categories = cats.includes(top) ? [top] : cats.filter((c) => topCategory(c) === top);
   // 丈（フルレングス / ショーツ）はパンツを選んでいるときだけ
   q.length = top === "pants" && ["full", "shorts"].includes(p.get("length")) ? p.get("length") : "";
+  // シルエットもパンツを選んでいるときだけ（カンマ区切り・複数指定のどちらも読む）
+  q.silhouettes = top === "pants"
+    ? [...new Set(p.getAll("silhouette").flatMap((v) => v.split(",")))].filter((v) => v in SILHOUETTES) : [];
+  q.silhouette_estimated = p.get("silhouette_estimated") !== "false";
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
@@ -128,7 +139,7 @@ function paramsToQuery(p) {
 }
 
 const queryKey = (q) => queryToParams(q).toString();
-const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || Object.keys(q.measures).length);
+const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || q.silhouettes.length || Object.keys(q.measures).length);
 
 // ================================================================= カテゴリ・実寸
 function topCategory(id) {
@@ -156,10 +167,11 @@ function fillCategoryDetail(groupId, selected = []) {
 
 function checkedDetails() { return $$("#category-detail input:checked").map((i) => i.value); }
 
-// パンツを選んだときだけ「丈（すべて / フルレングス / ショーツ）」を出す
+// パンツを選んだときだけ「丈（すべて / フルレングス / ショーツ）」と「シルエット」を出す
 function syncLengthField(top, value) {
   const show = top === "pants";
   $("#length-field").hidden = !show;
+  $("#silhouette-field").hidden = !show;
   $("#filter-form").elements.pants_length.value = show ? (value || "") : "";
 }
 
@@ -208,6 +220,8 @@ function writeForm(q) {
     f.elements[k].value = q[k];
   }
   for (const box of $$('input[name="color_family"]', f)) box.checked = q.color_families.includes(box.value);
+  for (const box of $$('input[name="silhouette"]', f)) box.checked = q.silhouettes.includes(box.value);
+  f.elements.silhouette_estimated.checked = q.silhouette_estimated;
   for (const box of $$('input[name="source"]', f)) box.checked = q.sources.has(box.value);
   f.elements.grouped.checked = q.grouped;
   $("#q").value = q.q;
@@ -224,6 +238,8 @@ function readForm() {
   const details = checkedDetails();
   q.categories = details.length ? details : (group ? [group] : []);
   q.length = group === "pants" ? f.elements.pants_length.value : "";
+  q.silhouettes = group === "pants" ? $$('input[name="silhouette"]', f).filter((b) => b.checked).map((b) => b.value) : [];
+  q.silhouette_estimated = f.elements.silhouette_estimated.checked;
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   // 自由入力のカラー（q.color）はフォームにない。URL で来たものは条件チップから外せる
   q.color_families = $$('input[name="color_family"]', f).filter((b) => b.checked).map((b) => b.value);
@@ -252,10 +268,14 @@ function activeConditions(q) {
   for (const c of q.categories) {
     add(categoryName(c), (x) => {
       x.categories = x.categories.filter((y) => y !== c);
-      if (!x.categories.length) { x.length = ""; x.measures = {}; }
+      if (!x.categories.length) { x.length = ""; x.measures = {}; x.silhouettes = []; }
     });
   }
   if (q.length) add(q.length === "full" ? "フルレングス" : "ショーツ", (x) => { x.length = ""; });
+  for (const v of q.silhouettes) {
+    add(`シルエット: ${SILHOUETTES[v]}`, (x) => { x.silhouettes = x.silhouettes.filter((y) => y !== v); });
+  }
+  if (q.silhouettes.length && !q.silhouette_estimated) add("シルエットは実寸のみ", (x) => { x.silhouette_estimated = true; });
   if (q.gender !== "men") add(q.gender === "women" ? "レディース" : "性別すべて", (x) => { x.gender = "men"; });
   for (const [key, [, label]] of Object.entries(MEASURES)) {
     const lo = q.measures[`${key}_min`], hi = q.measures[`${key}_max`];
