@@ -249,4 +249,31 @@ def test_unreadable_patterns_stay_empty():
     # 値の入っていない表、前後丈の併記、列数と値の数が合わない表は読まない
     assert sizes("・2(M) ウエスト cm 股上 cm 股下 cm ワタリ cm") == {}
     assert sizes("サイズ ウエスト 股上 股下 ヒップ もも幅 裾幅 S 71cm 17cm 34cm 33cm") == {}
-    assert sizes("■サイズ(着丈/身幅) M:前68後73/60 L:前72後76/61") == {}
+    # 前丈・後ろ丈の列は捨て、身幅だけ読む
+    assert sizes("■サイズ(着丈/身幅) M:前68後73/60 L:前72後76/61") == {
+        "M": {"chest_width_cm": 60.0},
+        "L": {"chest_width_cm": 61.0},
+    }
+
+
+def test_front_and_back_length_in_slash_rows():
+    """着丈が「前66」「前69後74」の列は読まない（ほかの列は読む）。"""
+    from app.extraction import clean_text, extract_measurements
+
+    t = "■サイズ（着丈/身幅/肩幅/袖丈）<br> M：前60/55/45/60cm<br> L：前62/57/46/61cm<br>"
+    ms, _ = extract_measurements(clean_text(t), "description")
+    assert [(m.size, m.length_cm, m.chest_width_cm, m.sleeve_cm) for m in ms] == [
+        ("M", None, 55.0, 60.0),
+        ("L", None, 57.0, 61.0),
+    ]
+    t2 = "■サイズ（着丈/身幅/肩幅/袖丈）<br> M：前65後70/58/48/60cm<br>"
+    (m,), _ = extract_measurements(clean_text(t2), "description")
+    assert (m.length_cm, m.chest_width_cm) == (None, 58.0)
+
+
+def test_open_ended_value_without_cm():
+    """「79〜/141/…」（〜の後に数値がない）も値として読む。"""
+    got = sizes("サイズ (cm) ウエスト/ヒップ/股上/股下/わたり Size1:70〜/120/30.5/50.5/30.5")
+    assert got == {
+        "1": {"waist_cm": 70.0, "rise_cm": 30.5, "inseam_cm": 50.5, "thigh_width_cm": 30.5}
+    }

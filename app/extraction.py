@@ -334,10 +334,10 @@ _ROW_LABEL = (
     rf"[【\[(]?\s*(?:(?i:size)|サイズ)?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
     r"(?:サイズ)?\s*[:;=\-/)】\]]?\s*[【\[(]?"
 )
-# 「〜80」（上限）「75-cm」「78cm~」の書き方も1つの値として読む
+# 「〜80」（上限）「75-cm」「78cm~」「79〜」の書き方も1つの値として読む
 _TBL_NUM = (
     r"(?:約)?\s*[~〜]?\s*(\d{1,3}(?:\.\d{1,2})?)(?:\s*[-~〜]\s*\d{1,3}(?:\.\d)?)?"
-    r"(?:-(?=cm))?\s*(?:\(F\))?\s*(?:cm[~〜]?)?\s*(?:前後)?"
+    r"(?:-(?=cm))?\s*(?:\(F\))?\s*(?:cm)?(?:[~〜](?!\s*\d))?\s*(?:前後)?"
 )
 
 
@@ -355,9 +355,19 @@ def _sane(values: dict[str, float]) -> bool:
     return all(_RANGE[f][0] <= v <= _RANGE[f][1] for f, v in values.items())
 
 
+# 着丈が「前66」「前69後74」（前丈・後ろ丈）と書かれた列は、どちらを着丈とするか決められないので
+# その列だけ捨て、ほかの列（身幅・肩幅・袖丈）は読む（_FRONT_ONLY に置き換えて後で除く）
+_FRONT_BACK_RE = re.compile(
+    r"前\s*\d{1,3}(?:\.\d{1,2})?\s*(?:cm)?\s*[/・]?\s*後ろ?\s*\d{1,3}(?:\.\d{1,2})?"
+)
+_FRONT_ONLY_RE = re.compile(r"前\s*\d{1,3}(?:\.\d{1,2})?")
+_FRONT_ONLY = 0.25
+
+
 def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
     """見出し（項目名の並び）の後に「サイズ 数値 数値 …」の行が続く表。"""
     results: list[Measurement] = []
+    text = _FRONT_ONLY_RE.sub(str(_FRONT_ONLY), _FRONT_BACK_RE.sub(str(_FRONT_ONLY), text))
     for h in _HEADER_RE.finditer(text):
         fields = _header_fields(h.group(0))
         if not fields:
@@ -384,7 +394,10 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
             if not m or (rows and gap.strip(" \t/|,、")):
                 break
             values = {f: float(m.group(i + 2)) for i, f in enumerate(fields) if f}
-            if not _sane(values):
+            values = {
+                f: v for f, v in values.items() if v != _FRONT_ONLY
+            }  # 前丈・後ろ丈の列は捨てる
+            if not values or not _sane(values):
                 break
             keys = re.findall(rf"{_SKIP_ALT}|{_KEY_ALT}", h.group(0))
             rows.append(
@@ -393,7 +406,7 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
                     notes=[
                         n
                         for f, k in zip(fields, keys, strict=False)
-                        if f
+                        if f in values
                         for n in _value_notes(f, values[f], k)
                     ],
                     evidence=Evidence(source_field=field, snippet=m.group(0).strip()[:120]),
