@@ -322,8 +322,9 @@ class Repository:
         if condition:
             where.append("condition = %s")
             args.append(condition)
-        if in_stock:
-            where.append("in_stock IS TRUE")
+        # 売り切れ・在庫不明は載せない（2026-12-10 ユーザー判断: ドメブラは再入荷がほぼない）。
+        # in_stock は互換のために受け取るだけで、false を渡しても在庫ありだけを返す
+        where.append("in_stock IS TRUE")
         if price_from is not None:
             where.append("price >= %s")
             args.append(price_from)

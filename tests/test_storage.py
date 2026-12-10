@@ -144,7 +144,9 @@ def test_own_category_is_stored(service, ok_payload):
     assert sum(counts.values()) > 0  # 加工時に独自カテゴリが付く
 
 
-def _insert(db, sid, *, categories=("pants",), price=1000, group_id=None, shop="s", **fields):
+def _insert(
+    db, sid, *, categories=("pants",), price=1000, group_id=None, shop="s", in_stock=True, **fields
+):
     from psycopg.types.json import Jsonb
 
     from app.models.product import Product
@@ -154,9 +156,9 @@ def _insert(db, sid, *, categories=("pants",), price=1000, group_id=None, shop="
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO products (source, source_product_id, product, raw_hit, price, shop_id, "
-            "group_id, first_seen_at, fetched_at, own_category_ids) "
-            "VALUES ('test', %s, %s, %s, %s, %s, %s, now(), now(), %s)",
-            (sid, Jsonb(data), Jsonb({}), price, shop, group_id, list(categories)),
+            "group_id, first_seen_at, fetched_at, own_category_ids, in_stock) "
+            "VALUES ('test', %s, %s, %s, %s, %s, %s, now(), now(), %s, %s)",
+            (sid, Jsonb(data), Jsonb({}), price, shop, group_id, list(categories), in_stock),
         )
 
 
@@ -257,3 +259,13 @@ def test_api_measure_params_and_product_endpoints(monkeypatch, db):
         favs = c.get("/api/products", params={"ids": "test:none,test:p1"}).json()
         assert [f["product"]["source_product_id"] for f in favs] == ["p1"]
         assert c.get("/api/products", params={"ids": "a b"}).status_code == 422
+
+
+def test_search_never_shows_sold_out(db):
+    """売り切れ・在庫不明は載せない（2026-12-10 ユーザー判断）。in_stock=false を渡しても同じ。"""
+    _insert(db, "ok")
+    _insert(db, "sold", in_stock=False)
+    _insert(db, "unknown", in_stock=None)
+    for flag in (None, False, True):
+        r = db.search_products(in_stock=flag)
+        assert [p.source_product_id for p in r.products] == ["ok"]

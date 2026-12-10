@@ -80,7 +80,7 @@ function queryToParams(q, { forApi = false } = {}) {
   }
   for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
   if (forApi) { if (q.condition) p.set("condition", q.condition); } else if (q.condition !== "new") p.set("condition", q.condition || "any");
-  if (forApi) { if (q.in_stock) p.set("in_stock", "true"); } else if (!q.in_stock) p.set("in_stock", "false");
+  if (forApi) p.set("in_stock", "true");  // 売り切れは載せない（常に在庫ありだけ）
   if (!q.grouped) p.set("grouped", "false");
   if (q.sort !== "new") p.set("sort", q.sort);
   return p;
@@ -109,7 +109,7 @@ function paramsToQuery(p) {
   }
   const c = p.get("condition");
   q.condition = c === "any" ? "" : (c === "used" ? "used" : "new");
-  q.in_stock = p.get("in_stock") !== "false";
+  q.in_stock = true;
   q.grouped = p.get("grouped") !== "false";
   const sort = p.get("sort");
   if ([...$("#sort-select").options].some((o) => o.value === sort)) q.sort = sort;
@@ -182,7 +182,6 @@ function writeForm(q) {
     f.elements[k].value = q[k];
   }
   f.elements.brand_unknown.checked = q.brand_unknown;
-  f.elements.in_stock.checked = q.in_stock;
   f.elements.grouped.checked = q.grouped;
   $("#q").value = q.q;
   $("#sort-select").value = q.sort;
@@ -201,7 +200,6 @@ function readForm() {
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   q.color = f.elements.color.value.trim();
   q.brand_unknown = f.elements.brand_unknown.checked;
-  q.in_stock = f.elements.in_stock.checked;
   q.grouped = f.elements.grouped.checked;
   q.brands = new Set(S.draftBrands);
   q.measures = {};
@@ -239,7 +237,6 @@ function activeConditions(q) {
   if (q.sale) add(q.sale === "price" ? "値引きあり" : "SALE表記を含む", (x) => { x.sale = ""; });
   if (q.seller_id) add(S.shops.find((s) => s.seller_id === q.seller_id)?.name || q.seller_id, (x) => { x.seller_id = ""; });
   if (q.condition !== "new") add(q.condition === "used" ? "中古" : "新品・中古", (x) => { x.condition = "new"; });
-  if (!q.in_stock) add("在庫なしも表示", (x) => { x.in_stock = true; });
   if (!q.grouped) add("同じ商品をまとめない", (x) => { x.grouped = true; });
   return out;
 }
