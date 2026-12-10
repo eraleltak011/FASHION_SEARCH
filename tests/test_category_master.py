@@ -405,3 +405,20 @@ def test_check_shirt_in_sweat_genre_is_shirt():
     c = classify(m, ["メンズトレーナー"], "2023AW「Signal Check Shirts/シグナルチェックシャツ」")
     assert c.primary.id == "shirt" and "sweat" not in c.ids
     assert classify(m, ["メンズトレーナー"], "HEAVY SWEAT SHIRT").primary.id == "sweat"
+
+
+def test_gender_from_description_tags():
+    """説明文のタグの並び（カンマ区切り）の性別の語は使う。本文中の語は使わない。"""
+    m = get_master()
+
+    def g(desc):
+        return m.classify(
+            genre_names_leaf_to_root=[], genre_ids=[], product_name="TEST DENIM PANTS",
+            description=desc,
+        ).gender  # fmt: skip
+
+    assert g("本体:コットン100%<br>TESTBRAND,テストブランド, WOMENS, <br> 10,000円") == "women"
+    assert g("説明<br> メンズ, MENS,Tシャツ、 TESTBRAND <br> 9,000円") == "men"
+    assert g("TESTBRAND,テストブランド,MENS,, <br> 9,000円") == "men"
+    assert g("メンズにもレディースにもおすすめです。") is None
+    assert g("TESTBRAND, MENS, WOMENS, <br>") is None

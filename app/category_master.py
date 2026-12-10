@@ -60,6 +60,14 @@ class PatternRule:
     pattern: re.Pattern[str]
 
 
+# 説明文のタグの並び: カンマで区切られた、性別の語だけの項目（「, WOMENS,」「メンズ, MENS,」）
+_TAG_STRIP = re.compile(r"<[^>]+>|\n")
+_DESC_GENDER_TAG = re.compile(
+    r"(?:^|,)\s*((?:wo)?mens|(?:wo)?men's|unisex|メンズ|レディース|ウィメンズ)\s*(?=,)",
+    re.IGNORECASE,
+)
+
+
 def _word_re(words: list[str]) -> str:
     """英字で始まる語は前後が英数字でないときだけ当たるようにする（CAP が CAPE に当たらない）。"""
     return "|".join(
@@ -325,7 +333,10 @@ class CategoryMaster:
             ids = [i for i in ids if i not in drop]
         gender = self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name))
         source = None
-        if gender is None and (fb := self.gender_fallback(ids, product_name, shop_category)):
+        fb = None
+        if gender is None:
+            fb = self.gender_fallback(ids, product_name, shop_category, description)
+        if fb:
             gender, source = fb
         return Classification(
             primary=CategoryAssignment(
@@ -340,17 +351,25 @@ class CategoryMaster:
         )
 
     def gender_fallback(
-        self, category_ids: list[str], product_name: str | None, shop_category: str | None
+        self,
+        category_ids: list[str],
+        product_name: str | None,
+        shop_category: str | None,
+        description: str | None = None,
     ) -> tuple[Gender, str] | None:
         """取得元に性別がない商品の性別を、書いてあることから補う。(性別, 根拠) か None。
 
         1. 商品名・店のカテゴリ名の「WOMEN」「レディース」/「MEN」「メンズ」など（語の区切りで照合。
            WOMEN の中の MEN には当たらない）。両方あれば決めない
-        2. 語がなければ、独自カテゴリがワンピース・スカート → women
+        2. 説明文の、カンマで区切ったタグの並び（「UNDERCOVER,アンダーカバー, WOMENS,」）に
+           性別の語が単独で入っているとき（本文中の「メンズにもおすすめ」などは見ない）
+        3. 語がなければ、独自カテゴリがワンピース・スカート → women
         オールインワンなど男女どちらもありうるものは決めない（推測しない）。
         """
         found: dict[str, str] = {}
-        for where, text in (("name", product_name), ("shop_category", shop_category)):
+        tags = " ".join(_DESC_GENDER_TAG.findall(_TAG_STRIP.sub(",", description or "")))
+        sources = (("name", product_name), ("shop_category", shop_category), ("desc_tag", tags))
+        for where, text in sources:
             t = norm(text)
             if not t:
                 continue
