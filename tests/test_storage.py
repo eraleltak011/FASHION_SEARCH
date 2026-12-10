@@ -336,3 +336,24 @@ def test_color_families_any_of_and_unknown(monkeypatch, db):
         assert c.get("/api/search", params={"color_family": "nope"}).status_code == 400
         colors = c.get("/api/options").json()["colors"]
         assert {"id": "black", "name": "黒"}.items() <= colors[0].items()
+
+
+def test_keyword_matches_extracted_material_fabric_and_category(db):
+    """キーワードが素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる。"""
+    from app.storage.repository import term_vocab
+
+    assert term_vocab("ウール")[0] == ["wool"]
+    assert term_vocab("Ripstop")[1] == ["ripstop"]
+    assert term_vocab("ウールっぽい") == ([], [], [])  # 部分一致にはしない
+    ev = {"snippet": "x", "source_field": "description"}
+    _insert(db, "w", product_name="EASY PANTS", materials=[{"material": "wool", "evidence": ev}])
+    _insert(db, "r", product_name="JACKET", fabric_structure=[{"name": "ripstop", "evidence": ev}])
+    _insert(db, "n", product_name="WOOL SHIRT")  # 商品名に書いてあれば従来どおり当たる
+    _insert(
+        db, "x", product_name="COTTON PANTS", materials=[{"material": "cotton", "evidence": ev}]
+    )
+    ids = lambda r: {p.source_product_id for p in r.products}  # noqa: E731
+    assert ids(db.search_products(terms=["ウール"])) == {"w"}
+    assert ids(db.search_products(terms=["wool"])) == {"w", "n"}
+    assert ids(db.search_products(terms=["リップストップ"])) == {"r"}
+    assert ids(db.search_products(terms=["ウール", "PANTS"])) == {"w"}

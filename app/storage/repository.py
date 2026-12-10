@@ -13,6 +13,29 @@ import psycopg
 
 from app.models.product import Product
 
+
+def term_vocab(term: str) -> tuple[list[str], list[str], list[str]]:
+    """キーワード1語が素材・生地・カテゴリの名前そのものなら、その ID を返す。
+
+    例: 「ウール」→ 素材 wool、「リップストップ」→ 生地 ripstop、「カーゴパンツ」→ カテゴリ cargo。
+    商品名に書かれていなくても、説明文から読み取った素材・生地・分類で当たるようにする。
+    部分一致にはしない（「綿」で「綿麻」の商品名…のような広がりすぎを避ける）。
+    """
+    from app.category_master import get_master
+    from app.extraction import FABRICS, MATERIALS
+
+    t = term.strip().lower()
+    if not t:
+        return [], [], []
+    mats = [k for k, names in MATERIALS.items() if t in {n.lower() for n in names}]
+    fabs = [k for k, names in FABRICS.items() if t in {n.lower() for n in names}]
+    try:
+        cats = [cid for cid, n in get_master().nodes.items() if n.name.lower() == t]
+    except Exception:  # noqa: BLE001  カテゴリマスタが読めなくてもキーワード検索は続ける
+        cats = []
+    return mats, fabs, cats
+
+
 MEASURE_FIELDS = (
     "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
     "length_cm", "chest_width_cm", "shoulder_cm", "sleeve_cm",
@@ -281,16 +304,32 @@ class Repository:
             where.append("(master_brand IS NULL OR NOT (master_brand = ANY(%s)))")
             args.append(list(exclude_brands))
         for t in terms or []:
+            # 素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる（OR）
+            mats, fabs, cats = term_vocab(t)
+            extra = ""
+            if mats:
+                extra += (
+                    " OR EXISTS (SELECT 1 FROM jsonb_array_elements("
+                    "coalesce(product->'materials', '[]')) m WHERE m->>'material' = ANY(%s))"
+                )
+            if fabs:
+                extra += (
+                    " OR EXISTS (SELECT 1 FROM jsonb_array_elements("
+                    "coalesce(product->'fabric_structure', '[]')) f WHERE f->>'name' = ANY(%s))"
+                )
+            if cats:
+                extra += " OR own_category_ids && %s::text[]"
             where.append(
-                "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
+                "(product->>'product_name' ILIKE %s OR brand ILIKE %s"  # noqa: S608  extra は固定の文字列
                 " OR master_brand ILIKE %s OR raw_hit->>'headLine' ILIKE %s"
                 # キャッチコピーは RAW から（移行後は raw_hit が空になる）
                 # （raw_products に source・source_product_id 列はないので、外側の商品を指す）
                 " OR EXISTS (SELECT 1 FROM raw_products r WHERE r.provider = source"
-                " AND r.product_id = source_product_id AND r.headline ILIKE %s))"
+                " AND r.product_id = source_product_id AND r.headline ILIKE %s)" + extra + ")"
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             args += [like, like, like, like, like]
+            args += [x for x in (mats, fabs, cats) if x]
         # ブランド: Yahoo! のID・マスタの正式名・ブランドタグのどれかに当たれば対象
         brand_or = []
         if brand_ids:
