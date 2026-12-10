@@ -8,60 +8,13 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
+# 色の系統は名寄せ辞書（config/color_families.yaml）で決める（app/colors.py）
+from app.colors import color_families  # noqa: F401
 from app.grouping import BrandResolver, Item, name_model_tokens
 from app.masters import brand_key
 from app.models.product import SaleInfo
 
 CONFIG = Path(__file__).resolve().parent.parent / "config"
-
-# 色の表記 → 系統。どれにも当たらない表記は系統なし（元の表記は colors に残る）
-COLOR_FAMILIES: dict[str, tuple[str, ...]] = {
-    "黒": ("ブラック", "BLACK", "BLK", "黒"),
-    "白": ("ホワイト", "WHITE", "白"),
-    "オフホワイト": (
-        "オフホワイト",
-        "OFF WHITE",
-        "OFFWHITE",
-        "エクリュ",
-        "ECRU",
-        "アイボリー",
-        "IVORY",
-        "生成",
-        "キナリ",
-        "NATURAL",
-        "ナチュラル",
-    ),
-    "グレー": ("グレー", "グレイ", "GRAY", "GREY", "チャコール", "CHARCOAL", "杢"),
-    "紺": ("ネイビー", "NAVY", "紺"),
-    "青": ("ブルー", "BLUE", "インディゴ", "INDIGO", "サックス"),
-    "茶": ("ブラウン", "BROWN", "茶", "モカ", "チョコ"),
-    "ベージュ": ("ベージュ", "BEIGE", "キャメル", "CAMEL", "サンド", "SAND", "TAN", "タン"),
-    "カーキ・オリーブ": ("カーキ", "KHAKI", "オリーブ", "OLIVE"),
-    "緑": ("グリーン", "GREEN", "緑"),
-    "赤": ("レッド", "RED", "赤", "ボルドー", "BURGUNDY", "ワイン"),
-    "黄": ("イエロー", "YELLOW", "黄", "マスタード", "MUSTARD"),
-    "ピンク": ("ピンク", "PINK"),
-    "紫": ("パープル", "PURPLE", "紫"),
-    "オレンジ": ("オレンジ", "ORANGE"),
-}
-# 長い表記から当てる（「オフホワイト」を「ホワイト」より先に）
-_COLOR_WORDS = sorted(
-    ((w.upper(), fam) for fam, ws in COLOR_FAMILIES.items() for w in ws),
-    key=lambda x: len(x[0]),
-    reverse=True,
-)
-
-
-def color_families(colors: list[str]) -> list[str]:
-    out: list[str] = []
-    for c in colors:
-        t = unicodedata.normalize("NFKC", c).upper()
-        for w, fam in _COLOR_WORDS:
-            if w in t:
-                if fam not in out:
-                    out.append(fam)
-                break
-    return out
 
 
 def brand_resolver() -> BrandResolver:

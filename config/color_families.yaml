@@ -1,0 +1,142 @@
+# 色の名寄せ辞書（2026-12-11 ユーザー決定: 表記ゆれを決まった系統に寄せる。辞書にない色は推測せず系統なし）
+#
+# - id: URL・API で使う名前（color_family=black）
+# - name: 保存する系統名（product.color_families の値。変えると保存済みデータと合わなくなる）
+# - label: 画面に出す名前 / swatch: 色見本（CSS の背景）
+# - words: 商品名からも読んでよい表記
+# - color_words: 色だと分かっている文字列（バリエーションの値・説明文から取り出した色）でだけ使う表記。
+#   商品名に出ると色以外の意味になりやすいもの（タン→ボタン、サンド→サンドウォッシュ、モカ→モカシン、
+#   エンジ→エンジニア、マルチ→マルチポケット、クロ→クロップド）。
+#   color_words は直後にカナ・英字が続くときは当てない（「クロップド」の「クロ」を黒にしない）
+#
+# 照合のしかた（app/colors.py）
+# - NFKC で正規化して大文字にする（半角カナ「ｸﾛ」→「クロ」、全角英字も同じ）
+# - 長い表記から当て、当たった部分は消してから次を当てる（「オフホワイト」を「ホワイト」と二重に数えない）
+# - 英字の表記は単語の区切りで当てる（TAN が STANDARD に、RED が TAILORED に当たらないように）
+# - 1つの色の文字列に複数の系統があれば全部（「BLACK×WHITE」→ 黒・白）
+families:
+  - id: black
+    name: 黒
+    label: ブラック
+    swatch: "#1b1b1b"
+    words: [ブラック, BLACK, BLK, 黒, 墨黒, 漆黒, NOIR, NERO]
+    color_words: [クロ, スミクロ, 墨]
+  - id: white
+    name: 白
+    label: ホワイト
+    swatch: "#ffffff"
+    words: [ホワイト, WHITE, WHT, 白, BLANC, BIANCO]
+    color_words: [シロ]
+  - id: offwhite
+    name: オフホワイト
+    label: オフホワイト
+    swatch: "#f2ecdc"
+    words: [オフホワイト, OFF WHITE, OFF-WHITE, OFFWHITE, オフ白, エクリュ, ECRU, アイボリー, IVORY, 生成り, キナリ, クリーム, CREAM]
+    color_words: [生成, NATURAL, ナチュラル, ミルク, MILK]
+  - id: gray
+    name: グレー
+    label: グレー
+    swatch: "#9b9b9b"
+    words: [グレー, グレイ, GRAY, GREY, GRY, チャコール, CHARCOAL, 灰, 灰色]
+    color_words: [シルバー, SILVER, スレート, SLATE, ASH, アッシュ, ヘザー, HEATHER, スモーク, SMOKE]
+  - id: navy
+    name: 紺
+    label: ネイビー
+    swatch: "#1f2a44"
+    words: [ネイビー, ネービー, NAVY, NVY, 紺, 濃紺]
+    color_words: [ミッドナイト, MIDNIGHT]
+  - id: blue
+    name: 青
+    label: ブルー
+    swatch: "#3d6fa8"
+    words: [ブルー, BLUE, BLU, 青, インディゴ, INDIGO, サックス, SAX, ターコイズ, TURQUOISE, 藍]
+    color_words: [アオ, デニム, DENIM, ワンウォッシュ, ONE WASH, ミント, MINT, アクア, AQUA]
+  - id: brown
+    name: 茶
+    label: ブラウン
+    swatch: "#6b4a2f"
+    words: [ブラウン, BROWN, BRN, 茶, MOCHA, チョコレート, CHOCOLATE]
+    color_words: [モカ, チョコ, テラコッタ, TERRACOTTA, COFFEE, コーヒー, カカオ, COCOA, ココア, ラスト, RUST]
+  - id: beige
+    name: ベージュ
+    label: ベージュ
+    swatch: "#d9c4a0"
+    words: [ベージュ, BEIGE, BGE, キャメル, CAMEL, グレージュ, GREIGE, トープ, TAUPE]
+    color_words: [サンド, SAND, タン, TAN, ストーン, STONE, オートミール, OATMEAL, BISCUIT]
+  - id: khaki
+    name: カーキ・オリーブ
+    label: カーキ
+    swatch: "#77704a"
+    words: [カーキ, KHAKI, KHK, オリーブ, OLIVE, OLV, モスグリーン]
+    color_words: [MOSS, モス]
+  - id: green
+    name: 緑
+    label: グリーン
+    swatch: "#3e7c4d"
+    words: [グリーン, GREEN, GRN, 緑, SAGE]
+    color_words: [セージ, フォレスト, FOREST, ミドリ, エメラルド, EMERALD]
+  - id: red
+    name: 赤
+    label: レッド
+    swatch: "#b42a31"
+    words: [レッド, RED, 赤, ボルドー, BORDEAUX, BURGUNDY, バーガンディ, ワインレッド, 臙脂]
+    color_words: [エンジ, アカ, ワイン, WINE, MAROON, マルーン, BRICK, ブリック]
+  - id: yellow
+    name: 黄
+    label: イエロー
+    swatch: "#e4bb3c"
+    words: [イエロー, YELLOW, YEL, 黄, マスタード, MUSTARD]
+    color_words: [キイロ, レモン, LEMON, GOLD, ゴールド]
+  - id: pink
+    name: ピンク
+    label: ピンク
+    swatch: "#e9a3b7"
+    words: [ピンク, PINK, PNK]
+    color_words: [ローズ, ROSE, サーモン, SALMON, FUCHSIA]
+  - id: purple
+    name: 紫
+    label: パープル
+    swatch: "#6d4f8e"
+    words: [パープル, PURPLE, 紫, ラベンダー, LAVENDER, バイオレット, VIOLET]
+    color_words: [ムラサキ, ライラック, LILAC, PLUM, プラム]
+  - id: orange
+    name: オレンジ
+    label: オレンジ
+    swatch: "#e27c2f"
+    words: [オレンジ, ORANGE]
+    color_words: [橙]
+  - id: multi
+    name: マルチ
+    label: マルチ
+    swatch: "conic-gradient(#d64545, #e4bb3c, #3e7c4d, #3d6fa8, #6d4f8e, #d64545)"
+    words: [マルチカラー, MULTICOLOR, MULTI COLOR, MULTI-COLOR]
+    color_words: [マルチ, MULTI, ミックス, MIX, ASSORT, アソート]
+
+# 商品名から読むときに先に消す語句（ブランド名・レーベル名などで色ではないもの）。
+# 商品のブランド名（brand・master_brand）も読む前に消す
+ignore_in_name:
+  - BLACK LABEL
+  - ブラックレーベル
+  - GREEN LABEL
+  - グリーンレーベル
+  - BLUE LABEL
+  - ブルーレーベル
+  - WHITE LABEL
+  - ORANGE LABEL
+  - WHITE MOUNTAINEERING
+  - ホワイトマウンテニアリング
+  - BLUE BLUE
+  - ブルーブルー
+  - RED WING
+  - レッドウィング
+  - RED CARD
+  - BLACK FLEECE
+  - BLACK COMME DES GARCONS
+  - BLACK WATCH
+  - ブラックウォッチ
+  - 黒タグ
+  - 白タグ
+  - 黒ボタン
+  - 白ボタン
+  - 白蝶貝
+  - 黒蝶貝

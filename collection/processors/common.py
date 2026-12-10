@@ -92,6 +92,7 @@ MATERIAL_WORDS = ("素材", "組成", "混率", "品質表示")
 RULE_FILES = (
     "app/normalize.py",
     "app/normalize_extra.py",
+    "app/colors.py",
     "app/extraction.py",
     "app/category_master.py",
     "app/masters.py",
@@ -101,6 +102,7 @@ RULE_FILES = (
     "collection/processors/common.py",
     "config/brands.yaml",
     "config/category_master.yaml",
+    "config/color_families.yaml",
 )
 
 
@@ -410,7 +412,9 @@ class Processor:
         # 商品詳細（itemLookup）の文章があれば説明文に足して加工する（実寸・素材の入力が変わる）
         hit = with_details(raw.raw_json, detail)
         shop_category = (hit.get("_colorme") or {}).get("category_name")
-        p = build_product(YHit.model_validate(hit), raw.fetched_at, self.master, shop_category)
+        p = build_product(
+            YHit.model_validate(hit), raw.fetched_at, self.master, shop_category, raw=hit
+        )
         p.source, p.source_product_id = raw.provider, raw.product_id
         units = machine_units(p, hit)
         parser = parser_for(raw.external_shop_id)

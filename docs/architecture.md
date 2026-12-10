@@ -70,6 +70,16 @@ app/
 - DB: 保存条件が確定したら PostgreSQL を compose に追加する。`Product` をそのままテーブル設計の土台にできる。
 - 抽出: `extraction.py` はルールベースの試作。本番では、店舗ごとのテンプレート対応と表形式の解析が必要（`api-investigation.md` を参照）。
 
+## 色の系統（2026-12-11 追加）
+- 定義: `config/color_families.yaml`（名寄せ辞書。BLACK / ブラック / 黒 / BLK / ｸﾛ → 黒 など）。辞書にない色は推測せず系統なし
+- 読む場所（`app/colors.py`、加工時に `app/normalize.py` から）
+  1. 説明文などから取り出した色（`app/extraction.py`）
+  2. 商品名（`words` だけ。ブランド名・`ignore_in_name` を先に消す）
+  3. カラーミーのバリエーションの値（ページの JSON に項目名がないため、値が辞書の色に当たるものだけ。在庫0の組み合わせは除く）
+- 保存: product JSON の `colors`（表記のまま）と `color_families`（系統名）
+- 検索: `/api/search?color_family=black&color_family=navy`（どれかに当たる）。系統がない商品は判定不可。画面は色見本つきのチップ（選択肢は `/api/options` の `colors`）
+- 辞書を変えると加工ルールのバージョンが変わり、次の `process` で全件を加工し直す
+
 ## 独自カテゴリ（2026-12-10 追加）
 - 定義: `config/category_master.yaml`（カテゴリ階層・変換ルール）。取得元のカテゴリ体系には準拠しない
 - 変換: 取り込み時（`app/normalize.py` → `app/category_master.py`）

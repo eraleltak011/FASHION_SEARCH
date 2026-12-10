@@ -1,8 +1,10 @@
 """APIの商品(hit) → 正規化 Product（構造化項目の写像 + 説明文からの抽出）。"""
 
 from datetime import datetime
+from typing import Any
 
 from app.category_master import CategoryMaster, get_master
+from app.colors import colorme_option_colors, colors_from_name, merge_colors
 from app.extraction import extract_all
 from app.models.product import Product
 from app.normalize_extra import (
@@ -72,19 +74,27 @@ def build_product(
     fetched_at: datetime | None = None,
     master: CategoryMaster | None = None,
     shop_category: str | None = None,
+    raw: dict[str, Any] | None = None,
 ) -> Product:
-    """shop_category: 店のカテゴリ名（カラーミー。性別の根拠に使う）。"""
+    """shop_category: 店のカテゴリ名（カラーミー。性別の根拠に使う）。
+    raw: 元の hit（dict）。カラーミーのバリエーション（_colorme）から色を読むときに使う。"""
     p = to_product(hit, fetched_at)
     ex = extract_all(hit.name, hit.head_line, hit.description)
     p.materials, p.materials_status = ex.materials, ex.materials_status
     p.fabric_structure, p.fabric_structure_status = ex.fabric_structure, ex.fabric_structure_status
     p.measurements, p.measurements_status = ex.measurements, ex.measurements_status
-    p.model_number, p.colors = ex.model_number, ex.colors
-    p.color_families = color_families(ex.colors)
+    p.model_number = ex.model_number
     p.sale = sale_info(hit.price, hit.price_label, hit.name)
     resolver = brand_resolver()
     brand_names = [b.name for b in [hit.brand, *hit.parent_brands] if b and b.name]
     p.master_brand = master_brand(resolver, p.brand_id, p.brand, hit.name)
+    # 色: 本文から取り出した色 ＋ 商品名の色（名寄せ辞書） ＋ カラーミーのバリエーションの色
+    p.colors = merge_colors(
+        ex.colors,
+        colors_from_name(hit.name, [*brand_names, p.master_brand or ""]),
+        colorme_option_colors(raw or {}),
+    )
+    p.color_families = color_families(p.colors)
     if p.model_number:
         p.model_number_source = "text"
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):

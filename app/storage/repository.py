@@ -51,6 +51,7 @@ class SearchResult:
 
 def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
+    color_families: list[str] | None = None,
     measures: dict[str, tuple[float | None, float | None]],
 ) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
     """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
@@ -85,6 +86,15 @@ def _refinement_checks(
             )
         )
         args.append(color)
+    if color_families:
+        # 色の系統（複数はどれかに当たる）。系統が1つもない商品は判定不可
+        checks.append(
+            (
+                "coalesce(p.product->'color_families', '[]'::jsonb) ?| %s::text[]",
+                "jsonb_array_length(coalesce(p.product->'color_families', '[]'::jsonb)) > 0",
+            )
+        )
+        args.append(list(color_families))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
         return checks, args, "NULL::text[]", []
@@ -231,6 +241,7 @@ class Repository:
         material: str | None = None,
         fabric: str | None = None,
         color: str | None = None,
+        color_families: list[str] | None = None,
         measures: dict[str, tuple[float | None, float | None]] | None = None,
         verdict: str = "match",
         shop_id: str | None = None,
@@ -341,7 +352,11 @@ class Repository:
             args.append(price_to)
 
         checks, v_args, sizes_sql, sizes_args = _refinement_checks(
-            material=material, fabric=fabric, color=color, measures=measures or {}
+            material=material,
+            fabric=fabric,
+            color=color,
+            color_families=color_families,
+            measures=measures or {},
         )
         if measures:
             fields = {f for f, (lo, hi) in measures.items() if lo is not None or hi is not None}

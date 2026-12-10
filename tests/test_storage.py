@@ -313,3 +313,26 @@ def test_gender_filter_keeps_unknown_gender(db):
     ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
     assert ids(db.search_products(gender="men")) == ["m", "u"]
     assert ids(db.search_products(gender="women")) == ["u", "w"]
+
+
+def test_color_families_any_of_and_unknown(monkeypatch, db):
+    """色の系統は複数選ぶと「どれかに当たる」。系統がない商品は判定不可（不一致にしない）。"""
+    import app.main as m
+
+    _insert(db, "blk", color_families=["黒"])
+    _insert(db, "nvy", color_families=["紺", "白"])
+    _insert(db, "red", color_families=["赤"])
+    _insert(db, "none", colors=["FADED"], color_families=[])
+    r = db.search_products(color_families=["黒", "紺"], grouped=False)
+    assert {p.source_product_id for p in r.products} == {"blk", "nvy"}
+    assert r.counts == {"match": 2, "unknown": 1}
+    u = db.search_products(color_families=["黒"], grouped=False, verdict="unknown")
+    assert [p.source_product_id for p in u.products] == ["none"]
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    with TestClient(m.app) as c:
+        res = c.get("/api/search", params=[("color_family", "navy"), ("color_family", "red")])
+        assert {p["source_product_id"] for p in res.json()["products"]} == {"nvy", "red"}
+        assert c.get("/api/search", params={"color_family": "nope"}).status_code == 400
+        colors = c.get("/api/options").json()["colors"]
+        assert {"id": "black", "name": "黒"}.items() <= colors[0].items()
