@@ -236,6 +236,9 @@ def test_brand_rules():
     assert extract(("category",), "X", "ALL") is None
     assert extract(("name_slash",), "NICENESS / S.BORLAND - COAT (BLACK)", None) == "NICENESS"
     assert extract(("name_bracket",), "【MINE】REVERSIBLE JACKET", None) == "MINE"
+    assert extract(("name_pipe",), "YAECA | UNISEX | COTTON SOCKS | KHAKI", None) == "YAECA"
+    assert extract(("name_square",), "[RINEN][リネン][MILAN RIB CREW][BLUE]", None) == "RINEN"
+    assert extract(("category",), None, "BATONER - MEN") == "BATONER"
     assert extract(("name_bracket",), "【USED】SILK JACKET", None) is None
     assert extract(("name_bracket",), "【S.F.C FW26】MILANO RIB CREW", None) == "S.F.C"
     assert extract(("name_paren",), "Mossir(モシール) PARENT(パーレント) Black", None) == "Mossir"

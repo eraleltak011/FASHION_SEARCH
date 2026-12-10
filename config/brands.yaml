@@ -6,6 +6,7 @@
 # - verified: IDを確認した日と方法。null は未確認
 # - reported_shops / feature / want: ユーザー提供リストの情報（取扱は未検証。API で確認していない）
 # 2026-12-10 ユーザー判断: 国内ブランド（ドメブラ）のみ。海外ブランドは削除した
+#   例外: STUDIO NICHOLSON（2026-12-10 ユーザーが対象ブランドとして追加）
 groups:
   tech_outdoor: 機能服・テック・都市型アウトドア
   work_military_denim: ワーク・ミリタリー・デニム
@@ -3217,3 +3218,45 @@ brands:
   yahoo_brand_ids: []
   verified: null
   api_check: "2026-12-10 一致するbrand.idなし（総件数 6、主なbrand: なし）"
+- name: "ENDS and MEANS"
+  aliases: ["ENDS and MEANS", "ENDS AND MEANS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: CHANTILLY-2F・Stripe-inc）"
+- name: "i'm here"
+  aliases: ["i'm here", "I'm here", "im here"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: JIMS CITY）"
+- name: "kontor"
+  aliases: ["kontor"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: eminent）"
+- name: "STUDIO NICHOLSON"
+  aliases: ["STUDIO NICHOLSON", "スタジオニコルソン"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: W-VISION・インポートセレクトmusee）"
+- name: "intch."
+  aliases: ["intch.", "intch"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: CASDAY-NET）"
+- name: "FANTASTICDAYS"
+  aliases: ["FANTASTICDAYS", "FANTASTIC DAYS"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー追加（取扱店: ROCOCO）"

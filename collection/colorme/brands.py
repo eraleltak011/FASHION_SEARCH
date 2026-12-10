@@ -6,6 +6,8 @@
 - name_slash    商品名の「ブランド / 商品名」（TROUPE:「NICENESS / S.BORLAND …」）
 - name_bracket  商品名の先頭の【ブランド】（wax:「【MINE】REVERSIBLE …」）
 - name_paren    商品名の先頭の「Brand(カナ)」（Fresno:「Mossir(モシール) PARENT …」）
+- name_pipe     商品名の「ブランド | 商品名」（Stripe-inc:「YAECA | UNISEX | …」）
+- name_square   商品名の先頭の[ブランド]（eminent:「[RINEN][リネン][MILAN RIB …]」）
 
 2026-12-10 ユーザー判断: マスタにないブランドは追加して表示する。ただし読み違い（【USED】など）を
 避けるため、同じ店で min_products 件以上の商品に付いている名前だけを追加する。
@@ -23,7 +25,7 @@ from psycopg.types.json import Jsonb
 from app.masters import Masters, brand_key, is_wear_genre
 from collection.repository import CollectionRepository
 
-RULES = ("category", "name_slash", "name_bracket", "name_paren")
+RULES = ("category", "name_slash", "name_bracket", "name_paren", "name_pipe", "name_square")
 # ブランドではない語（【USED】【予約】や「ALL」カテゴリなど）
 STOP = {
     "ALL", "NEW", "NEW ARRIVAL", "NEW ARRIVALS", "SALE", "USED", "VINTAGE", "OUTLET", "PICK UP",
@@ -33,15 +35,19 @@ STOP = {
     "古着", "中古", "一点物", "ギフト", "ノベルティ", "OTHER", "OTHERS", "その他", "福袋",
 }  # fmt: skip
 READING_RE = re.compile(r"\s*[\[(（［][^\])）］]*[\])）］]\s*$")  # 末尾の［カナ］・(カナ)
-GENDER_RE = re.compile(r"\s+(?:men'?s|women'?s|unisex|mens|womens)$", re.I)
+GENDER_RE = re.compile(r"(?:\s+[-–]\s*|\s+)(?:men'?s|women'?s|unisex|mens|womens|men|women)$", re.I)
 SEASON_RE = re.compile(r"\s+(?:SS|AW|FW|S/S|A/W|F/W)\s?\d{2,4}$", re.I)
 NAME_SLASH_RE = re.compile(r"^\s*([^/【】\[\]]{2,40}?)\s+/\s+\S")
 NAME_BRACKET_RE = re.compile(r"^\s*【([^】]{2,40})】")
+NAME_PIPE_RE = re.compile(r"^\s*([^|【】\[\]]{2,40}?)\s*\|\s*\S")
+NAME_SQUARE_RE = re.compile(r"^\s*\[([^\]]{2,40})\]")
 NAME_PAREN_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9&.'’\- ]{1,40}?)\s*[(（][ァ-ヶー・･ 　]+[)）]")
 NAME_RES = {
     "name_slash": NAME_SLASH_RE,
     "name_bracket": NAME_BRACKET_RE,
     "name_paren": NAME_PAREN_RE,
+    "name_pipe": NAME_PIPE_RE,
+    "name_square": NAME_SQUARE_RE,
 }
 NON_WEAR_HINTS = ("BOOK", "ブック", "雑誌", "本", "MAGAZINE")
 
@@ -85,10 +91,10 @@ def brand_for(
 
 
 def _reading(name: str | None, brand: str) -> list[str]:
-    """「Mossir(モシール)」「Antwort[アントワート]」のカナ表記を別名にする。"""
+    """「Mossir(モシール)」「Antwort[アントワート]」「[RINEN][リネン]」のカナ表記を別名にする。"""
     if not name:
         return []
-    m = re.search(re.escape(brand) + r"\s*[\[(（［]([ァ-ヶー・･ 　]+)[\])）］]", name)
+    m = re.search(re.escape(brand) + r"\s*[\]】]?\s*[\[(（［]([ァ-ヶー・･ 　]+)[\])）］]", name)
     return [m.group(1).strip()] if m else []
 
 

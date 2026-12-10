@@ -1,4 +1,4 @@
-# 店舗マスタ（2026-12-10 ユーザー指定の35店舗。ZOZOTOWN は対象外）
+# 店舗マスタ（2026-12-10 ユーザー指定の35店舗＋追加分。ZOZOTOWN は対象外）
 # 収集（scripts/collect.py）はこの店舗 × マスタのブランドで行う
 # - yahoo_seller_id: ユーザー指定の店舗ID
 # - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
@@ -9,7 +9,7 @@ shops:
 - name: ROCOCO
   yahoo_seller_id: rococo
   verified: 2026-12-10 APIレスポンスで確認
-  focus: 国産・素材・ワーク
+  focus: 国産・素材・ワーク、FANTASTICDAYS
 - name: CROUKA
   yahoo_seller_id: crouka
   verified: 2026-12-10 APIレスポンスで確認
@@ -55,7 +55,7 @@ shops:
 - name: CASDAY-NET
   yahoo_seller_id: obtbamsic
   verified: '2026-12-10 APIで確認（seller.name: CASDAY-NET、商品数 4060）'
-  focus: HATSKI、BURLAP OUTFITTER
+  focus: HATSKI、BURLAP OUTFITTER、intch.
 - name: HIDINGPLACE
   yahoo_seller_id: hidingplace
   verified: '2026-12-10 APIで確認（seller.name: HIDINGPLACE、商品数 298）'
@@ -171,3 +171,7 @@ shops:
   yahoo_seller_id: midlandship
   verified: "2026-12-10 APIで確認（seller.name: MIDLAND SHIP、対象カテゴリの商品 1630件）"
   focus: アウトドア・上質な日常着（OLDMAN'S TAILOR）
+- name: インポートセレクトmusee
+  yahoo_seller_id: s-musee
+  verified: null
+  focus: STUDIO NICHOLSON（2026-12-10 ユーザー追加）
