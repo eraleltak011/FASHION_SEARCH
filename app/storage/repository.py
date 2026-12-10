@@ -23,6 +23,14 @@ PANTS_MEASURES = {"waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_wid
 TOPS_MEASURES = {"chest_width_cm", "shoulder_cm", "sleeve_cm"}
 
 
+def _with_id(product: dict, source: str, sid: str) -> Product:
+    """保存した商品に、DB の識別子（取得元・ID）を入れて返す（URL から作った ID の商品のため）。"""
+    p = Product.model_validate(product)
+    if p.source_product_id != sid or p.source != source:
+        p = p.model_copy(update={"source": source, "source_product_id": sid})
+    return p
+
+
 @dataclass
 class SearchResult:
     total: int  # verdict で選んだ一覧の件数（grouped のときはグループ数）
@@ -116,6 +124,18 @@ def cache_key(params: dict[str, str]) -> str:
         raise ValueError("params must not contain appid")
     canonical = json.dumps(params, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
+# 「掲載中」の数え方。検索画面の初期条件（新品・在庫あり・同じ商品をまとめる）と同じにして、
+# ブランド・ショップ・カテゴリの件数と、そこから開く検索結果の件数をそろえる
+LISTED = "condition = 'new' AND in_stock IS TRUE"
+GROUP_KEY = "coalesce('g' || group_id, source || ':' || source_product_id)"
+ACTIVE_SALE = "(sale_period_end IS NULL OR sale_period_end > now())"
+
+
+def product_key(source: str, source_product_id: str) -> str:
+    """画面・API で使う商品のID。取得元ごとに ID が重ならないよう「取得元:ID」にする。"""
+    return f"{source}:{source_product_id}"
 
 
 def storage_id(p: Product) -> str | None:
@@ -481,32 +501,35 @@ class Repository:
         else:
             v_sql, v_args = "0", []
         order = {
-            "new": "fetched_at DESC, source_product_id",
-            "+price": "price ASC NULLS LAST, source_product_id",
-            "-price": "price DESC NULLS LAST, source_product_id",
+            # 新着 = 初めて見つけた日時（再取得で並びが変わらないように）
+            "new": "first_seen_at DESC, source, source_product_id",
+            "+price": "price ASC NULLS LAST, source, source_product_id",
+            "-price": "price DESC NULLS LAST, source, source_product_id",
             # 終了したセール・SALE表記だけのものは割引率がないものとして後ろへ
             "-discount": f"CASE WHEN sale_kind IN ('sale', 'below_list') AND {active} "
-            "THEN discount_rate END DESC NULLS LAST, fetched_at DESC, source_product_id",
+            "THEN discount_rate END DESC NULLS LAST, first_seen_at DESC, source, source_product_id",
             # 値引き中（価格の根拠あり・期間内）を先に、その中を価格の安い順
             "+sale": "(sale_kind IN ('sale', 'below_list') AND (sale_period_end IS NULL "
-            "OR sale_period_end > now())) IS TRUE DESC, price ASC NULLS LAST, source_product_id",
+            "OR sale_period_end > now())) IS TRUE DESC, price ASC NULLS LAST, "
+            "source, source_product_id",
         }[sort]
         cond = " AND ".join(where)
-        gk = "coalesce('g' || group_id, 'p' || source_product_id)"
         judged = (
-            f"SELECT *, {gk} AS gk FROM (SELECT p.*, {v_sql} AS v FROM products p "  # noqa: S608
+            f"SELECT *, {GROUP_KEY} AS gk FROM (SELECT p.*, {v_sql} AS v FROM products p "  # noqa: S608
             f"WHERE {cond}) x WHERE v < 2"
         )
+        # グループの判定（gv）は出品の最良。出品数・価格帯は gv と同じ判定の出品だけで数える
+        # （一致のグループに、判定不可の出品の価格や件数を混ぜない）
+        graded = f"SELECT j.*, min(v) OVER (PARTITION BY gk) AS gv FROM ({judged}) j"  # noqa: S608
         ranked = (
-            "SELECT product, price, fetched_at, source_product_id, group_id, discount_rate, "  # noqa: S608
-            "sale_kind, sale_period_end, v, gk, "
+            "SELECT product, price, fetched_at, first_seen_at, source, source_product_id, "  # noqa: S608
+            "group_id, discount_rate, sale_kind, sale_period_end, v, gk, gv, "
             "row_number() OVER (PARTITION BY gk ORDER BY v, price ASC NULLS LAST, "
-            "fetched_at DESC, source_product_id) AS rn, "
-            "min(v) OVER (PARTITION BY gk) AS gv, "
-            "count(*) OVER (PARTITION BY gk) AS offers, "
-            "min(price) OVER (PARTITION BY gk) AS minp, "
-            "max(price) OVER (PARTITION BY gk) AS maxp "
-            f"FROM ({judged}) j"
+            "fetched_at DESC, source, source_product_id) AS rn, "
+            "count(*) FILTER (WHERE v = gv) OVER (PARTITION BY gk) AS offers, "
+            "min(price) FILTER (WHERE v = gv) OVER (PARTITION BY gk) AS minp, "
+            "max(price) FILTER (WHERE v = gv) OVER (PARTITION BY gk) AS maxp "
+            f"FROM ({graded}) j"
         )
         base_args = [*v_args, *args]
         target = {"match": 0, "unknown": 1}[verdict]
@@ -519,55 +542,64 @@ class Repository:
                 base_args,
             ).fetchone()
             rows = conn.execute(
-                f"SELECT r.product, r.source_product_id, r.group_id, r.offers, r.minp, r.maxp, "  # noqa: S608
-                f"g.shop_count, {sizes_sql}, g.offer_count "
+                f"SELECT r.product, r.source, r.source_product_id, r.group_id, r.offers, "  # noqa: S608
+                f"r.minp, r.maxp, g.shop_count, {sizes_sql}, g.offer_count "
                 f"FROM ({ranked}) r LEFT JOIN product_groups g ON g.id = r.group_id "
                 f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
                 [*sizes_args, *base_args, target, offset, limit],
             ).fetchall()
+        # キーは「取得元:ID」（product_key）
         info = {
-            sid: {
+            product_key(src, sid): {
                 "group_id": gid,
-                "offers": n,  # 条件に合う出品数
+                "offers": n,  # 条件に合う（代表と同じ判定の）出品数
                 "total_offers": total_n,  # グループ全体の出品数（条件によらない）
-                "min_price": lo,
+                "min_price": lo,  # 条件に合う出品の価格帯
                 "max_price": hi,
                 "shops": shops,
             }
-            for _, sid, gid, n, lo, hi, shops, _, total_n in rows
+            for _, src, sid, gid, n, lo, hi, shops, _, total_n in rows
             if gid is not None
         }
-        matched = {r[1]: r[7] for r in rows if r[7] is not None}
+        matched = {product_key(r[1], r[2]): r[8] for r in rows if r[8] is not None}
         return SearchResult(
             total=n_match if verdict == "match" else n_unknown,
-            products=[Product.model_validate(r[0]) for r in rows],
+            products=[_with_id(r[0], r[1], r[2]) for r in rows],
             latest=latest,
             groups=info,
             counts={"match": n_match, "unknown": n_unknown},
             matched_sizes=matched,
         )
 
-    def products_by_ids(self, ids: list[str]) -> list[tuple[Product, datetime]]:
-        """保存期間内の商品を ID で取り出す（お気に入り・詳細用）。見つからない ID は返さない。"""
-        if not ids:
+    def products_by_keys(self, keys: list[tuple[str, str]]) -> list[tuple[Product, datetime]]:
+        """保存期間内の商品を (取得元, ID) で取り出す（お気に入り・詳細用）。
+
+        見つからないものは返さない。
+        """
+        if not keys:
             return []
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT product, fetched_at FROM products WHERE source_product_id = ANY(%s)",
-                (list(ids),),
+                "SELECT p.product, p.fetched_at, p.source, p.source_product_id FROM products p "
+                "JOIN unnest(%s::text[], %s::text[]) k(src, sid) "
+                "ON p.source = k.src AND p.source_product_id = k.sid",
+                ([k[0] for k in keys], [k[1] for k in keys]),
             ).fetchall()
-        return [(Product.model_validate(p), f) for p, f in rows]
+        return [(_with_id(p, src, sid), f) for p, f, src, sid in rows]
 
     def brand_stats(self) -> dict[str, dict]:
-        """ブランドごとの件数・セール件数・取扱ショップ・代表画像（新品・在庫ありの最新）。"""
-        active = "(sale_period_end IS NULL OR sale_period_end > now())"
+        """ブランドごとの掲載件数・セール件数・取扱ショップ・代表画像。
+
+        件数は LISTED（新品・在庫あり）で、同じ商品は1つと数える（検索画面の初期条件と同じ）。
+        """
         with self.connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT master_brand, count(*),
-                       count(*) FILTER (WHERE sale_kind IN ('sale', 'below_list') AND {active}),
+                SELECT master_brand, count(DISTINCT {GROUP_KEY}),
+                       count(DISTINCT {GROUP_KEY}) FILTER (
+                           WHERE sale_kind IN ('sale', 'below_list') AND {ACTIVE_SALE}),
                        array_agg(DISTINCT shop_id) FILTER (WHERE shop_id IS NOT NULL)
-                FROM products WHERE master_brand IS NOT NULL GROUP BY 1
+                FROM products WHERE master_brand IS NOT NULL AND {LISTED} GROUP BY 1
                 """  # noqa: S608
             ).fetchall()
             covers = dict(
@@ -589,22 +621,26 @@ class Repository:
         }
 
     def shop_stats(self) -> dict[str, dict]:
-        """ショップごとの名前（保存データで最も多い表記）・件数・ブランド数・セール件数・主なブランド。"""
-        active = "(sale_period_end IS NULL OR sale_period_end > now())"
+        """ショップごとの名前（保存データで最も多い表記）・掲載件数・ブランド数・セール件数・主なブランド。
+
+        件数は brand_stats と同じ数え方（LISTED、同じ商品は1つ）。
+        """
         with self.connect() as conn:
             rows = conn.execute(
                 f"""
                 SELECT shop_id, mode() WITHIN GROUP (ORDER BY product->'shop'->>'name'),
                        mode() WITHIN GROUP (ORDER BY product->'shop'->>'url'),
-                       count(*), count(DISTINCT master_brand),
-                       count(*) FILTER (WHERE sale_kind IN ('sale', 'below_list') AND {active})
+                       count(DISTINCT {GROUP_KEY}) FILTER (WHERE {LISTED}),
+                       count(DISTINCT master_brand) FILTER (WHERE {LISTED}),
+                       count(DISTINCT {GROUP_KEY}) FILTER (
+                           WHERE {LISTED} AND sale_kind IN ('sale', 'below_list') AND {ACTIVE_SALE})
                 FROM products WHERE shop_id IS NOT NULL GROUP BY 1
                 """  # noqa: S608
             ).fetchall()
             brands = conn.execute(
-                "SELECT shop_id, master_brand, count(*) FROM products "
-                "WHERE shop_id IS NOT NULL AND master_brand IS NOT NULL GROUP BY 1, 2 "
-                "ORDER BY 1, 3 DESC, 2"
+                f"SELECT shop_id, master_brand, count(DISTINCT {GROUP_KEY}) FROM products "  # noqa: S608
+                f"WHERE shop_id IS NOT NULL AND master_brand IS NOT NULL AND {LISTED} "
+                "GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2"
             ).fetchall()
         by_shop: dict[str, list] = {}
         for sid, name, n in brands:
@@ -624,8 +660,9 @@ class Repository:
     def brand_shop_counts(self, brand: str) -> list[tuple[str, int]]:
         with self.connect() as conn:
             return conn.execute(
-                "SELECT shop_id, count(*) FROM products WHERE master_brand = %s "
-                "AND shop_id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1",
+                f"SELECT shop_id, count(DISTINCT {GROUP_KEY}) FROM products "  # noqa: S608
+                f"WHERE master_brand = %s AND shop_id IS NOT NULL AND {LISTED} "
+                "GROUP BY 1 ORDER BY 2 DESC, 1",
                 (brand,),
             ).fetchall()
 
@@ -657,7 +694,8 @@ class Repository:
     def category_counts(self) -> dict[str, int]:
         with self.connect() as conn, conn.transaction():
             rows = conn.execute(
-                "SELECT c, count(*) FROM products, unnest(own_category_ids) c GROUP BY c"
+                f"SELECT c, count(DISTINCT {GROUP_KEY}) FROM products, "  # noqa: S608
+                f"unnest(own_category_ids) c WHERE {LISTED} GROUP BY c"
             ).fetchall()
         return {c: n for c, n in rows}
 
@@ -806,22 +844,23 @@ class Repository:
                 out.append({"a": info.get(a), "b": info.get(b), "score": score, "reason": reason})
         return total, out
 
-    def group_id_of(self, source_product_id: str) -> int | None:
+    def group_id_of(self, source: str, source_product_id: str) -> int | None:
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT group_id FROM products WHERE source_product_id = %s LIMIT 1",
-                (source_product_id,),
+                "SELECT group_id FROM products WHERE source = %s AND source_product_id = %s",
+                (source, source_product_id),
             ).fetchone()
         return row[0] if row else None
 
     def group_offers_with_time(self, group_id: int, limit: int = 50) -> list[tuple]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT product, fetched_at FROM products WHERE group_id = %s "
-                "ORDER BY price ASC NULLS LAST, source_product_id LIMIT %s",
+                "SELECT product, fetched_at, source, source_product_id FROM products "
+                "WHERE group_id = %s ORDER BY price ASC NULLS LAST, source, source_product_id "
+                "LIMIT %s",
                 (group_id, limit),
             ).fetchall()
-        return [(Product.model_validate(p), f) for p, f in rows]
+        return [(_with_id(p, src, sid), f) for p, f, src, sid in rows]
 
     def group_offers(self, group_id: int, limit: int = 50) -> list[Product]:
         with self.connect() as conn:

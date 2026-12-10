@@ -46,7 +46,7 @@ def test_similar_brands_use_tags_and_shared_shops():
 
 def test_page_routes_serve_html_with_credit(client):
     for path in ("/", "/search", "/brands", "/brands/nanamica", "/shops", "/shops/rococo",
-                 "/products/x_1", "/sale", "/favorites"):  # fmt: skip
+                 "/products/x_1", "/products/yahoo/x_1", "/sale", "/favorites"):  # fmt: skip
         res = client.get(path)
         assert res.status_code == 200, path
         assert "Webサービス by Yahoo! JAPAN" in res.text  # クレジット表示を残す
@@ -86,7 +86,7 @@ def test_group_summary_separates_matching_and_total_offers(db):
     _insert(db, "g2", price=1200, group_id=7, shop="b")
     _insert(db, "g3", price=9000, group_id=7, shop="c")
     r = db.search_products(price_to=2000, grouped=True)
-    assert r.groups["g1"]["offers"] == 2 and r.groups["g1"]["total_offers"] == 3
+    assert r.groups["test:g1"]["offers"] == 2 and r.groups["test:g1"]["total_offers"] == 3
 
 
 def test_brand_shop_home_apis(client, db):
@@ -117,3 +117,67 @@ def test_brand_shop_home_apis(client, db):
     res = client.get("/api/search", params={"sale_kind": "sale", "min_discount": 30}).json()
     assert res["total"] == 1
     assert client.get("/api/search", params={"sale_kind": "x"}).status_code == 422
+
+
+def test_group_price_range_and_offers_count_only_the_groups_verdict(db):
+    """一致のグループの価格帯・出品数に、判定不可の出品を混ぜない（レビュー P1）。"""
+    ms_ok = [{"size": "M", "hem_width_cm": 18}]
+    _insert(db, "a", price=24000, group_id=3, shop="a", measurements=ms_ok)
+    _insert(db, "b", price=18000, group_id=3, shop="b", measurements=[])  # 判定不可
+    _insert(db, "c", price=26000, group_id=3, shop="c", measurements=ms_ok)
+    r = db.search_products(measures={"hem_width_cm": (None, 20)}, grouped=True)
+    g = r.groups["test:a"]
+    assert (g["min_price"], g["max_price"], g["offers"]) == (24000, 26000, 2)
+    assert r.counts == {"match": 1, "unknown": 0}  # グループは一致側にだけ出る
+
+
+def test_new_order_uses_first_seen_not_refetch_time(db):
+    _insert(db, "old")
+    _insert(db, "fresh")
+    _set(
+        db, "old", first_seen_at=datetime.now(UTC) - timedelta(days=3), fetched_at=datetime.now(UTC)
+    )
+    _set(db, "fresh", first_seen_at=datetime.now(UTC) - timedelta(hours=1),
+         fetched_at=datetime.now(UTC) - timedelta(hours=1))  # fmt: skip
+    r = db.search_products(sort="new")
+    assert [p.source_product_id for p in r.products] == ["fresh", "old"]  # 再取得では上に来ない
+
+
+def test_product_ids_are_scoped_by_source(client, db):
+    """同じ ID でも取得元が違えば別の商品（楽天などの追加に備える。レビュー P1）。"""
+    _insert(db, "same_id", price=1000)
+    from psycopg.types.json import Jsonb
+
+    from app.models.product import Product
+
+    other = Product(source="other", source_product_id="same_id", price=5000).model_dump(mode="json")
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO products (source, source_product_id, product, raw_hit, price, "
+            "first_seen_at, fetched_at) VALUES ('other', 'same_id', %s, %s, 5000, now(), now())",
+            (Jsonb(other), Jsonb({})),
+        )
+    assert client.get("/api/products/test/same_id").json()["product"]["price"] == 1000
+    assert client.get("/api/products/other/same_id").json()["product"]["price"] == 5000
+    assert client.get("/api/products/nope/same_id").status_code == 404
+    res = client.get("/api/products", params={"ids": "other:same_id,test:same_id,test:none"})
+    assert [x["product"]["price"] for x in res.json()] == [5000, 1000]  # 指定の順、ないものは除く
+    assert client.get("/api/products", params={"ids": "same_id"}).status_code == 422  # 取得元が必須
+    keys = db.search_products().groups  # まとめていないので groups は空
+    assert keys == {}
+
+
+def test_listed_counts_match_the_default_search(client, db):
+    """ブランド・ショップ・カテゴリの件数は、遷移先の検索（新品・在庫あり・まとめる）と同じ数（レビュー P2）。"""
+    for sid, cond, stock, gid in (("n1", "new", True, 5), ("n2", "new", True, 5),
+                                  ("n3", "new", True, None), ("u1", "used", True, None),
+                                  ("o1", "new", False, None)):  # fmt: skip
+        _insert(db, sid, group_id=gid, shop="rococo")
+        _set(db, sid, master_brand="nanamica", condition=cond, in_stock=stock)
+    brand = {b["name"]: b for b in client.get("/api/brands").json()}["nanamica"]
+    shop = {s["seller_id"]: s for s in client.get("/api/shops").json()}["rococo"]
+    cats = {c["id"]: c for c in client.get("/api/categories").json()}
+    search = client.get("/api/search", params={"brand": "nanamica", "condition": "new",
+                                               "in_stock": "true", "grouped": "true"}).json()  # fmt: skip
+    assert search["total"] == 2  # n1+n2 は同じ商品、n3。中古・在庫なしは除く
+    assert brand["count"] == shop["count"] == cats["pants"]["count"] == search["total"]

@@ -94,11 +94,11 @@ app/
 ### 画面の状態管理
 - 検索条件は1つの状態（`S.query`）に持ち、URL のクエリと相互に変換する（`queryToParams` / `paramsToQuery`）。`history.pushState` と `popstate` で戻る・進むに対応
 - ブランドの選択はマスタの正式名をキーにした1つの `Set`。タグをまたいで同じブランドが出ても選択はそろう。URL・API へは、タグのブランドがすべて選ばれていれば `brand_tag` にまとめる（個別は100ブランドまで）
-- 商品詳細は `/products/{id}` の別ページ（2026-12-10 Phase 2 で変更）。一覧に戻ったときは、bfcache が効けばそのまま、効かなければ sessionStorage の `{url, count, unknown, y}` から読み込み済みの件数（最大100件ずつ）を読み直してスクロール位置へ戻す（`history.scrollRestoration = "manual"`）
+- 商品詳細は `/products/{取得元}/{id}` の別ページ（2026-12-10 Phase 2 で変更）。一覧に戻ったときは、bfcache が効けばそのまま、効かなければ sessionStorage の `{url, count, unknown, y}` から読み込み済みの件数（最大100件ずつ）を読み直してスクロール位置へ戻す（`history.scrollRestoration = "manual"`）
 - 検索条件フォーム（スマホのドロワー）の値は下書きで、`readForm()` して「この条件で表示」で `S.query` に適用する。閉じたら `writeForm(S.query)` で捨てる
 - 検索条件パネルは PC（1024px〜）では非モーダルで常設、スマホではモーダルのドロワー。モーダルは `showModal()` でフォーカスを閉じ込め、ESC で閉じ、背景のスクロールを止める
 - 通信は `AbortController` と検索ごとの番号で、古い結果を捨てる
-- お気に入りは localStorage に ID だけを持ち、表示時に `/api/products?ids=` で DB から読む（API の商品データを端末に長く残さない）
+- お気に入りは localStorage に「取得元:ID」だけを持ち、表示時に `/api/products?ids=` で DB から読む（API の商品データを端末に長く残さない）。以前の ID だけの値は読み込み時に `yahoo:` を付けて読み替える
 
 | 判断 | 理由 |
 |---|---|
@@ -110,7 +110,7 @@ app/
 
 ## サイトのページ構成（2026-12-10 Phase 2）
 
-- サーバーは `/`, `/brands`, `/shops`, `/sale`, `/favorites`, `/brands/{slug}`, `/shops/{id}`, `/products/{id}` に同じ `page.html` を返し、`js/pages.js` がパスで描き分ける。`/search` は `search.html`
+- サーバーは `/`, `/brands`, `/shops`, `/sale`, `/favorites`, `/brands/{slug}`, `/shops/{id}`, `/products/{取得元}/{id}` に同じ `page.html` を返し、`js/pages.js` がパスで描き分ける。`/search` は `search.html`
 - データはすべて保存データの API（`/api/home`, `/api/brands`, `/api/shops`, `/api/search`, `/api/products`）から。Yahoo! API は呼ばない
 - 見た目: 生成り・白・黒・深緑を基調に、赤はセールだけ。英字見出しはセリフ体、細い罫線、商品写真を主役にする。アイコンは `core.js` の `icon()` の SVG にそろえた
 - `/static/` には `Cache-Control: no-cache` を付ける（ETag で確認）。ES モジュールの import（`./core.js`）にはバージョンを付けないので、古いファイルが残らないようにするため
@@ -122,3 +122,11 @@ app/
 | ページごとに HTML を分けず、1つの page.html を JS で描き分けた | ビルドなしのまま、ヘッダー・フッターの重複を2ファイル（page / search）にとどめるため |
 | セールページは新品・在庫ありだけ | 中古品の定価比の割引率は、値引きとして誤解されやすいため |
 | 一覧の復元は件数とスクロール位置だけを sessionStorage に保存 | 商品データを端末に残さないため（タブを閉じると消える） |
+
+## レビュー対応（2026-12-10）
+
+- **商品の識別**: DB の主キーは (source, source_product_id)。画面・API・お気に入り・検索結果の `groups` / `matched_sizes` のキーも「取得元:ID」（`product_key`）にそろえた。楽天などを追加しても ID が重ならない
+- **グループの集計**: 判定（一致 / 判定不可）を先に出品ごとに付け、グループの判定 `gv` は出品の最良。出品数・価格帯は `v = gv` の出品だけで数える（`count(*) FILTER (WHERE v = gv) OVER ...`）
+- **新着順**: `first_seen_at`（初めて保存した日時。再取得では変えない）
+- **件数のそろえ方**: `LISTED`（新品・在庫あり）で、同じ商品は `GROUP_KEY` で1つと数える。ブランド・ショップ・カテゴリの件数と、そこから開く検索（初期条件）の件数が同じになる
+- **一覧の読み込み**: 検索以外のページは `core.js` の `productList` に共通化。条件の変更で前の通信を止め（AbortController）、世代番号で古い結果を捨てる。「さらに表示」は通信中は押せず、同じ商品は1回だけ表示し、追加読み込みに失敗しても表示済みの商品は残す

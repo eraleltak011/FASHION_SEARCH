@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, MATERIALS, FABRICS,
+  skeletonCards, favStar, initChrome, productKey, MATERIALS, FABRICS,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -232,7 +232,7 @@ function resultsHeading(q) {
 }
 
 // ================================================================= 検索の実行
-function freshBucket() { return { items: [], groups: {}, sizes: {}, next: 1, total: 0, ctrl: null, loaded: false }; }
+function freshBucket() { return { items: [], seen: new Set(), groups: {}, sizes: {}, next: 1, total: 0, ctrl: null, loaded: false }; }
 
 function applyQuery(q, { push = true } = {}) {
   S.query = q;
@@ -258,6 +258,7 @@ async function runSearch(verdict, { append = false, target = 0, onDone = null } 
   }
   const seq = S.seq;
   const bucket = S.res[verdict];
+  if (append && bucket.ctrl) return;  // 追加読み込みの通信中は重ねない
   bucket.ctrl?.abort();
   const ctrl = new AbortController();
   bucket.ctrl = ctrl;
@@ -279,16 +280,19 @@ async function runSearch(verdict, { append = false, target = 0, onDone = null } 
     S.res.latest = data.latest_fetched_at;
     if (!bucket.loaded) grid.replaceChildren();
     bucket.loaded = true;
-    bucket.items.push(...data.products);
+    // ページの境目で並びが動いても、同じ商品は1回だけ表示する
+    const fresh = data.products.filter((p) => !bucket.seen.has(productKey(p)));
+    fresh.forEach((p) => bucket.seen.add(productKey(p)));
+    bucket.items.push(...fresh);
     Object.assign(bucket.groups, data.groups || {});
     Object.assign(bucket.sizes, data.matched_sizes || {});
     bucket.total = data.total;
     bucket.next += data.returned;
-    for (const p of data.products) grid.append(searchCard(p, bucket, verdict));
+    for (const p of fresh) grid.append(searchCard(p, bucket, verdict));
     more.hidden = bucket.next > bucket.total;
     if (verdict === "match") renderSummary();
     else $("#unknown-toggle").textContent = "閉じる";
-    if (target && bucket.items.length < target && bucket.next <= bucket.total) {
+    if (target && bucket.items.length < target && bucket.next <= bucket.total && data.returned) {
       bucket.ctrl = null;
       runSearch(verdict, { append: true, target, onDone });
       return;
@@ -349,6 +353,17 @@ function resetUnknownSection() {
   $("#unknown-results").replaceChildren();
   $("#unknown-more").hidden = true;
   $("#unknown-toggle").setAttribute("aria-expanded", "false");
+}
+
+// 判定不可の一覧を開いて読み込む（一覧に戻ったときの復元用。スクロールはしない）
+function openUnknown({ target = 0, onDone = null } = {}) {
+  if (!S.res.counts.unknown) { onDone?.(); return; }
+  const grid = $("#unknown-results");
+  $("#unknown-section").hidden = false;
+  grid.hidden = false;
+  $("#unknown-toggle").setAttribute("aria-expanded", "true");
+  renderSkeleton(grid);
+  runSearch("unknown", { target: Math.max(target, PAGE_SIZE), onDone });
 }
 
 function toggleUnknown(force) {
@@ -532,9 +547,9 @@ function fitText(p, sizes) {
 }
 
 function searchCard(p, bucket, verdict) {
-  const sizes = bucket.sizes[p.source_product_id];
+  const sizes = bucket.sizes[productKey(p)];
   return productCard(p, {
-    group: bucket.groups[p.source_product_id],
+    group: bucket.groups[productKey(p)],
     fit: fitText(p, sizes),
     fitSizes: sizes,
     flags: verdict === "unknown" ? ["判定不可"] : [],
@@ -575,7 +590,7 @@ function route({ restore = null } = {}) {
   const params = new URLSearchParams(location.search);
   const item = params.get("item");
   if (item && /^[A-Za-z0-9_-]+$/.test(item)) {  // 以前の共有URL（?item=）は商品ページへ
-    location.replace(`/products/${encodeURIComponent(item)}`);
+    location.replace(`/products/yahoo/${encodeURIComponent(item)}`);
     return;
   }
   const q = paramsToQuery(params);
@@ -583,11 +598,11 @@ function route({ restore = null } = {}) {
   S.query = q;
   writeForm(q);
   renderActiveChips();
-  if (restore && restore.count > PAGE_SIZE) {
-    runSearch("match", { target: restore.count, onDone: () => window.scrollTo(0, restore.y) });
-  } else {
-    runSearch("match", { onDone: restore ? () => window.scrollTo(0, restore.y) : null });
-  }
+  if (!restore) { runSearch("match"); return; }
+  const scroll = () => window.scrollTo(0, restore.y);
+  // 判定不可の一覧を開いていたら、その件数も読み直してからスクロールする
+  const afterMatch = restore.unknown > 0 ? () => openUnknown({ target: restore.unknown, onDone: scroll }) : scroll;
+  runSearch("match", { target: restore.count > PAGE_SIZE ? restore.count : 0, onDone: afterMatch });
 }
 
 // ================================================================= 初期化

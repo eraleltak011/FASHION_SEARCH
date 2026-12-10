@@ -97,6 +97,19 @@ export const store = {
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 保存できない環境 */ } },
 };
 
+// 商品のID は「取得元:ID」（例: yahoo:abc_123）。取得元が増えても ID が重ならないように
+export const productKey = (p) => `${p.source}:${p.source_product_id}`;
+const KEY_RE = /^[a-z][a-z0-9_]{0,31}:[A-Za-z0-9_-]{1,200}$/;
+
+// 以前（取得元が Yahoo! だけのとき）は ID だけを保存していたので、取得元を付けて読み替える
+function migrateFavItems() {
+  const list = store.get("fs:fav-items", []);
+  if (!Array.isArray(list)) { store.set("fs:fav-items", []); return; }
+  const fixed = [...new Set(list.map((x) => (typeof x === "string" && !x.includes(":") ? `yahoo:${x}` : x)).filter((x) => KEY_RE.test(x)))];
+  if (fixed.length !== list.length || fixed.some((x, i) => x !== list[i])) store.set("fs:fav-items", fixed);
+}
+migrateFavItems();
+
 export const fav = {
   items: () => store.get("fs:fav-items", []),
   brands: () => store.get("fs:fav-brands", []),
@@ -213,7 +226,7 @@ export function mainTags(p) {
 }
 
 export function productHref(p, fitSizes) {
-  const base = `/products/${encodeURIComponent(p.source_product_id)}`;
+  const base = `/products/${encodeURIComponent(p.source)}/${encodeURIComponent(p.source_product_id)}`;
   return fitSizes && fitSizes.length ? `${base}?fit=${encodeURIComponent(fitSizes.join(","))}` : base;
 }
 
@@ -227,9 +240,9 @@ export function brandName(p) {
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
  */
 export function productCard(p, opts = {}) {
-  const id = p.source_product_id;
+  const id = productKey(p);
   const href = productHref(p, opts.fitSizes);
-  const card = el("article", { class: "card" });
+  const card = el("article", { class: "card", "data-key": id });
   const media = el("div", { class: "card-media" },
     el("a", { class: "card-image", href, "aria-label": `${p.product_name || "商品"}の詳細` }, productImage(p.image_url, p.product_name || "")));
   const flags = [...(opts.flags || [])];
@@ -272,12 +285,10 @@ export function productCard(p, opts = {}) {
 }
 
 export function refreshFavButtons(root = document) {
-  for (const card of $$(".card", root)) {
-    const link = $(".card-image", card);
+  for (const card of $$(".card[data-key]", root)) {
     const btn = $(".fav-btn", card);
-    if (!link || !btn) continue;
-    const id = decodeURIComponent(new URL(link.href).pathname.split("/").pop());
-    const on = fav.hasItem(id);
+    if (!btn) continue;
+    const on = fav.hasItem(card.dataset.key);
     btn.setAttribute("aria-pressed", String(on));
     btn.setAttribute("aria-label", on ? "お気に入りから外す" : "お気に入りに追加");
   }
@@ -321,4 +332,81 @@ export function initChrome() {
   }
   updateFavCount();
   window.addEventListener("storage", updateFavCount);
+}
+
+/**
+ * 商品一覧（/api/search）の読み込み。検索以外のページで共通に使う。
+ * - 条件を変えたら前の通信を AbortController で止め、世代番号で古い結果を捨てる
+ * - 「さらに表示」は通信中は押せない。同じ商品が重なって届いても1つだけ表示する
+ * - 追加読み込みに失敗しても表示済みの商品は残し、その下に再試行を出す
+ */
+export function productList({ rail = false, basis = false, more = false, empty = "該当する商品はまだありません。", onCount = null } = {}) {
+  const grid = el("div", { class: `grid ${rail ? "rail" : ""}`, "aria-busy": "false" });
+  const emptyBox = el("div", { hidden: true });
+  const errorBox = el("div");
+  const moreBtn = more ? el("button", { type: "button", class: "btn btn-outline" }, "さらに表示") : null;
+  const moreBox = more ? el("div", { class: "more", hidden: true }, moreBtn) : null;
+  const root = el("div", { class: "product-list" }, grid, emptyBox, errorBox, moreBox);
+  let params = "", next = 1, total = 0, ctrl = null, gen = 0;
+  const seen = new Set();
+
+  async function load(append) {
+    if (append && ctrl) return;  // 通信中は重ねて取らない
+    ctrl?.abort();
+    const my = ++gen;
+    const c = new AbortController();
+    ctrl = c;
+    if (!append) {
+      next = 1; total = 0; seen.clear();
+      grid.replaceChildren(...skeletonCards(rail ? 4 : 8));
+      grid.hidden = false; emptyBox.hidden = true;
+      if (moreBox) moreBox.hidden = true;
+    }
+    errorBox.replaceChildren();
+    grid.setAttribute("aria-busy", "true");
+    if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = "読み込み中…"; }
+    const p = new URLSearchParams(params);
+    if (p.get("gender") === "all") p.delete("gender");  // 「すべて」は画面の URL 用。API では指定しない
+    p.set("start", String(next));
+    try {
+      const data = await getJSON(`/api/search?${p}`, c.signal);
+      if (my !== gen) return;
+      if (!append) grid.replaceChildren();
+      for (const x of data.products) {
+        const k = productKey(x);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        grid.append(productCard(x, { group: data.groups[k], basis }));
+      }
+      next += data.returned;
+      total = data.total;
+      onCount?.(data.total, data);
+      if (!data.total) {
+        grid.hidden = true;
+        emptyBox.hidden = false;
+        emptyBox.replaceChildren(emptyState(empty, ""));
+      }
+    } catch (e) {
+      if (e.name === "AbortError" || my !== gen) return;
+      const retry = () => load(append);
+      if (append) errorBox.replaceChildren(notice(e.message, retry));  // 表示済みの商品は残す
+      else { grid.replaceChildren(); errorBox.replaceChildren(notice(e.message, retry)); onCount?.(null); }
+    } finally {
+      if (my === gen) {
+        ctrl = null;
+        grid.setAttribute("aria-busy", "false");
+        if (moreBtn) {
+          moreBtn.disabled = false;
+          moreBtn.textContent = "さらに表示";
+          moreBox.hidden = !total || next > total;
+        }
+      }
+    }
+  }
+  moreBtn?.addEventListener("click", () => load(true));
+  return {
+    el: root,
+    /** 条件（API のクエリ文字列）を変えて最初から読み込む */
+    load(query) { params = query; return load(false); },
+  };
 }

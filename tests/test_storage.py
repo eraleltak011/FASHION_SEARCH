@@ -226,7 +226,7 @@ def test_refinements_search_all_products_before_pagination(db):
     r = db.search_products(measures={"hem_width_cm": (None, 20)}, limit=1)
     assert r.total == 1 and r.products[0].source_product_id == "1"
     assert r.counts == {"match": 1, "unknown": 1}  # 25cm は不一致で除く。上着は対象外
-    assert r.matched_sizes == {"1": ["M"]}
+    assert r.matched_sizes == {"test:1": ["M"]}  # キーは「取得元:ID」
     unknown = db.search_products(measures={"hem_width_cm": (None, 20)}, verdict="unknown")
     assert [p.source_product_id for p in unknown.products] == ["2"]  # 一致と混ぜない
 
@@ -248,12 +248,12 @@ def test_multiple_measures_must_match_the_same_size(db):
     ])  # fmt: skip
     r = db.search_products(measures={"hem_width_cm": (None, 20), "thigh_width_cm": (None, 31)})
     assert [p.source_product_id for p in r.products] == ["same"]
-    assert r.matched_sizes == {"same": ["M"]}
+    assert r.matched_sizes == {"test:same": ["M"]}
     assert r.counts == {"match": 1, "unknown": 1}
     # 範囲（下限と上限）
     r = db.search_products(measures={"hem_width_cm": (24, 26)})
     assert {p.source_product_id for p in r.products} == {"split", "same", "partial"}
-    assert r.matched_sizes["split"] == ["L"]
+    assert r.matched_sizes["test:split"] == ["L"]
 
 
 def test_material_unknown_is_separated_and_grouping_picks_matching_offer(db):
@@ -271,7 +271,7 @@ def test_material_unknown_is_separated_and_grouping_picks_matching_offer(db):
     _insert(db, "unk", price=700, materials_status="unknown")
     r = db.search_products(material="cotton", grouped=True)
     assert [p.source_product_id for p in r.products] == ["known"]
-    assert r.groups["known"]["offers"] == 2
+    assert r.groups["test:known"]["offers"] == 1  # 判定不可の cheap は数えない
     assert r.counts == {"match": 1, "unknown": 1}  # グループ1は一致側だけに出る。nylon は不一致
     u = db.search_products(material="cotton", grouped=True, verdict="unknown")
     assert [p.source_product_id for p in u.products] == ["unk"]
@@ -304,13 +304,13 @@ def test_api_measure_params_and_product_endpoints(monkeypatch, db):
     monkeypatch.setattr(m, "_service", svc)
     with TestClient(m.app) as c:
         ok = c.get("/api/search", params={"waist_min": 38, "waist_max": 42, "hem_max": 20}).json()
-        assert ok["total"] == 1 and ok["matched_sizes"] == {"p1": ["M"]}
+        assert ok["total"] == 1 and ok["matched_sizes"] == {"test:p1": ["M"]}
         assert ok["counts"] == {"match": 1, "unknown": 0} and ok["verdict"] == "match"
         assert c.get("/api/search", params={"waist_min": 41}).json()["total"] == 0
         assert c.get("/api/search", params={"waist_min": "x"}).status_code == 400
-        detail = c.get("/api/products/p1").json()
+        detail = c.get("/api/products/test/p1").json()
         assert detail["product"]["source_product_id"] == "p1" and detail["fetched_at"]
-        assert c.get("/api/products/none").status_code == 404
-        favs = c.get("/api/products", params={"ids": "none,p1"}).json()
+        assert c.get("/api/products/test/none").status_code == 404
+        favs = c.get("/api/products", params={"ids": "test:none,test:p1"}).json()
         assert [f["product"]["source_product_id"] for f in favs] == ["p1"]
         assert c.get("/api/products", params={"ids": "a b"}).status_code == 422

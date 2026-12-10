@@ -32,7 +32,7 @@ from app.masters import load_masters
 from app.models.product import Product
 from app.providers.yahoo import YahooShoppingProvider
 from app.storage.raw_store import RawStore
-from app.storage.repository import Repository
+from app.storage.repository import Repository, product_key
 from app.storage.service import SearchService
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,8 +179,15 @@ def page_simple() -> FileResponse:
 
 @app.get("/brands/{slug}", include_in_schema=False)
 @app.get("/shops/{slug}", include_in_schema=False)
-@app.get("/products/{slug}", include_in_schema=False)
+@app.get("/products/{slug}", include_in_schema=False)  # 以前の URL（JS で /products/yahoo/... へ）
 def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
+    return _page("page.html")
+
+
+@app.get("/products/{source}/{slug}", include_in_schema=False)
+def page_product(
+    source: str = PathParam(max_length=32), slug: str = PathParam(max_length=200)
+) -> FileResponse:
     return _page("page.html")
 
 
@@ -311,8 +318,8 @@ class SearchResponse(BaseModel):
     counts: VerdictCounts
     latest_fetched_at: datetime | None  # 条件に合う商品のうち、最も新しい取得時刻
     products: list[Product]
-    groups: dict[str, GroupSummary] = {}  # source_product_id → 同じ商品のまとめ
-    matched_sizes: dict[str, list[str]] = {}  # source_product_id → 実寸条件に合ったサイズ
+    groups: dict[str, GroupSummary] = {}  # 「取得元:ID」→ 同じ商品のまとめ
+    matched_sizes: dict[str, list[str]] = {}  # 「取得元:ID」→ 実寸条件に合ったサイズ
 
 
 # 実寸の検索パラメータ名 → Measurement の項目（<名前>_min / <名前>_max で範囲を指定）
@@ -471,32 +478,43 @@ def _db_call(fn, *args):
         raise HTTPException(503, "DBに接続できません") from None
 
 
+SOURCE_PATTERN = r"^[a-z][a-z0-9_]{0,31}$"  # 取得元（yahoo など）
+ID_PATTERN = r"^[A-Za-z0-9_\-]{1,200}$"
+
+
 @app.get("/api/products", response_model=list[StoredProduct])
 def api_products(
-    ids: str = Query(max_length=4000, pattern=r"^[A-Za-z0-9_\-,]+$"),
+    ids: str = Query(
+        max_length=8000,
+        pattern=r"^[a-z0-9_]+:[A-Za-z0-9_\-]+(,[a-z0-9_]+:[A-Za-z0-9_\-]+)*$",
+        description="「取得元:ID」をカンマ区切り（例: yahoo:abc_123）",
+    ),
 ) -> list[StoredProduct]:
-    """ID の商品（お気に入りの表示用。最大100件）。保存期間（7日）を過ぎた商品は返らない。"""
+    """商品（お気に入りの表示用。最大100件）。保存期間（7日）を過ぎた商品は返らない。"""
     wanted = list(dict.fromkeys(x for x in ids.split(",") if x))[:100]
+    keys = [tuple(x.split(":", 1)) for x in wanted]
     found = {
-        p.source_product_id: (p, f) for p, f in _db_call(get_service().repo.products_by_ids, wanted)
+        product_key(p.source, p.source_product_id): (p, f)
+        for p, f in _db_call(get_service().repo.products_by_keys, keys)
     }
     return [
         StoredProduct(product=found[i][0], fetched_at=found[i][1]) for i in wanted if i in found
     ]
 
 
-@app.get("/api/products/{product_id}", response_model=ProductDetail)
+@app.get("/api/products/{source}/{product_id}", response_model=ProductDetail)
 def api_product(
-    product_id: str = PathParam(max_length=200, pattern=r"^[A-Za-z0-9_\-]+$"),
+    source: str = PathParam(pattern=SOURCE_PATTERN),
+    product_id: str = PathParam(pattern=ID_PATTERN),
 ) -> ProductDetail:
-    """商品の詳細と、同じ商品の出品一覧。API は呼ばない。"""
+    """商品の詳細と、同じ商品の出品一覧。商品は (取得元, ID) で識別する。API は呼ばない。"""
     repo = get_service().repo
-    rows = _db_call(repo.products_by_ids, [product_id])
+    rows = _db_call(repo.products_by_keys, [(source, product_id)])
     if not rows:
         raise HTTPException(404, "商品が見つかりません（保存期間を過ぎた可能性があります）")
     product, fetched = rows[0]
     offers: list[StoredProduct] = []
-    group_id = _db_call(repo.group_id_of, product_id)
+    group_id = _db_call(repo.group_id_of, source, product_id)
     if group_id is not None:
         offers = [
             StoredProduct(product=p, fetched_at=f)
