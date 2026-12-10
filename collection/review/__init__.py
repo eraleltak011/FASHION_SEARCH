@@ -185,12 +185,9 @@ def list_items(
 
 def unknown_brands(db: CollectionRepository, top: int = 200) -> list[dict[str, Any]]:
     """マスタにないブランド（RAW から集計）。表記揺れ・派生ラインらしい既存ブランドを添える。"""
-    import yaml
+    from app.brand_master import load_brands
 
-    from collection.config import CONFIG_DIR
-
-    brands = yaml.safe_load((CONFIG_DIR / "brands.yaml").read_text(encoding="utf-8"))["brands"]
-    resolver = BrandResolver(brands)
+    resolver = BrandResolver(load_brands())
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT brand_name, brand_id, count(*), count(DISTINCT external_shop_id), "

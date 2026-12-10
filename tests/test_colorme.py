@@ -225,3 +225,54 @@ def test_listing_skips_sold_out_and_fetches_newest_first(db):
     assert fetched == ["40", "30", "10", "5"]  # 在庫切れ(20)は取らない。新しい順
     counts = (res.categories, res.list_pages, res.listed, res.sold_out, res.rss_only)
     assert counts == (1, 3, 4, 1, 1)
+
+
+def test_brand_rules():
+    from collection.colorme.brands import extract
+
+    assert extract(("category",), "COTTON PANTS", "Antwort[アントワート]") == "Antwort"
+    # 服の種類のカテゴリはブランドではない
+    assert extract(("category",), "X", "Pants(パンツ)") is None
+    assert extract(("category",), "X", "ALL") is None
+    assert extract(("name_slash",), "NICENESS / S.BORLAND - COAT (BLACK)", None) == "NICENESS"
+    assert extract(("name_bracket",), "【MINE】REVERSIBLE JACKET", None) == "MINE"
+    assert extract(("name_bracket",), "【USED】SILK JACKET", None) is None
+    assert extract(("name_bracket",), "【S.F.C FW26】MILANO RIB CREW", None) == "S.F.C"
+    assert extract(("name_paren",), "Mossir(モシール) PARENT(パーレント) Black", None) == "Mossir"
+    assert extract(("name_paren",), "オマージュTee Stevie(スティービー)", None) is None
+
+
+def test_register_brands_merges_and_skips(db):
+    from datetime import UTC, datetime
+
+    from app.masters import Masters
+    from collection.colorme.brands import register_brands
+
+    cdb = CollectionRepository(db)
+    rows = []
+    for i, (brand, name, genre) in enumerate(
+        [
+            ("Mossir", "Mossir(モシール) A", "Jacket"),
+            ("Mossir", "Mossir(モシール) B", "Jacket"),
+            ("MOSSIR", "MOSSIR C", "Jacket"),
+            ("Mossir Hive", "Mossir Hive(ハイブ) D", "Coat"),  # 商品名まで読んだもの
+            ("Mossir Hive", "Mossir Hive(ハイブ) E", "Coat"),
+            ("Lightning", "Lightning(ライトニング) 1月号", "Accessory/Book(ブック)"),
+            ("Lightning", "Lightning(ライトニング) 2月号", "Accessory/Book(ブック)"),
+            ("Solo", "Solo(ソロ) F", "Shirt"),  # 1件だけ
+            ("Original Coat", "Original Coat(オリジナル) G", "Coat"),
+            ("Original Coat", "Original Coat(オリジナル) H", "Coat"),
+        ]
+    ):
+        hit = {"code": str(i), "name": name, "brand": {"name": brand},
+               "genreCategory": {"id": 1, "name": genre}, "seller": {"sellerId": "cm-test"}}  # fmt: skip
+        rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
+    cdb.upsert_raw("colorme", rows)
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    added = register_brands(cdb, m, ignore={"cm-test": ("Original Coat",)})
+    assert added == ["Mossir"]
+    with db.connect() as conn:
+        sql = "SELECT aliases FROM brand_additions WHERE name = 'Mossir'"
+        aliases = conn.execute(sql).fetchone()[0]
+        conn.execute("DELETE FROM brand_additions")
+    assert set(aliases) == {"MOSSIR", "モシール"}

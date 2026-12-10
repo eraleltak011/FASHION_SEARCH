@@ -282,7 +282,14 @@ def do_colorme(
     dry_run: bool,
 ) -> dict:
     """カラーミーの店舗を取り、取れた商品だけ加工する（重複まとめは group で）。"""
+    from app import brand_master
     from app.masters import load_masters
+    from collection.colorme.brands import (
+        refresh_brands,
+        register_brands,
+        shop_ignores,
+        shop_rules,
+    )
     from collection.config import CONFIG_DIR
 
     cfg = load_colorme_config()
@@ -294,9 +301,20 @@ def do_colorme(
     if not dry_run:
         keys = [k for r in results for k in r.keys]
         out_["stored"] = len(keys)
-        if keys:
-            out_["process"] = do_process(ctx, keys=keys)
-            out_["group"] = run_grouping(ctx.repo, ctx.db)
+        # ブランド: 読み方で付け直し、マスタにないブランドを追加する（2026-12-10 ユーザー判断）
+        rules = shop_rules(list(cfg.shops))
+        refreshed = refresh_brands(ctx.db, rules, load_masters(CONFIG_DIR))
+        added = register_brands(
+            ctx.db, load_masters(CONFIG_DIR), ignore=shop_ignores(list(cfg.shops))
+        )
+        brand_master.invalidate()
+        if added:  # 追加したブランドの表記にそろえる（「Mossir Hive」→ Mossir）
+            refreshed += refresh_brands(ctx.db, rules, load_masters(CONFIG_DIR))
+        out_["brands_refreshed"] = refreshed
+        out_["brands_added"] = added
+        # 追加したブランドがあれば加工ルールのバージョンが変わり、全件を加工し直す
+        out_["process"] = do_process(ctx)
+        out_["group"] = run_grouping(ctx.repo, ctx.db)
     return out_
 
 

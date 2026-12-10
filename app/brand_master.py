@@ -1,0 +1,95 @@
+"""ブランドマスタ = config/brands.yaml ＋ 自動で追加したブランド（DB の brand_additions）。
+
+2026-12-10 ユーザー判断: ショップ駆動で取った商品（カラーミーの店舗）は、ブランドがマスタになければ
+マスタに追加して表示する。config/brands.yaml は人が管理する（Git 管理・コンテナからは読み取り専用）
+ので、自動の追加は DB に入れ、読むときに合わせる。brands.yaml と同じ名前・別名のものは足さない。
+
+DB に繋がらないとき（テスト・DB なしの起動）は brands.yaml だけを返す。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import time
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from app.masters import brand_key
+
+logger = logging.getLogger(__name__)
+CONFIG = Path(__file__).resolve().parent.parent / "config"
+TTL_SEC = 30.0  # 自動追加の読み直し間隔（Web は再起動なしで反映される）
+_cache: dict[str, Any] = {"at": -1e9, "rows": []}
+
+
+@lru_cache(maxsize=4)
+def _yaml_doc(path: str, mtime: float) -> dict[str, Any]:
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+
+def yaml_doc(config_dir: Path = CONFIG) -> dict[str, Any]:
+    p = config_dir / "brands.yaml"
+    return _yaml_doc(str(p), p.stat().st_mtime)
+
+
+def _query_additions() -> list[tuple[str, list[str]]]:
+    import psycopg
+
+    from app.config import get_settings
+
+    try:
+        with psycopg.connect(get_settings().database_conninfo(), connect_timeout=3) as conn:
+            rows = conn.execute(
+                "SELECT name, aliases FROM brand_additions ORDER BY added_at, name"
+            ).fetchall()
+    except Exception as e:  # noqa: BLE001  DB なし・表がまだない → brands.yaml だけ
+        logger.debug("brand_additions unavailable: %s", type(e).__name__)
+        return []
+    return [(n, list(a or [])) for n, a in rows]
+
+
+def invalidate() -> None:
+    """自動追加を書いたあとに呼ぶ（次の読み込みで DB を読み直す）。"""
+    _cache["at"] = -1e9
+
+
+def additions() -> list[tuple[str, list[str]]]:
+    now = time.monotonic()
+    if now - _cache["at"] > TTL_SEC:
+        _cache["rows"] = _query_additions()
+        _cache["at"] = now
+    return _cache["rows"]
+
+
+def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
+    """brands.yaml のブランド ＋ 自動追加（auto: True。グループ・ブランドIDなし）。"""
+    brands = list(yaml_doc(config_dir)["brands"])
+    if config_dir != CONFIG:  # テスト用の別ディレクトリには自動追加を混ぜない
+        return brands
+    known = {brand_key(a) for b in brands for a in [b["name"], *(b.get("aliases") or [])]}
+    for name, aliases in additions():
+        keys = {brand_key(a) for a in [name, *aliases]}
+        if keys & known:
+            continue
+        known |= keys
+        brands.append(
+            {
+                "name": name,
+                "aliases": [name, *[a for a in aliases if a != name]],
+                "group": None,
+                "priority": "normal",
+                "yahoo_brand_ids": [],
+                "auto": True,
+            }
+        )
+    return brands
+
+
+def signature() -> str:
+    """自動追加の中身（加工ルールのバージョンに入れる。増えたら加工し直す）。"""
+    text = "\n".join(f"{n}\t{','.join(a)}" for n, a in additions())
+    return hashlib.sha256(text.encode()).hexdigest()[:16]

@@ -26,6 +26,7 @@ import yaml
 from psycopg.types.json import Jsonb
 
 from app.masters import Masters
+from collection.colorme.brands import RULES
 from collection.colorme.convert import size_rows, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
 from collection.colorme.parser import (
@@ -52,6 +53,8 @@ class ColormeShop:
     url: str
     enabled: bool = True
     condition: str | None = "new"
+    brand_from: tuple[str, ...] = ()  # ブランド名の読み方（collection/colorme/brands.py の RULES）
+    brand_ignore: tuple[str, ...] = ()  # 読めてもブランドではない名前（自動で追加しない）
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,9 @@ def load_colorme_config(config_dir: Path = CONFIG_DIR) -> ColormeConfig:
         if not s.get("id") or not s.get("url", "").startswith("https://"):
             raise ConfigError(f"colorme_shops.yaml の店舗に id と https の url が必要です: {s}")
         cond = s.get("condition", "new")
+        brand_from = tuple(s.get("brand_from") or ())
+        if bad := [r for r in brand_from if r not in RULES]:
+            raise ConfigError(f"colorme_shops.yaml の brand_from が不明です: {s['id']} {bad}")
         shops.append(
             ColormeShop(
                 id=str(s["id"]),
@@ -92,6 +98,8 @@ def load_colorme_config(config_dir: Path = CONFIG_DIR) -> ColormeConfig:
                 url=str(s["url"]),
                 enabled=bool(s.get("enabled", True)),
                 condition=cond if cond in ("new", "used") else None,
+                brand_from=brand_from,
+                brand_ignore=tuple(str(x) for x in s.get("brand_ignore") or ()),
             )
         )
     if len({s.id for s in shops}) != len(shops):
@@ -351,6 +359,7 @@ class ShopCollector:
             condition=self.shop.condition,
             category_name=self._category(cbid, page.categories),
             masters=self.masters,
+            brand_rules=self.shop.brand_from,
         )
         row = raw_row_from_hit(hit, datetime.now(UTC))
         if row is None:

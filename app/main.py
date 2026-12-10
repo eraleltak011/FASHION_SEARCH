@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.brand_master import load_brands
 from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
 from app.config import MissingCredentialsError, get_settings
@@ -242,7 +243,7 @@ class Options(BaseModel):
 @app.get("/api/options", response_model=Options)
 def options() -> Options:
     """画面の選択肢。APIで確認済みのブランドID・ストアIDだけを返す。"""
-    brands_doc = yaml.safe_load((ROOT / "config/brands.yaml").read_text(encoding="utf-8"))
+    brands_doc = {"brands": load_brands()}  # brands.yaml ＋ 自動で追加したブランド
     shops = yaml.safe_load((ROOT / "config/shops.yaml").read_text(encoding="utf-8"))["shops"]
     try:
         repo = get_service().repo
@@ -605,9 +606,7 @@ def _brand_summaries() -> tuple[list[BrandSummary], dict[str, dict]]:
     repo = _db_call(lambda: get_service().repo)
     stats = _db_call(repo.brand_stats)
     try:
-        repo.seed_brand_tags(
-            yaml.safe_load((ROOT / "config/brands.yaml").read_text(encoding="utf-8"))["brands"]
-        )
+        repo.seed_brand_tags(load_brands())
         tags = repo.brand_tags()
     except psycopg.Error:
         tags = {}

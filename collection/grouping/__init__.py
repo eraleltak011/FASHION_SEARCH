@@ -12,12 +12,11 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import yaml
-
+from app.brand_master import load_brands
 from app.category_master import get_master
 from app.grouping import BrandResolver, Item, build_groups, norm_model
 from app.storage.repository import NOT_HIDDEN, Repository
-from collection.config import CONFIG_DIR, stable_hash
+from collection.config import stable_hash
 from collection.migration import mark_write
 from collection.processors.common import _file_hashes
 from collection.repository import CollectionRepository
@@ -67,8 +66,7 @@ def run_grouping(
         return {"rebuilt": False, "price_refreshed": refresh_prices(repo), "products": len(rows)}
 
     master = get_master()
-    brands = yaml.safe_load((CONFIG_DIR / "brands.yaml").read_text(encoding="utf-8"))["brands"]
-    resolver = BrandResolver(brands)
+    resolver = BrandResolver(load_brands())  # brands.yaml ＋ 自動で追加したブランド
     items, extra = [], {}
     for key, bid, brand, name, model, jan, price, cond, cat, shop, image, msrc in rows:
         top = master.group(cat) if cat and cat in master.nodes else None

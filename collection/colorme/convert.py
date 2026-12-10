@@ -4,8 +4,8 @@
 写せない項目は入れない（推測しない）。元の JSON は `_colorme` に残す。
 - 価格: 税込（sales_price_including_tax）。会員価格は使わない
 - 在庫: オプション管理なら各オプションの在庫数、商品単位なら商品の在庫数。在庫管理なし・不明は None
-- ブランド: カラーミーにはブランド項目がない。カテゴリ名にマスタのブランド名が入っていれば、
-  マスタの表記を使う（例: TROUPE・thread. はブランドごとのカテゴリ）。なければ空欄（商品名から判定）
+- ブランド: カラーミーにはブランド項目がない。カテゴリ名・商品名にマスタのブランドがあればその表記、
+  なければ店舗の読み方（brand_from。collection/colorme/brands.py）で読んだ名前。読めなければ空欄
 - ジャンル: 店のカテゴリ名が服の種類（「Pants(パンツ)」など）のときだけ入れる。「ALL」やブランド名を
   Yahoo! のジャンルとして扱うと「服以外」と判定されてしまうため
 - 状態（新品・中古）: ページからは分からないので、店舗の設定（config/colorme_shops.yaml）の値
@@ -17,6 +17,7 @@ import re
 from typing import Any
 
 from app.masters import Masters, is_wear_genre
+from collection.colorme.brands import brand_for
 from collection.colorme.parser import ProductPage
 
 TAG_RE = re.compile(r"<[^>]+>")
@@ -82,15 +83,17 @@ def to_hit(
     condition: str | None,
     category_name: str | None,
     masters: Masters | None = None,
+    brand_rules: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     d = page.data
-    brand = (masters.matcher().find(category_name) if category_name and masters else None) or ""
+    name = clean_name(d.get("name"))
+    brand = brand_for(brand_rules, name, category_name, masters)
     genre = None
-    if category_name and not brand and is_wear_genre([category_name]):
+    if category_name and is_wear_genre([category_name]):
         genre = {"id": _int((d.get("category") or {}).get("id_big")), "name": category_name}
     return {
         "code": page.pid,
-        "name": clean_name(d.get("name")),
+        "name": name,
         "description": page.description or "",
         "headLine": "",
         "url": f"{base_url.rstrip('/')}/?pid={page.pid}",

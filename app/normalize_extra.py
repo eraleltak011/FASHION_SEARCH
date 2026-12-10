@@ -8,8 +8,6 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
-
 from app.grouping import BrandResolver, Item, name_model_tokens
 from app.masters import brand_key
 from app.models.product import SaleInfo
@@ -66,10 +64,18 @@ def color_families(colors: list[str]) -> list[str]:
     return out
 
 
-@lru_cache(maxsize=1)
 def brand_resolver() -> BrandResolver:
-    brands = yaml.safe_load((CONFIG / "brands.yaml").read_text(encoding="utf-8"))["brands"]
-    return BrandResolver(brands)
+    """brands.yaml ＋ 自動で追加したブランド。中身が変わったら作り直す。"""
+    from app.brand_master import signature
+
+    return _brand_resolver(signature())
+
+
+@lru_cache(maxsize=2)
+def _brand_resolver(sig: str) -> BrandResolver:
+    from app.brand_master import load_brands
+
+    return BrandResolver(load_brands())
 
 
 def master_brand(

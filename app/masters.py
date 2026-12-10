@@ -167,7 +167,9 @@ class Masters:
 
 
 def load_masters(config_dir: Path = CONFIG) -> Masters:
-    brands = yaml.safe_load((config_dir / "brands.yaml").read_text(encoding="utf-8"))["brands"]
+    from app.brand_master import load_brands  # brands.yaml ＋ 自動で追加したブランド
+
+    brands = load_brands(config_dir)
     shops = yaml.safe_load((config_dir / "shops.yaml").read_text(encoding="utf-8"))
     return Masters(
         brand_ids=frozenset(i for b in brands for i in b.get("yahoo_brand_ids") or []),

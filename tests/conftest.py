@@ -46,7 +46,7 @@ def db():
                 "TRUNCATE search_results, search_requests, products, raw_products, "
                 "product_processing, product_overrides, collection_runs, collection_tasks, "
                 "collection_meta, legacy_migration, migration_snapshots, hidden_brands, "
-                "colorme_pages, item_details, product_sizes"
+                "colorme_pages, item_details, product_sizes, brand_additions"
             )
     except (psycopg.OperationalError, MissingCredentialsError) as e:
         pytest.skip(f"test DB unavailable: {type(e).__name__}")

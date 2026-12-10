@@ -28,6 +28,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
 from app.masters import Masters, is_wear_genre, load_masters
@@ -136,6 +137,7 @@ def rules_version(cfg: CollectionConfig) -> str:
             "files": _file_hashes(RULE_FILES),
             "shop_parsers": _file_hashes(tuple(parser_sources())),
             "publish": cfg.publish_signature(),
+            "auto_brands": brand_signature(),  # 自動で追加したブランドが増えたら加工し直す
         }
     )
 

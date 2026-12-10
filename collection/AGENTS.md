@@ -34,6 +34,9 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
 - 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
 - 取った商品ページの記録は `colorme_pages`（7日で削除）。オプション別の在庫は `product_sizes`
+- ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brand_additions` に自動で追加して表示する
+  （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
+  `brand_additions` から消す（消すのはユーザーに確認してから）
 
 ## 商品詳細（実寸が取れなかった商品だけ。商品コード検索 API itemLookup）
 ```bash

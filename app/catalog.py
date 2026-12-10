@@ -23,11 +23,20 @@ def brand_slug(name: str) -> str:
     return _SLUG_RE.sub("-", unicodedata.normalize("NFKC", name).lower()).strip("-")
 
 
-@lru_cache(maxsize=1)
 def brand_master() -> dict:
-    doc = yaml.safe_load((ROOT / "config/brands.yaml").read_text(encoding="utf-8"))
+    """brands.yaml ＋ 自動で追加したブランド（auto: True）。"""
+    from app.brand_master import signature
+
+    return _brand_master(signature())
+
+
+@lru_cache(maxsize=2)
+def _brand_master(sig: str) -> dict:
+    from app.brand_master import load_brands, yaml_doc
+
+    doc = yaml_doc()
     brands = []
-    for b in doc["brands"]:
+    for b in load_brands():
         brands.append(
             {
                 "name": b["name"],
@@ -38,6 +47,7 @@ def brand_master() -> dict:
                 "priority": b.get("priority", "normal"),
                 "description": b.get("description"),
                 "feature": b.get("feature"),
+                "auto": bool(b.get("auto")),
             }
         )
     return {"groups": doc.get("groups", {}), "brands": brands}

@@ -298,3 +298,14 @@ CREATE TABLE IF NOT EXISTS colorme_pages (
     checked_at  timestamptz NOT NULL,
     PRIMARY KEY (shop_id, pid)
 );
+
+-- 自動で追加したブランド（2026-12-10 ユーザー判断: ショップ駆動の商品でマスタにないブランドは追加して表示）
+-- config/brands.yaml（人が管理）と合わせて読む（app/brand_master.py）。商品データではないので期限で消さない
+CREATE TABLE IF NOT EXISTS brand_additions (
+    name        text        PRIMARY KEY,            -- 表示名
+    aliases     jsonb       NOT NULL DEFAULT '[]',  -- 別の書き方（カナ表記など）
+    source      text        NOT NULL,               -- colorme など
+    shop_id     text,                               -- 最初に見つけた店舗
+    products    integer     NOT NULL DEFAULT 0,     -- 見つけたときの商品数
+    added_at    timestamptz NOT NULL DEFAULT now()
+);
