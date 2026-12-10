@@ -484,17 +484,14 @@ class CollectionRepository:
           （売り切れは画面に出さないので取らない。2026-12-11）
         - 詳細を取ってから refetch_days たった商品（0 なら取り直さない。
           2026-12-11 ユーザー判断で既定 0）
-        categories が空なら全カテゴリ。非表示ブランドは除く。
+        categories が空なら全カテゴリ。
         """
-        from app.storage.repository import NOT_HIDDEN
-
-        cond = f"""
+        cond = """
             FROM products p
             JOIN raw_products r ON r.provider = p.source AND r.product_id = p.source_product_id
             LEFT JOIN item_details d ON d.provider = r.provider AND d.product_id = r.product_id
             WHERE r.provider = 'yahoo'  -- 商品詳細 API は Yahoo! の商品だけ
               AND (cardinality(%(cats)s::text[]) = 0 OR p.own_category_ids && %(cats)s::text[])
-              AND {NOT_HIDDEN}
               AND p.in_stock IS TRUE
               AND ((d.product_id IS NULL
                     AND coalesce(p.product->>'measurements_status', '')

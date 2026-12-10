@@ -30,11 +30,6 @@ def _with_id(product: dict, source: str, sid: str) -> Product:
     return p
 
 
-# 非表示ブランド（hidden_brands）の商品を除く条件。products の列 master_brand を見る。
-# 商品は products に残し、読むときに除く（解除したらすぐ戻るように）
-NOT_HIDDEN = "(master_brand IS NULL OR master_brand NOT IN (SELECT brand_name FROM hidden_brands))"
-
-
 class LegacyWriteDisabledError(RuntimeError):
     """廃止した旧方式の書き込み（収集基盤 collection/ と二重に DB を書き換えないため）。"""
 
@@ -268,6 +263,7 @@ class Repository:
         offset: int = 0,
         limit: int = 30,
         grouped: bool = False,
+        exclude_brands: list[str] | None = None,
     ) -> SearchResult:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
@@ -279,8 +275,11 @@ class Repository:
         - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
           グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
         """
-        # 非表示ブランドは除く（グループの数え直し＝非同期の処理が終わる前から）
-        where, args = [NOT_HIDDEN], []
+        # 非表示ブランドは除く。保存先は各ブラウザ（localStorage）で、検索のたびに名前が届く
+        where, args = ["TRUE"], []
+        if exclude_brands:
+            where.append("(master_brand IS NULL OR NOT (master_brand = ANY(%s)))")
+            args.append(list(exclude_brands))
         for t in terms or []:
             where.append(
                 "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
@@ -492,7 +491,7 @@ class Repository:
                        count(DISTINCT {GROUP_KEY}) FILTER (
                            WHERE sale_kind IN ('sale', 'below_list') AND {ACTIVE_SALE}),
                        array_agg(DISTINCT shop_id) FILTER (WHERE shop_id IS NOT NULL)
-                FROM products WHERE master_brand IS NOT NULL AND {LISTED} AND {NOT_HIDDEN}
+                FROM products WHERE master_brand IS NOT NULL AND {LISTED}
                 GROUP BY 1
                 """  # noqa: S608
             ).fetchall()
@@ -528,13 +527,13 @@ class Repository:
                        count(DISTINCT master_brand) FILTER (WHERE {LISTED}),
                        count(DISTINCT {GROUP_KEY}) FILTER (
                            WHERE {LISTED} AND sale_kind IN ('sale', 'below_list') AND {ACTIVE_SALE})
-                FROM products WHERE shop_id IS NOT NULL AND {NOT_HIDDEN} GROUP BY 1
+                FROM products WHERE shop_id IS NOT NULL GROUP BY 1
                 """  # noqa: S608
             ).fetchall()
             brands = conn.execute(
                 f"SELECT shop_id, master_brand, count(DISTINCT {GROUP_KEY}) FROM products "  # noqa: S608
                 f"WHERE shop_id IS NOT NULL AND master_brand IS NOT NULL AND {LISTED} "
-                f"AND {NOT_HIDDEN} GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2"
+                "GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2"
             ).fetchall()
         by_shop: dict[str, list] = {}
         for sid, name, n in brands:
@@ -566,7 +565,7 @@ class Repository:
             rows = conn.execute(
                 "SELECT DISTINCT ON (c) c, product->>'image_url' FROM products, "  # noqa: S608
                 "unnest(own_category_ids) c WHERE product->>'image_url' LIKE 'https://%' "
-                f"AND {NOT_HIDDEN} ORDER BY c, in_stock IS TRUE DESC, condition = 'new' DESC, "
+                "ORDER BY c, in_stock IS TRUE DESC, condition = 'new' DESC, "
                 "fetched_at DESC"
             ).fetchall()
         return dict(rows)
@@ -590,7 +589,7 @@ class Repository:
         with self.connect() as conn, conn.transaction():
             rows = conn.execute(
                 f"SELECT c, count(DISTINCT {GROUP_KEY}) FROM products, "  # noqa: S608
-                f"unnest(own_category_ids) c WHERE {LISTED} AND {NOT_HIDDEN} GROUP BY c"
+                f"unnest(own_category_ids) c WHERE {LISTED} GROUP BY c"
             ).fetchall()
         return {c: n for c, n in rows}
 
@@ -684,9 +683,7 @@ class Repository:
                 "SELECT source || ':' || source_product_id, brand_id, brand, "  # noqa: S608
                 "product->>'product_name', product->>'model_number', product->>'jan_code', "
                 "price, condition, own_category_id, shop_id, "
-                "product->>'image_url', product->>'model_number_source' FROM products "
-                # 非表示ブランドはまとめない（解除すると入力が変わり、次の group で作り直す）
-                f"WHERE {NOT_HIDDEN}"
+                "product->>'image_url', product->>'model_number_source' FROM products"
             ).fetchall()
 
     def group_decisions(self) -> dict[tuple[str, str], str]:
@@ -812,7 +809,7 @@ class Repository:
         with self.connect() as conn:
             rows = conn.execute(
                 "SELECT product, fetched_at, source, source_product_id FROM products "  # noqa: S608
-                f"WHERE group_id = %s AND {NOT_HIDDEN} "
+                "WHERE group_id = %s "
                 "ORDER BY price ASC NULLS LAST, source, source_product_id LIMIT %s",
                 (group_id, limit),
             ).fetchall()
@@ -821,13 +818,15 @@ class Repository:
     def group_offers(self, group_id: int, limit: int = 50) -> list[Product]:
         with self.connect() as conn:
             rows = conn.execute(
-                f"SELECT product FROM products WHERE group_id = %s AND {NOT_HIDDEN} "  # noqa: S608
+                "SELECT product FROM products WHERE group_id = %s "
                 "ORDER BY price ASC NULLS LAST, source_product_id LIMIT %s",
                 (group_id, limit),
             ).fetchall()
         return [Product.model_validate(r[0]) for r in rows]
 
-    # ------------------------------------------------------------ 非表示ブランド
+    # ------------------------------------------------------------ 非表示ブランド（旧）
+    # 以前はサーバーに保存して全員の検索から外していた。今は各ブラウザ（localStorage）に保存する。
+    # この表は、ブラウザへ1回だけ取り込むための読み出し専用（書き込み・削除はしない）
     def hidden_brands(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
@@ -836,89 +835,3 @@ class Repository:
             ).fetchall()
         keys = ("name", "status", "removed", "hidden_at", "finished_at")
         return [dict(zip(keys, r, strict=True)) for r in rows]
-
-    def hidden_brand_names(self) -> set[str]:
-        with self.connect() as conn:
-            return {r[0] for r in conn.execute("SELECT brand_name FROM hidden_brands")}
-
-    def add_hidden_brand(self, name: str) -> bool:
-        """非表示ブランドに加える（status=pending）。すでにあれば False（状態は変えない）。"""
-        with self.connect() as conn:
-            row = conn.execute(
-                "INSERT INTO hidden_brands (brand_name, status, hidden_at) "
-                "VALUES (%s, 'pending', now()) ON CONFLICT (brand_name) DO NOTHING "
-                "RETURNING brand_name",
-                (name,),
-            ).fetchone()
-        return row is not None
-
-    def pending_hidden_brands(self) -> list[str]:
-        """商品を外す処理が終わっていない非表示ブランド（起動時の再開用）。"""
-        with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT brand_name FROM hidden_brands WHERE status <> 'done' ORDER BY hidden_at"
-            ).fetchall()
-        return [r[0] for r in rows]
-
-    def refresh_hidden_brand(self, name: str) -> int | None:
-        """非表示・解除のあとで、そのブランドの商品を含むグループを数え直す（非同期で呼ぶ）。
-
-        - 出品数・店舗数・価格帯は、非表示ブランドを除いた出品で数える（0件のグループも残す。
-          解除したらすぐ戻せるように）。商品そのものは消さない。
-        - 非表示のときは、その商品を含む未確定の候補（group_candidates）を消す。判断記録は残す。
-        - 戻り値はそのブランドの商品数。非表示の記録があれば status=done にする。
-        """
-        with self.connect() as conn, conn.transaction():
-            hidden = conn.execute(
-                "SELECT 1 FROM hidden_brands WHERE brand_name = %s FOR UPDATE", (name,)
-            ).fetchone()
-            rows = conn.execute(
-                "SELECT source || ':' || source_product_id, group_id FROM products "
-                "WHERE master_brand = %s",
-                (name,),
-            ).fetchall()
-            keys = [r[0] for r in rows]
-            gids = sorted({r[1] for r in rows if r[1] is not None})
-            if gids:
-                conn.execute(
-                    f"""
-                    UPDATE product_groups g SET offer_count = coalesce(c.n, 0),
-                        shop_count = coalesce(c.shops, 0), min_price = c.lo, max_price = c.hi,
-                        updated_at = now()
-                    FROM unnest(%s::bigint[]) t(id)
-                    LEFT JOIN (SELECT group_id, count(*) AS n, count(DISTINCT shop_id) AS shops,
-                                      min(price) AS lo, max(price) AS hi
-                               FROM products WHERE group_id = ANY(%s) AND {NOT_HIDDEN}
-                               GROUP BY group_id) c ON c.group_id = t.id
-                    WHERE g.id = t.id
-                    """,  # noqa: S608
-                    (gids, gids),
-                )
-            if hidden is not None:
-                if keys:
-                    conn.execute(
-                        "DELETE FROM group_candidates WHERE a_key = ANY(%s) OR b_key = ANY(%s)",
-                        (keys, keys),
-                    )
-                conn.execute(
-                    "UPDATE hidden_brands SET status = 'done', removed = %s, finished_at = now() "
-                    "WHERE brand_name = %s",
-                    (len(rows), name),
-                )
-        return len(rows)
-
-    def mark_hidden_brand_failed(self, name: str) -> None:
-        with self.connect() as conn:
-            conn.execute(
-                "UPDATE hidden_brands SET status = 'failed', finished_at = now() "
-                "WHERE brand_name = %s",
-                (name,),
-            )
-
-    def remove_hidden_brand(self, name: str) -> bool:
-        """非表示を解除する。商品は products に残っているので、検索にはすぐ戻る。"""
-        with self.connect() as conn:
-            row = conn.execute(
-                "DELETE FROM hidden_brands WHERE brand_name = %s RETURNING brand_name", (name,)
-            ).fetchone()
-        return row is not None

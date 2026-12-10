@@ -15,7 +15,7 @@ from typing import Any
 from app.brand_master import load_brands
 from app.category_master import get_master
 from app.grouping import BrandResolver, Item, build_groups, norm_model
-from app.storage.repository import NOT_HIDDEN, Repository
+from app.storage.repository import Repository
 from collection.config import stable_hash
 from collection.migration import mark_write
 from collection.processors.common import _file_hashes
@@ -42,13 +42,13 @@ def signature(rows: list[tuple], decisions: dict) -> str:
 def refresh_prices(repo: Repository) -> int:
     with repo.connect() as conn, conn.transaction():
         return conn.execute(
-            f"""
+            """
             UPDATE product_groups g SET min_price = s.mn, max_price = s.mx
             FROM (SELECT group_id, min(price) mn, max(price) mx FROM products
-                  WHERE group_id IS NOT NULL AND {NOT_HIDDEN} GROUP BY group_id) s
+                  WHERE group_id IS NOT NULL GROUP BY group_id) s
             WHERE g.id = s.group_id
               AND (g.min_price IS DISTINCT FROM s.mn OR g.max_price IS DISTINCT FROM s.mx)
-            """  # noqa: S608
+            """
         ).rowcount
 
 
