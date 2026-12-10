@@ -51,9 +51,9 @@ FABRICS: dict[str, tuple[str, ...]] = {
 
 # 実寸項目（表記揺れ → フィールド名）
 MEASURE_KEYS: dict[str, tuple[str, ...]] = {
-    "waist_cm": ("ウエスト", "ウェスト", "胴囲"),
-    "rise_cm": ("股上",),
-    "inseam_cm": ("股下",),
+    "waist_cm": ("ウエスト", "ウェスト", "胴囲", "Waist width"),
+    "rise_cm": ("股上", "Front riser length", "Front rise"),
+    "inseam_cm": ("股下", "Inside seam length"),
     "thigh_width_cm": (
         "わたり幅",
         "ワタリ幅",
@@ -66,13 +66,38 @@ MEASURE_KEYS: dict[str, tuple[str, ...]] = {
     ),
     "hem_width_cm": ("裾幅", "すそ幅", "裾周り", "裾"),
     # 「着丈(後)」「後丈」は後ろ身頃の丈。notes に length_cm:back を付けて区別する
-    "length_cm": ("着丈", "総丈", "パンツ丈", "身丈", "レングス", "着丈(後)", "着丈後", "後丈"),
-    "chest_width_cm": ("身幅",),
-    "shoulder_cm": ("肩幅",),
-    "sleeve_cm": ("袖丈", "そで丈", "裄丈", "桁丈", "ゆき丈", "内袖丈"),
+    "length_cm": (
+        "着丈",
+        "総丈",
+        "パンツ丈",
+        "身丈",
+        "レングス",
+        "着丈(後)",
+        "着丈後",
+        "後丈",
+        "Body length",
+        "Body Length",
+        "Total length",
+        "Total Length",
+    ),
+    "chest_width_cm": ("身幅", "身巾", "Chest width", "Chest Width"),
+    "shoulder_cm": ("肩幅", "肩巾", "Shoulder width", "Shoulder Width"),
+    "sleeve_cm": (
+        "袖丈",
+        "そで丈",
+        "裄丈",
+        "桁丈",
+        "ゆき丈",
+        "内袖丈",
+        "Sleeve length",
+        "Sleeve Length",
+    ),
 }
 
-SIZE_LABEL = r"(?:XXS|XS|XXXL|XXL|XL|[2-5]XL|S|M|L|FREE|F|ONE ?SIZE|W\d{2}|\d{1,2})"
+SIZE_LABEL = (
+    r"(?:XX-LARGE|X-LARGE|X-SMALL|LARGE|MEDIUM|SMALL|"
+    r"XXS|XS|XXXL|XXL|XL|[2-5]XL|S|M|L|FREE|F|フリー|(?i:ONE ?SIZE)|W\d{2}|\d{1,2})"
+)
 _NUM = r"(\d{1,3}(?:\.\d)?)"
 _TAG_RE = re.compile(r"<[^>]+>")
 _PART_RE = re.compile(
@@ -178,10 +203,29 @@ _SIZE_PATTERNS = (
     rf"(?:■\s*)?(?:size|サイズ)\s*:?\s*({SIZE_LABEL})(?:\s*\([^)]{{0,20}}\))?",
     rf"(?<![A-Za-z0-9.])({SIZE_LABEL})\s*\([^)]{{0,20}}\)\s*:",
     rf"(?:^|[\s/【\[])({SIZE_LABEL})\s*[:\]】]",
+    # 「Msize 着丈」
+    rf"(?<![A-Za-z0-9])({SIZE_LABEL})size\b",
     # 「S 肩幅」「17cmM 肩幅」（改行消失）「S- 肩幅」「Sサイズ ウエスト」「[サイズW29]」「2(肩幅」
-    rf"(?:^|(?<=[\s【\[(■/、,;])|(?<=cm)|(?<=%))(?:サイズ\s*)?({SIZE_LABEL})"
-    rf"(?!\s*(?:cm|%|\.\d|\d))(?:\s*\([^)]{{0,12}}\))?(?:サイズ)?\s*[:;\-=】\])(]?",
+    # 直後が英字のもの（「Shoulder」の S）は見出しではない
+    rf"(?:^|(?<=[\s【\[(■/、,;<])|(?<=cm)|(?<=%))(?:サイズ\s*)?({SIZE_LABEL})"
+    rf"(?:inch)?(?![A-Za-z])(?!\s*(?:cm|%|\.\d|\d))(?:\s*\([^)]{{0,12}}\))?(?:サイズ)?\s*[:;\-=】\])(>]?",
 )
+
+
+_SIZE_WORDS = {
+    "X-SMALL": "XS",
+    "SMALL": "S",
+    "MEDIUM": "M",
+    "LARGE": "L",
+    "X-LARGE": "XL",
+    "XX-LARGE": "XXL",
+}
+
+
+def _size(label: str) -> str:
+    """サイズ表記をそろえる（「Medium」→「M」）。"""
+    u = label.upper()
+    return _SIZE_WORDS.get(u, u)
 
 
 def _find_size_labels(text: str) -> list[re.Match[str]]:
@@ -195,7 +239,8 @@ def _find_size_labels(text: str) -> list[re.Match[str]]:
                 continue
             # 直前が実寸項目なら、それは見出しではなく値（「股下 62 腿幅」の 62）
             before = text[max(0, m.start() - 8) : m.start()]
-            if re.search(rf"(?:{_KEY_ALT})\s*:?\s*(?:約)?\s*$", before):
+            # 「着丈(L) 61cm」の (L) も略号で見出しではない
+            if re.search(rf"(?:{_KEY_ALT})\s*(?::?\s*(?:約)?|\()\s*$", before):
                 continue
             found.append(m)
     return sorted(found, key=lambda m: m.start())
@@ -208,12 +253,17 @@ def _parse_values(seg: str) -> tuple[dict[str, float], list[str], bool]:
     ambiguous = False
     for fname, keys in MEASURE_KEYS.items():
         alt = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
+        # 「着丈(FrontLength)−72cm」「(着丈)60cm」「ウエスト:Waist 78cm」の書き方も読む
         vm = re.search(
-            rf"(?:{alt})\s*(\((?:cm|ぐるり|平置き)\))?\s*:?\s*(?:約)?\s*{_NUM}"
+            rf"(?:{alt})\)?\s*(\((?:cm|ぐるり|平置き)\)|\([A-Za-z][A-Za-z .+']{{0,60}}\))?"
+            rf"\s*[:−ー]?\s*(?:[A-Z][a-z]+\s+)?(?:約)?\s*{_NUM}"
             rf"(?:\s*[-~〜]\s*{_NUM})?\s*(?:cm|ｃｍ)?",
             seg,
         )
         if not vm:
+            continue
+        # 「着丈(FrontLength)」は前丈。保存しない項目（着丈(前)）と同じ扱い
+        if vm.group(1) and "front" in vm.group(1).lower():
             continue
         # 改行が失われ、次のサイズ表記の数字が値に連結している場合（例: 裾幅24.546）は
         # 本来の値を確定できないので推測せず捨てる
@@ -274,16 +324,19 @@ _RANGE = {
     "sleeve_cm": (5, 110),
 }
 _TBL_SEP = r"[\s/|,、・×xX]*"
-_TBL_KEY = rf"(?:{_SKIP_ALT}|{_KEY_ALT})(?:\s*\((?:cm|平置き)\))?"
+# 「肩幅(SW)」のような英字の略号の括弧も見出しの一部とみなす
+# （「(L) 82」のように直後に数値が続くものは行のサイズ見出し）
+_TBL_KEY = rf"(?:{_SKIP_ALT}|{_KEY_ALT})(?:\s*\((?:cm|平置き|[A-Za-z]{{1,3}}(?=\)\s*[^\d\s]))\))?"
 # 項目名が2つ以上並んだ見出し（「肩幅 / 身幅 / 着丈」「着丈/身幅」「【肩幅・身幅】」「身幅×着丈」）
 _HEADER_RE = re.compile(rf"{_TBL_KEY}(?:{_TBL_SEP}{_TBL_KEY}){{1,9}}")
 _ROW_LABEL = (
-    rf"[【\[(]?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
+    rf"[【\[(]?\s*(?:(?i:size)|サイズ)?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
     r"(?:サイズ)?\s*[:;=\-/)】\]]?\s*[【\[(]?"
 )
+# 「〜80」（上限）「75-cm」「78cm~」の書き方も1つの値として読む
 _TBL_NUM = (
-    r"(?:約)?\s*(\d{1,3}(?:\.\d{1,2})?)(?:\s*[-~〜]\s*\d{1,3}(?:\.\d)?)?"
-    r"\s*(?:\(F\))?\s*(?:cm)?\s*(?:前後)?"
+    r"(?:約)?\s*[~〜]?\s*(\d{1,3}(?:\.\d{1,2})?)(?:\s*[-~〜]\s*\d{1,3}(?:\.\d)?)?"
+    r"(?:-(?=cm))?\s*(?:\(F\))?\s*(?:cm[~〜]?)?\s*(?:前後)?"
 )
 
 
@@ -312,7 +365,7 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
         prev = re.search(
             r"([ぁ-んァ-ヶ一-龠]{2,4})\s*[/|・,、]\s*$", text[max(0, h.start() - 8) : h.start()]
         )
-        if prev and prev.group(1) not in ("サイズ", "表記", "寸法"):
+        if prev and not prev.group(1).endswith(("サイズ", "表記", "寸法", "目安", "実寸")):
             continue
         n = len(fields)
         row_re = re.compile(
@@ -326,7 +379,8 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
         limit = pos + 150  # 見出しと最初の行の間に注記がある場合（「輸入品の為…」）
         while True:
             m = row_re.search(text, pos, min(len(text), max(limit, pos + 120)))
-            if not m or (rows and text[pos : m.start()].strip(" \t/|,、")):
+            gap = text[pos : m.start()].replace("(cm)", "") if m else ""
+            if not m or (rows and gap.strip(" \t/|,、")):
                 break
             values = {f: float(m.group(i + 2)) for i, f in enumerate(fields) if f}
             if not _sane(values):
@@ -334,7 +388,7 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
             keys = re.findall(rf"{_SKIP_ALT}|{_KEY_ALT}", h.group(0))
             rows.append(
                 Measurement(
-                    size=m.group("size").upper(),
+                    size=_size(m.group("size")),
                     notes=[
                         n
                         for f, k in zip(fields, keys, strict=False)
@@ -388,7 +442,7 @@ def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
             snippet = text[run.start() : pos][:120]
             return [
                 Measurement(
-                    size=sz.upper(),
+                    size=_size(sz),
                     evidence=Evidence(source_field=field, snippet=snippet),
                     notes=[n for f, v in cols[i].items() for n in _value_notes(f, v, col_keys[f])],
                     **cols[i],
@@ -425,7 +479,7 @@ def extract_single(text: str, field: SourceField) -> list[Measurement]:
     sm = _SINGLE_SIZE_RE.search(text)
     return [
         Measurement(
-            size=sm.group(1).upper() if sm else "不明",
+            size=_size(sm.group(1)) if sm else "不明",
             notes=notes,
             evidence=Evidence(source_field=field, snippet=window[:120]),
             **values,
@@ -474,7 +528,7 @@ def extract_labeled(text: str, field: SourceField) -> tuple[list[Measurement], b
         if values:
             results.append(
                 Measurement(
-                    size=m.group(1).upper(),
+                    size=_size(m.group(1)),
                     notes=notes,
                     evidence=Evidence(source_field=field, snippet=(m.group(0) + seg).strip()[:120]),
                     **values,

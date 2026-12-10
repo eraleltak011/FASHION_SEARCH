@@ -110,3 +110,143 @@ def test_front_back_length():
     assert "length_cm:back" in notes(d)["5"]
     d2 = "size(cm) 46 / 着丈(前)67 着丈(後)71 肩幅59 袖丈25 身幅61 48 / 着丈(前)69 着丈(後)73 肩幅61 袖丈26 身幅63"
     assert sizes(d2)["48"]["length_cm"] == 73
+
+
+def test_free_size_row_after_size_word():
+    d = "素材 : 綿 100% サイズ 着丈 身幅 肩幅 袖丈 フリー 61cm 63cm 65cm 45cm 個体差があります。"
+    assert sizes(d) == {
+        "フリー": {"length_cm": 61, "chest_width_cm": 63, "shoulder_cm": 65, "sleeve_cm": 45}
+    }
+
+
+def test_open_ended_values_in_table():
+    d = "サイズ ウエスト 股下 股上 ワタリ幅 M 77cm~ 25cm 26cm 31cm L 81cm~ 27cm 27cm 32cm"
+    assert sizes(d)["L"] == {"waist_cm": 81, "inseam_cm": 27, "rise_cm": 27, "thigh_width_cm": 32}
+    d2 = "サイズ ウエスト 股下 股上 1(S) 〜79 67 32 2(M) 〜83 70 33"
+    assert sizes(d2)["2"] == {"waist_cm": 83, "inseam_cm": 70, "rise_cm": 33}
+    d3 = "サイズ ウエスト 股上 股下 S 74-cm 30cm 28cm M 79-cm 31cm 28cm"
+    assert sizes(d3)["M"] == {"waist_cm": 79, "rise_cm": 31, "inseam_cm": 28}
+
+
+def test_english_labels():
+    d = (
+        "1 - Body length72 Shoulder width52 Chest width56 Sleeve length21 "
+        "2 - Body length74 Shoulder width54 Chest width58 Sleeve length22 ・平置きで測定"
+    )
+    assert sizes(d)["2"] == {
+        "length_cm": 74,
+        "shoulder_cm": 54,
+        "chest_width_cm": 58,
+        "sleeve_cm": 22,
+    }
+    d2 = "2 - Waist width75-104 Front riser length27 Inside seam length18.5"
+    assert sizes(d2)["2"] == {"waist_cm": 75, "rise_cm": 27, "inseam_cm": 18.5}
+
+
+def test_english_key_with_japanese_in_parens():
+    d = "Size 1 Total length (着丈)61cm Shoulder width (肩幅)45cm Bust width (バスト幅)50cm"
+    # 「Shoulder」の S をサイズ見出しと読まない
+    assert sizes(d) == {"1": {"length_cm": 61, "shoulder_cm": 45}}
+
+
+def test_japanese_key_then_english_word():
+    d = "S-Short size:ウエスト:Waist 77cm,股上:Rise 23cm,股下:Inseam 66cm,裾幅:Hem 15cm"
+    assert sizes(d)["S"] == {"waist_cm": 77, "rise_cm": 23, "inseam_cm": 66, "hem_width_cm": 15}
+
+
+def test_kanji_variants_haba():
+    d = "サイズ M 着丈 68 / 身巾 51 / 肩巾 46 / 袖丈 27 L 着丈 70 / 身巾 53 / 肩巾 48 / 袖丈 28"
+    assert sizes(d)["L"] == {
+        "length_cm": 70,
+        "chest_width_cm": 53,
+        "shoulder_cm": 48,
+        "sleeve_cm": 28,
+    }
+
+
+def test_size_suffix_and_english_parens():
+    d = (
+        "Msize 裄丈(Sleeve length + The length of center back neck point)−79.5cm "
+        "Lsize 裄丈(Sleeve length + The length of center back neck point)−82.5cm"
+    )
+    assert sizes(d) == {"M": {"sleeve_cm": 79.5}, "L": {"sleeve_cm": 82.5}}
+
+
+def test_front_length_in_english_parens_not_stored():
+    d = "Msize 着丈(FrontLength)−71cm 肩幅(Shoulder)−50cm"
+    assert sizes(d) == {"M": {"shoulder_cm": 50}}
+    d2 = "Ssize ウエスト(Waist)ー76cm 股上(Rise)ー30cm"
+    assert sizes(d2) == {"S": {"waist_cm": 76, "rise_cm": 30}}
+
+
+def test_one_size_lowercase_row():
+    d = "■サイズ(cm) 実寸 裄丈 身幅 着丈 [one size] 70.5 56 60 ■素材 綿100%"
+    assert sizes(d) == {"ONE SIZE": {"sleeve_cm": 70.5, "chest_width_cm": 56, "length_cm": 60}}
+
+
+def test_header_prefix_meyasu_and_dash_rows():
+    d = (
+        "寸法目安/ウエスト/レングス/股上/ワタリ/裾幅 W28 / - / - / - / - / - (cm) "
+        "W30 / 77 / 84 / 27 / 32 / 20 (cm) W32 / 81 / 84 / 28.5 / 33 / 21 (cm)"
+    )
+    r = sizes(d)
+    assert "W28" not in r
+    assert r["W32"] == {
+        "waist_cm": 81,
+        "length_cm": 84,
+        "rise_cm": 28.5,
+        "thigh_width_cm": 33,
+        "hem_width_cm": 21,
+    }
+    d2 = "■サイズ表記/着丈/身幅/肩幅/袖丈 38/57cm/52cm/42cm/62cm 40/59cm/54cm/44cm/63cm"
+    assert sizes(d2)["40"] == {
+        "length_cm": 59,
+        "chest_width_cm": 54,
+        "shoulder_cm": 44,
+        "sleeve_cm": 63,
+    }
+    d3 = "サイズ目安/肩幅/身幅/着丈/袖丈/ SIZE36 / 42 / 50 / 56 / 56 / (cm) SIZE38 / 44 / 52 / 57 / 58 / (cm)"
+    assert sizes(d3)["38"] == {
+        "shoulder_cm": 44,
+        "chest_width_cm": 52,
+        "length_cm": 57,
+        "sleeve_cm": 58,
+    }
+
+
+def test_abbreviation_parens_in_header():
+    d = "サイズ/cm 肩幅(SW) 身幅(C) 着丈(L) 袖丈(S) S 43 51.5 68 58 M 45.5 54.5 71 60"
+    assert sizes(d)["S"] == {
+        "shoulder_cm": 43,
+        "chest_width_cm": 51.5,
+        "length_cm": 68,
+        "sleeve_cm": 58,
+    }
+    # 「(L) 81」は見出しの略号ではなく行のサイズ
+    d2 = "サイズ ウエスト/ワタリ/股上/裾幅/股下 (L) 81 / 35 / 37 / 20 / 80 (XL) 85 / 36 / 38 / 21 / 80"
+    assert sizes(d2)["L"]["waist_cm"] == 81
+
+
+def test_abbreviation_parens_is_not_size_label():
+    d = "S:着丈(L) 60cm 身幅(C) 54cm M:着丈 62cm 身幅 57cm"
+    assert sizes(d) == {
+        "S": {"length_cm": 60, "chest_width_cm": 54},
+        "M": {"length_cm": 62, "chest_width_cm": 57},
+    }
+
+
+def test_angle_bracket_and_word_sizes():
+    # HTML では「&lt;XS&gt;」と書かれている
+    d = "■Size &lt;XS&gt; ウエスト75cm, 股上30cm、股下69cm &lt;S&gt; ウエスト78cm, 股上31cm、股下69cm"
+    assert sizes(d)["XS"] == {"waist_cm": 75, "rise_cm": 30, "inseam_cm": 69}
+    d2 = "【実寸】 MEDIUM:身幅61 肩幅46 着丈70 LARGE:身幅64 肩幅48 着丈73 X-LARGE:身幅67 肩幅50 着丈76"
+    assert set(sizes(d2)) == {"M", "L", "XL"}
+    d3 = "【実寸】 30inch:ウエスト75 股上31 股下71 32inch:ウエスト84 股上32 股下72"
+    assert sizes(d3)["32"] == {"waist_cm": 84, "rise_cm": 32, "inseam_cm": 72}
+
+
+def test_unreadable_patterns_stay_empty():
+    # 値の入っていない表、前後丈の併記、列数と値の数が合わない表は読まない
+    assert sizes("・2(M) ウエスト cm 股上 cm 股下 cm ワタリ cm") == {}
+    assert sizes("サイズ ウエスト 股上 股下 ヒップ もも幅 裾幅 S 71cm 17cm 34cm 33cm") == {}
+    assert sizes("■サイズ(着丈/身幅) M:前68後73/60 L:前72後76/61") == {}
