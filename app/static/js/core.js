@@ -345,6 +345,8 @@ export function mainTags(p) {
   }
   const fabric = (p.fabric_structure || [])[0];
   if (fabric && fabric.name) tags.push({ label: FABRICS[fabric.name] || fabric.name, kind: "fabric", value: fabric.name });
+  // 生産国（読み取れたときだけ。「日本製」のように短く）
+  if (p.origin && p.origin.country) tags.push({ label: `${p.origin.label}製`, kind: "origin", value: p.origin.country });
   return tags;
 }
 
@@ -405,7 +407,7 @@ export function productCard(p, opts = {}) {
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
-    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", {}, opts.onTag
+    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}` }, opts.onTag
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,
     opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));

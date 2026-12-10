@@ -848,7 +848,9 @@ function searchCard(p, bucket, verdict) {
     // 素材・生地のタグ（コットン・リップストップなど）を押すと、その条件で絞り込む
     onTag: (t) => {
       const q = cloneQuery(S.query);
-      q[t.kind] = t.value;
+      // 生産国は選択肢にない国なら「その他」で絞る
+      if (t.kind === "origin") q.origins = [S.originById.has(t.value) ? t.value : "other"];
+      else q[t.kind] = t.value;
       applyQuery(q);
       window.scrollTo({ top: 0, behavior: "smooth" });
     },

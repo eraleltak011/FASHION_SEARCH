@@ -356,3 +356,6 @@ a.chip:hover, button.chip:hover { border-color: var(--c-accent); }
 @media (hover: none) {
   .card-hide-btn { min-height: 36px; padding: 4px 10px; margin: -4px -6px -4px 0; }
 }
+
+/* 生産国のタグは素材・生地と分けて、線だけの控えめな見た目に */
+.card-tags li.tag-origin, .card-tags li.tag-origin .tag-link { background: transparent; box-shadow: inset 0 0 0 1px var(--c-line); color: var(--c-muted); }
