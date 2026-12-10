@@ -72,7 +72,7 @@ async function renderHome() {
       el("form", { class: "hero-search", action: "/search", method: "get", role: "search" },
         icon("search", "icon hero-search-icon"),
         el("label", { class: "visually-hidden", for: "hero-q" }, "キーワード"),
-        el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "ブランド・アイテム・素材で探す（例: リップストップ パンツ）" }),
+        el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "ブランド・アイテム・素材で探す" }),
         el("input", { type: "hidden", name: "gender", value: "all" }),
         el("button", { type: "submit", class: "btn btn-primary" }, "検索")),
       el("ul", { class: "quick-links", "aria-label": "よく使う条件" },
@@ -568,6 +568,29 @@ function silhouetteText(s) {
   return `${SILHOUETTE_NAMES[s.value] || s.value}（${SILHOUETTE_SOURCES[s.source] || (s.estimated ? "推定" : "実寸から")}）`;
 }
 
+// 商品ページの「ブランド非表示」。非表示にしたら一覧へ戻れるように案内する
+function productHideBrand(name) {
+  const btn = hideBrandButton(name, async () => {
+    if (hiddenBrands.has(name)) {
+      await hiddenBrands.unhide(name);
+      showToast(`${name} を表示に戻しました`);
+    } else {
+      try { await hiddenBrands.hide(name); } catch (e) { showToast(e.message); return; }
+      showToast(`${name} を非表示にしました（検索・一覧に出しません）`, { label: "元に戻す", run: () => { hiddenBrands.unhide(name); sync(); } });
+    }
+    sync();
+  }, "hide-brand-btn product-hide-btn");
+  const label = btn.querySelector(".hide-label");
+  const sync = () => {
+    const on = hiddenBrands.has(name);
+    label.textContent = on ? "非表示中（戻す）" : "このブランドを非表示";
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", on ? `${name} を表示に戻す` : `${name} をブランド非表示にする`);
+  };
+  sync();
+  return btn;
+}
+
 async function renderProduct(source, id) {
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
   let data;
@@ -630,7 +653,8 @@ async function renderProduct(source, id) {
     el("article", { class: "product" },
       el("div", { class: "product-media" }, productImage(p.image_url, p.product_name || "", { eager: true })),
       el("div", { class: "product-info" },
-        el("p", { class: "product-brand" }, p.master_brand ? el("a", { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}` }, p.master_brand) : (name || "ブランド不明")),
+        el("p", { class: "product-brand" }, p.master_brand ? el("a", { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}` }, p.master_brand) : (name || "ブランド不明"),
+          p.master_brand ? productHideBrand(p.master_brand) : null),
         el("h1", { class: "product-name" }, p.product_name || "（商品名なし）"),
         el("p", { class: "product-price" }, priceNodes(p, { basis: true })),
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,
@@ -670,7 +694,8 @@ async function renderProduct(source, id) {
     p.master_brand ? related : null));
   if (p.master_brand) {
     related.append(sectionHead("More from", `${p.master_brand} のほかの商品`, { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`, text: "ブランドページへ" }));
-    productSection(related, `brand=${encodeURIComponent(p.master_brand)}&gender=all&in_stock=true&condition=new&grouped=true&results=6`, { rail: true });
+    if (hiddenBrands.has(p.master_brand)) related.append(el("p", { class: "hint" }, "このブランドは非表示中のため、ほかの商品は表示しません。"));
+    else productSection(related, `brand=${encodeURIComponent(p.master_brand)}&gender=all&in_stock=true&condition=new&grouped=true&results=6`, { rail: true });
   }
 }
 
@@ -799,6 +824,7 @@ async function renderFavorites() {
     el("section", { class: "page-section", id: "hidden" }, sectionHead("Hidden", "ブランド非表示"),
       el("p", { class: "hint" }, "検索結果・ブランド一覧に出さないブランドです（このブラウザだけに保存）。"), hiddenBox),
     el("section", { class: "page-section" }, sectionHead("Items", "商品"), expired, itemsBox)));
+  if (location.hash === "#hidden") document.getElementById("hidden")?.scrollIntoView();
 
   const ids = fav.items();
   if (!ids.length) { itemsBox.append(emptyState("お気に入りの商品はまだありません", "商品カードの ♡ で登録できます。", el("a", { class: "btn btn-outline", href: "/search" }, "商品を探す"))); return; }

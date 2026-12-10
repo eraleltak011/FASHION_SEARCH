@@ -75,7 +75,12 @@
   .sale-selects { grid-template-columns: repeat(3, 1fr); }
   .hero-art img { height: 150px; }
   .only-narrow { display: none; }
-  .guides { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
+  .guides { gap: var(--sp-3); }
+  .guide { grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: var(--sp-3); min-height: 84px; padding: 6px var(--sp-4) 6px 6px; }
+  .guide img { width: 112px; height: 72px; }
+  .guide-text { padding: 0; }
+  .guide-text strong { font-size: .78rem; letter-spacing: .16em; }
+  .guide-text small { font-size: var(--fs-sm); gap: 6px; }
   .fit-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .material-board { grid-template-columns: 1fr 1fr; }
   .product { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }

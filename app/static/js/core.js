@@ -205,7 +205,7 @@ export function sendJSON(method, url, body) {
 // 以前サーバーに保存していた非表示は、最初の1回だけこのブラウザに取り込む。
 const HIDDEN_KEY = "fs:hidden-brands";
 const HIDDEN_IMPORTED_KEY = "fs:hidden-brands-imported";
-export const HIDDEN_LIMIT = 500;  // サーバーの exclude_brand の上限と同じ
+export const HIDDEN_LIMIT = 300;  // URL の長さ（サーバーの受け付けは500まで・ヘッダー16KB）に余裕を残す
 const readHidden = () => {
   const v = store.get(HIDDEN_KEY, []);
   return Array.isArray(v) ? v.filter((h) => h && typeof h.name === "string" && h.name) : [];
@@ -471,7 +471,6 @@ function initThemeToggle() {
   const sync = () => {
     const light = document.documentElement.dataset.theme === "light";
     btn.setAttribute("aria-label", light ? "チャコール（暗い表示）にする" : "ライト（明るい表示）にする");
-    btn.setAttribute("aria-pressed", String(light));
     btn.title = btn.getAttribute("aria-label");
     if (meta) meta.setAttribute("content", light ? "#f4f1ea" : "#202224");
   };
