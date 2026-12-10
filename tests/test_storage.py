@@ -283,3 +283,16 @@ def test_search_filters_by_source(db):
     assert ids(db.search_products(sources=["colorme"])) == ["c1"]
     assert ids(db.search_products(sources=["yahoo"])) == ["y1"]
     assert ids(db.search_products(sources=["yahoo", "colorme"])) == ["c1", "y1"]
+
+
+def test_gender_filter_keeps_unknown_gender(db):
+    """性別不明（カラーミーなど）はメンズ・レディースどちらにも出す。別の性別だけ外す。"""
+    _insert(db, "m")
+    _insert(db, "w")
+    _insert(db, "u")
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET gender = 'men' WHERE source_product_id = 'm'")
+        conn.execute("UPDATE products SET gender = 'women' WHERE source_product_id = 'w'")
+    ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
+    assert ids(db.search_products(gender="men")) == ["m", "u"]
+    assert ids(db.search_products(gender="women")) == ["u", "w"]

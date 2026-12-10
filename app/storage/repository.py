@@ -322,7 +322,8 @@ class Repository:
             )
         if gender:
             # ユニセックスはメンズ・レディースどちらにも出す
-            where.append("gender IN (%s, 'unisex')")
+            # 性別が分からない商品（カラーミーは取得元に性別がない）も、推測で外さず両方に出す
+            where.append("(gender IN (%s, 'unisex') OR gender IS NULL)")
             args.append(gender)
         if condition:
             where.append("condition = %s")
