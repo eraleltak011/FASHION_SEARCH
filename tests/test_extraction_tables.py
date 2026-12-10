@@ -277,3 +277,151 @@ def test_open_ended_value_without_cm():
     assert got == {
         "1": {"waist_cm": 70.0, "rise_cm": 30.5, "inseam_cm": 50.5, "thigh_width_cm": 30.5}
     }
+
+
+def test_no_value_dash_cm_column_is_dropped():
+    """「-cm前後」は値なし。その列だけ捨て、ほかの列は読む。"""
+    d = (
+        "サイズ 肩幅 身幅 着丈 裄丈 S -cm前後 50cm前後 60cm前後 80cm前後 "
+        "M -cm前後 52cm前後 62cm前後 82cm前後"
+    )
+    assert sizes(d) == {
+        "S": {"chest_width_cm": 50, "length_cm": 60, "sleeve_cm": 80},
+        "M": {"chest_width_cm": 52, "length_cm": 62, "sleeve_cm": 82},
+    }
+
+
+def test_one_size_label():
+    d = "サイズ 着丈 身幅 肩幅 袖丈 ONE 90cm 60cm 50cm 20cm"
+    assert sizes(d) == {
+        "ONE": {"length_cm": 90, "chest_width_cm": 60, "shoulder_cm": 50, "sleeve_cm": 20}
+    }
+
+
+def test_equivalent_size_with_bracket_keys():
+    """「1/S-Mサイズ相当 : 【着丈】55cm」はショップの表記（1）で読む。胸囲は保存しない。"""
+    d = (
+        "2/Mサイズ相当 : 【着丈】60cm / 【肩幅】40cm / 【胸囲】96cm "
+        "1/S-Mサイズ相当 : 【着丈】58cm / 【肩幅】38cm / 【胸囲】90cm"
+    )
+    assert sizes(d) == {
+        "2": {"length_cm": 60, "shoulder_cm": 40},
+        "1": {"length_cm": 58, "shoulder_cm": 38},
+    }
+
+
+def test_bracket_key_rows_with_dot_labels():
+    d = "●Sサイズ詳細:【着丈】66cm 【身幅】52cm ●LLサイズ詳細:【着丈】70cm 【身幅】58cm"
+    assert sizes(d) == {
+        "S": {"length_cm": 66, "chest_width_cm": 52},
+        "LL": {"length_cm": 70, "chest_width_cm": 58},
+    }
+
+
+def test_single_size_with_slash_and_back_length():
+    d = "表記サイズ 2 実寸(cm) 着丈(後ろ)/70 肩幅/44 身幅/54 袖丈/60"
+    (m,) = extract_all(None, None, d).measurements
+    assert (m.size, m.length_cm, m.shoulder_cm, m.chest_width_cm, m.sleeve_cm) == (
+        "2",
+        70,
+        44,
+        54,
+        60,
+    )
+    assert "length_cm:back" in m.notes
+
+
+def test_single_size_english_paren_and_long_dash():
+    d = "ウエスト(Waist)ー80cm 股上(Rise)−30cm 股下(Inseam)ー70cm"
+    assert sizes(d) == {"不明": {"waist_cm": 80, "rise_cm": 30, "inseam_cm": 70}}
+
+
+def test_dash_separator_rows():
+    d = (
+        "SIZE S(着丈-66cm,身幅-48cm,袖丈-60cm) SIZE M(着丈-68cm,身幅-51cm,袖丈-62cm) "
+        "【Size30】ウエスト-76cm 前股上-26,5cm 【Size32】ウエスト-80cm 前股上-27cm"
+    )
+    got = sizes(d)
+    assert got["S"] == {"length_cm": 66, "chest_width_cm": 48, "sleeve_cm": 60}
+    assert got["M"] == {"length_cm": 68, "chest_width_cm": 51, "sleeve_cm": 62}
+    assert got["30"] == {"waist_cm": 76, "rise_cm": 26.5}
+
+
+def test_dash_with_space_is_not_a_separator():
+    """「ウエスト -90cm」（空白の後のハイフン）は区切りか範囲か決められないので読まない。"""
+    got = sizes("サイズ 1 ウエスト -90cm 股下 60cm 総丈 95cm")
+    assert "waist_cm" not in got.get("1", {})
+    # 「股下- 2:」の 2 は次のサイズ表記で、股下の値ではない
+    got = sizes("1:ウエスト- 股上- 股下- 2:ウエスト68 股上35 股下71 3:ウエスト72 股上36 股下75")
+    assert got == {
+        "2": {"waist_cm": 68, "rise_cm": 35, "inseam_cm": 71},
+        "3": {"waist_cm": 72, "rise_cm": 36, "inseam_cm": 75},
+    }
+
+
+def test_per_key_size_lists():
+    d = "ウエスト:S 76 / M 82 / L 88 股下:S 67 / M 68 / L 69 裾幅:S 21.5 / M 22.5 / L 23.5"
+    assert sizes(d) == {
+        "S": {"waist_cm": 76, "inseam_cm": 67, "hem_width_cm": 21.5},
+        "M": {"waist_cm": 82, "inseam_cm": 68, "hem_width_cm": 22.5},
+        "L": {"waist_cm": 88, "inseam_cm": 69, "hem_width_cm": 23.5},
+    }
+    d2 = "ウエスト:XS 70cm、S 74cm、M 78cm 股下:XS 67cm、S 69cm、M 71cm"
+    assert sizes(d2)["S"] == {"waist_cm": 74, "inseam_cm": 69}
+
+
+def test_per_key_size_lists_with_different_sizes_are_not_read():
+    """項目ごとにサイズの並びが違うと列の対応が取れないので読まない。"""
+    assert sizes("ウエスト:S 76 / M 82 / L 88 股下:M 68 / L 69 / XL 70") == {}
+
+
+def test_both_sleeve_and_yuki_columns_keep_sleeve():
+    d = "サイズ 肩幅 袖丈 裄丈 身幅 着丈 S 40 58 78 50 66 M 42 60 81 52 68"
+    assert sizes(d)["M"] == {
+        "shoulder_cm": 42,
+        "sleeve_cm": 60,
+        "chest_width_cm": 52,
+        "length_cm": 68,
+    }
+
+
+def test_open_ended_value_followed_by_next_column():
+    """「52〜 127」は範囲ではなく「52〜」と次の列。"""
+    d = "サイズ ウエスト ヒップ 股上 股下 SS 60〜 100 25 63 S 62〜 104 26 64"
+    assert sizes(d)["SS"] == {"waist_cm": 60, "rise_cm": 25, "inseam_cm": 63}
+
+
+def test_vertical_table_skips_missing_size():
+    """縦横逆の表で「--cm」のサイズは値なし。違うサイズに同じ値を付けない。"""
+    d = (
+        "サイズ S M L XXL 着丈 60cm 63cm 66cm --cm 身幅 50cm 53cm 56cm --cm "
+        "袖丈 70cm 72cm 74cm --cm"
+    )
+    assert sizes(d) == {
+        "S": {"length_cm": 60, "chest_width_cm": 50, "sleeve_cm": 70},
+        "M": {"length_cm": 63, "chest_width_cm": 53, "sleeve_cm": 72},
+        "L": {"length_cm": 66, "chest_width_cm": 56, "sleeve_cm": 74},
+    }
+
+
+def test_vertical_table_preferred_over_shifted_labels():
+    d = (
+        "サイズ:36(S)・38(M)・40(L)】 Size 36(S) 38(M) 40(L) "
+        "肩幅 41cm 43cm 45cm 身幅 50cm 52cm 54cm 着丈 60cm 62cm 64cm"
+    )
+    assert sizes(d) == {
+        "36": {"shoulder_cm": 41, "chest_width_cm": 50, "length_cm": 60},
+        "38": {"shoulder_cm": 43, "chest_width_cm": 52, "length_cm": 62},
+        "40": {"shoulder_cm": 45, "chest_width_cm": 54, "length_cm": 64},
+    }
+
+
+def test_out_of_range_and_mismatched_rows_are_not_read():
+    """範囲外の値・列数が合わない行・空欄は読まない。"""
+    # 股上 66.5 は範囲外（つなぎの総股上）→ その項目は捨てる
+    got = sizes("■サイズ(cm) ウエスト ヒップ ワタリ 股上 股下 裾幅 [1] 106 120 36 66.5 67 24")
+    assert "rise_cm" not in got.get("1", {})
+    # 6列の見出しに4つの値 → 読まない
+    assert sizes("サイズ ウエスト 股上 股下 ヒップ もも幅 裾幅 S 80cm 68cm 41cm 28cm") == {}
+    # 「身幅:/ /」の空欄
+    assert sizes("表示サイズ M 実寸サイズ(cm) 肩幅:/ 身幅:/ 着丈:/ 袖丈:/") == {}
