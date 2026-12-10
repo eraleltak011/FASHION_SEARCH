@@ -8,10 +8,20 @@
 
 ![THREAD INDEX：検索・比較・ブランド（390px）](thread-index-views.jpg)
 
-- [THREAD INDEXの試作HTML](thread-index.html)。動かすには同じフォルダに [表紙](wardrobe-cover.jpg) と [商品写真の見本](fashion-looks.jpg) を置く。インターネット接続不要。
+- [THREAD INDEXの試作HTML](thread-index.html)。動かすには同じフォルダに [表紙](wardrobe-cover.jpg) と [商品写真の見本](fashion-looks.jpg)、[fonts/](fonts/) を置く。インターネット接続不要。
 - [第2稿と同じ検索用の試作HTML](index.html)は残してある。
 - 参考： [POPEYE Web](https://popeyemagazine.jp/) の「服との出会いを特集にする」構成、[SSENSE Editorial](https://www.ssense.com/en-us/editorial) の「検索とは別の編集記事の入口」。ブランド名、ロゴ、写真、ページ構造をコピーしていない。表紙は生成した架空の誌面写真で、掲載商品を表すものではない。
 - 320・390・768・1280pxをChromiumで確認し、表紙からの絞り込み、商品詳細、比較、ブランド遷移、0件、外部通信なしを検証。本番に載せる場合は、固定で大きな表紙を出さず、トップのみ／結果画面では非表示を推す。
+
+### 書体の仕上げ（THREAD INDEXのみ）
+
+![書体の前後比較。左が第3稿、中央が調整後、右が実寸比較](thread-index-typography.jpg)
+
+- 欧文ロゴ・号数・ブランド名は、縦長の見出し向け書体を採用。和文の大見出しは、短いコピーの字間と改行を固定。本文と検索入力は端末のゴシックを優先する。
+- 価格・実寸・件数は等幅数字。比較表で単位が折れないようにし、未取得の「記載なし」は本文用の書体のまま。
+- 書体は画面に必要な文字だけに絞ったローカルWOFF2（3点で約24KB）。**試作用の文字セット**で、任意の日本語見出しを追加すると端末の書体へフォールバックする。画像・余白・データは前の案を維持。
+- 元書体：[Barlow Condensed](https://github.com/jpt/barlow)、[Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic)、[IBM Plex Mono](https://github.com/IBM/plex)。サブセットの名前を付け替え、元のOFL本文を [fonts/](fonts/) に収録。
+- Chromiumで3書体の読み込み、320・390・768・1280pxの横はみ出し・見出しと右ラベルの重なりなし、検索・詳細・比較を確認。外部フォント通信なし。
 
 ## 第2稿：ヘッダー・文字・導線で質感を上げる
 
