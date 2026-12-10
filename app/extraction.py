@@ -291,7 +291,7 @@ def _parse_values(seg: str) -> tuple[dict[str, float], list[str], bool]:
         notes += _value_notes(fname, v, vm.group(0))
         if vm.group(3):
             notes.append(f"{fname}:range {vm.group(2)}-{vm.group(3)}")
-        if vm.group(1) == "(ぐるり)" or "周り" in vm.group(0):
+        if vm.group(1) == "(ぐるり)" and f"{fname}:circumference" not in notes:
             notes.append(f"{fname}:circumference")
     return values, notes, ambiguous
 
@@ -300,6 +300,9 @@ def _value_notes(fname: str, v: float, matched: str) -> list[str]:
     notes = []
     if fname == "length_cm" and "後" in matched:
         notes.append("length_cm:back")
+    # 「裾周り」「もも周り」など一周の長さ（どの読み方でも同じ注記を付ける）
+    if re.search(r"周り|まわり|回り|ぐるり", matched):
+        notes.append(f"{fname}:circumference")
     # 45cm未満のウエストは平置き（半周）で書かれている可能性が高い。値はそのまま、注記で区別
     if fname == "waist_cm" and v < 45:
         notes.append("waist_cm:maybe_flat")
@@ -319,7 +322,6 @@ _SKIP_KEYS = (
     "着丈前",
     "前丈",
     "胸囲",
-    "裾周",
 )
 _SKIP_ALT = "|".join(re.escape(k) for k in _SKIP_KEYS)
 # 項目ごとのありえる範囲（cm）。外れる値は読み違いとみなす
@@ -608,7 +610,20 @@ def extract_measurements(text: str, field: SourceField) -> tuple[list[Measuremen
     best = max(candidates, key=_count)
     if not best:
         best = extract_single(text, field)
+    for m in best:
+        _hem_from_circumference(m)
     return best, ambiguous and best is labeled
+
+
+def _hem_from_circumference(m: Measurement) -> None:
+    """裾周り（一周の長さ）は2で割って裾幅（平置き）にする（2026-12-11 ユーザー判断）。
+
+    注記を hem_width_cm:from_circumference にして、換算した値だと分かるようにする。
+    """
+    note = "hem_width_cm:circumference"
+    if m.hem_width_cm is not None and note in m.notes:
+        m.hem_width_cm = round(m.hem_width_cm / 2, 1)
+        m.notes = [n for n in m.notes if n != note] + ["hem_width_cm:from_circumference"]
 
 
 def extract_labeled(text: str, field: SourceField) -> tuple[list[Measurement], bool]:

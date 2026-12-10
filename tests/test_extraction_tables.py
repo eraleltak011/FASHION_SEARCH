@@ -425,3 +425,13 @@ def test_out_of_range_and_mismatched_rows_are_not_read():
     assert sizes("サイズ ウエスト 股上 股下 ヒップ もも幅 裾幅 S 80cm 68cm 41cm 28cm") == {}
     # 「身幅:/ /」の空欄
     assert sizes("表示サイズ M 実寸サイズ(cm) 肩幅:/ 身幅:/ 着丈:/ 袖丈:/") == {}
+
+
+def test_hem_circumference_is_halved():
+    """裾周り（一周）は2で割って裾幅にする。もも周りはそのまま（注記つき）。"""
+    got = sizes("Size46:ウエスト 70cm もも周り 60cm 股下 60cm 裾周り 40cm")
+    assert got == {"46": {"waist_cm": 70.0, "thigh_width_cm": 60.0, "inseam_cm": 60.0,
+                          "hem_width_cm": 20.0}}  # fmt: skip
+    t = sizes("サイズ ウエスト 股下 裾周り<br>M 70 60 40<br>L 74 62 42")
+    assert t["M"]["hem_width_cm"] == 20.0 and t["L"]["hem_width_cm"] == 21.0
+    assert sizes("サイズ ウエスト 股下 裾幅<br>M 70 60 20")["M"]["hem_width_cm"] == 20.0

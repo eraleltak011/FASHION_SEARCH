@@ -496,6 +496,7 @@ function measureTable(p, highlight) {
     const label = labels[key] || key;
     if (kind.startsWith("range")) return `${label}は伸縮範囲（${kind.replace("range ", "")}）の下限値`;
     if (kind === "circumference") return `${label}は一周の長さ（平置きの幅ではありません）`;
+    if (kind === "from_circumference") return `${label}は一周の長さ（裾周り）を2で割った値`;
     if (kind === "back") return `${label}は後ろ丈`;
     if (kind === "maybe_flat") return `${label}は平置きの幅の可能性があります`;
     if (kind.startsWith("dropped")) return `${label}の一部の値は不自然なため除きました`;
