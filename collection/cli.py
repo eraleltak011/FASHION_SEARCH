@@ -19,6 +19,9 @@
                             （段階ごと。書き込みは --apply のときだけ）
   ingest-raw                data/raw の生JSONを RAW に取り込み直す
   probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
+  colorme-probe --url URL [--pages N]  カラーミーの店を足す前の下調べ（robots・一覧の取り方・
+                            カテゴリ・在庫切れの印・説明文・ブランドの読み方。商品ページは既定3・
+                            上限10。DB は使わず、収集中でも実行できる）
 
 終了コード: 0 正常 / 1 設定・入力の誤り・移行の途中 / 2 中断（429・5xx。resume で再開） /
            3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止）
@@ -51,7 +54,7 @@ from collection.collectors.rate_limit import LockedError, interval_sec
 from collection.collectors.yahoo import Collector, CollectStats, StopCollection
 from collection.colorme.collector import collect as colorme_collect
 from collection.colorme.collector import load_colorme_config
-from collection.config import ConfigError, ShopPolicy
+from collection.config import CONFIG_DIR, ConfigError, ShopPolicy
 from collection.context import Context, open_context
 from collection.grouping import run_grouping
 from collection.ingest import ingest_raw_files
@@ -142,6 +145,9 @@ def _parser() -> argparse.ArgumentParser:
             )
     ms.add_parser("verify")
     sub.add_parser("ingest-raw")
+    cp = sub.add_parser("colorme-probe")
+    cp.add_argument("--url", required=True)
+    cp.add_argument("--pages", type=int, default=3)
     pp = sub.add_parser("probe-page-size")
     pp.add_argument("--shop", required=True)
     pp.add_argument("--sizes", default="50,100")
@@ -298,7 +304,6 @@ def do_colorme(
         shop_ignores,
         shop_rules,
     )
-    from collection.config import CONFIG_DIR
 
     cfg = load_colorme_config()
     if refetch_days is not None:
@@ -444,11 +449,30 @@ def probe(ctx: Context, shop_id: str, sizes: list[int]) -> dict[str, Any]:
     }
 
 
+def colorme_probe(url: str, pages: int) -> int:
+    """店の下調べ。収集と同じく、実行前に docs/local/collection-policy.md を読んでおく
+    （コンテナには docs/ をマウントしていないので、ここでは確かめない）。"""
+    from collection.colorme.probe import probe_shop
+
+    if not url.startswith("https://"):
+        out({"error": "input", "message": "--url は https:// で始まる店のURL"})
+        return 1
+    try:
+        ua = load_colorme_config().user_agent
+    except ConfigError as e:
+        out({"error": "config", "message": str(e)})
+        return 1
+    out(probe_shop(url, pages=pages, user_agent=ua))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
     if not args.verbose:
         logging.getLogger().setLevel(logging.WARNING)
+    if args.cmd == "colorme-probe":  # DB を開かない（収集中でも動く）
+        return colorme_probe(args.url, args.pages)
     try:
         ctx = open_context()
     except ConfigError as e:

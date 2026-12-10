@@ -19,7 +19,15 @@ robots.txt に従う（ClaudeBot 向けの規則も）・`?mode=srh` は使わ�
   （例: RADICAL）。`enabled: false` で残し、理由をコメントに書く。
 
 ## 2. ページの作りを見る（1店あたり 5〜10ページまで）
-次をまとめて確かめ、結果を表にしてから設定する。HTML は scratchpad に置き、Git に入れない。
+**まず colorme-probe を実行する**（robots → トップ → 一覧1ページ（なければ sitemap）→ 商品ページ N 件。
+DB は使わないので収集中でも動く。1店1回まで）:
+```bash
+docker compose run --rm app python -m collection colorme-probe --url https://xxx.shop-pro.jp/ --pages 3
+```
+出力（JSON）の `listing_method`・`categories.brand_like_examples`・`soldout_marks`・`products[]`
+（`desc_len`・`measurements`・`material`・説明文がないときの `text_boxes`）・`brand_rules`・
+`recommend_brand_from`・`check` を下の表に当てはめる。`check` に出た点と、probe で分からない点
+（売り切れの見え方・新品か中古か）だけ、ページを直接見て確かめる。HTML は scratchpad に置き、Git に入れない。
 
 | 確かめること | 見方 | よくある形と対応 |
 |---|---|---|
