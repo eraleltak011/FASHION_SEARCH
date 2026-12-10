@@ -580,6 +580,13 @@ class Repository:
                 "DELETE FROM product_processing WHERE last_seen_at < %s", cutoff
             ),
         }
+        # 商品詳細（itemLookup）・サイズ別在庫: 取得から保持期限、または RAW が消えたら消す
+        detail_gone = (
+            "fetched_at < %s OR NOT EXISTS (SELECT 1 FROM raw_products r "
+            "WHERE r.provider = t.provider AND r.product_id = t.product_id)"
+        )
+        counts["item_details"] = run(f"DELETE FROM item_details t WHERE {detail_gone}", cutoff)  # noqa: S608
+        counts["product_sizes"] = run(f"DELETE FROM product_sizes t WHERE {detail_gone}", cutoff)  # noqa: S608
         # 旧データ（raw_hit）: 取得から保持期限を過ぎたら空にする（加工済みの行が新しい取得で
         # 残っていても、古い raw_hit を期限より長く持たない）。移行の clear-raw-hit とは別
         counts["legacy_raw_hit"] = run(

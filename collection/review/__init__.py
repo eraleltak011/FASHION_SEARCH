@@ -113,7 +113,9 @@ def list_items(
 ) -> dict[str, Any]:
     if kind not in TYPES:
         raise ReviewError(f"type は {TYPES} のどれか")
-    share = kind in cfg.share_input_types
+    # 本文を出してよいか: 種類（extraction など）か、加工単位（measurements など）で指定する
+    shared_units = {u for u in TYPE_UNITS.get(kind, ()) if u in cfg.share_input_types}
+    share = kind in cfg.share_input_types or bool(shared_units)
     out: dict[str, Any] = {"type": kind, "input_shared": share}
     if kind == "grouping":
         total, cands = repo.pending_candidates(limit, offset)
@@ -141,12 +143,16 @@ def list_items(
         )
     else:
         units = TYPE_UNITS[kind]
+        if kind not in cfg.share_input_types and shared_units:
+            # 一部の単位だけ本文を出してよいとき（例: measurements）は、その単位だけを出す
+            units = tuple(u for u in units if u in shared_units)
+            out["units"] = list(units)
         total, rows = db.review_rows(units, limit, offset)
         master = get_master()
         items = []
         for source, pid, unit, h, hit, shop in rows:
             item = {"id": f"{unit}:{source}:{pid}", "unit": unit, "input_hash": h, "shop": shop}
-            if share:
+            if kind in cfg.share_input_types or unit in shared_units:
                 if kind == "category":
                     names = [
                         g.get("name")
@@ -330,7 +336,7 @@ def _apply_unit(db: CollectionRepository, d: dict[str, Any], by: str) -> str:
         raise ReviewError(f"id は <{'/'.join(DECIDABLE_UNITS)}>:<取得元>:<商品ID>")
     unit, source, pid = parts
     state = db.unit_state(source, pid)
-    hit = db.raw_json(source, pid)
+    hit = db.unit_hit(source, pid)  # 商品詳細の文章を足したもの（加工の入力と同じ）
     if state is None or hit is None or unit not in state["units"]:
         raise ReviewError("商品が見つかりません（期限切れで削除された可能性）")
     current = unit_hash(hit, unit)

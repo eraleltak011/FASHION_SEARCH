@@ -40,6 +40,10 @@ from app.providers.base import (
 ENDPOINT = "https://shopping.yahooapis.jp/ShoppingWebService/V3/itemSearch"
 # カテゴリID取得 API（v1, JSON）: https://developer.yahoo.co.jp/webapi/shopping/shopping/v1/categorysearch.html
 CATEGORY_ENDPOINT = "https://shopping.yahooapis.jp/ShoppingWebService/V1/json/categorySearch"
+# 商品コード検索（商品詳細, v1, JSON）: https://developer.yahoo.co.jp/webapi/shopping/shopping/v1/itemlookup.html
+# itemcode を繰り返すとまとめて返る（2026-12-10 実測。1回 20件まで。仕様書には記載なし）
+ITEM_LOOKUP_ENDPOINT = "https://shopping.yahooapis.jp/ShoppingWebService/V1/json/itemLookup"
+ITEM_LOOKUP_MAX = 20
 PROVIDER_NAME = "yahoo"
 MAX_POSITION = 1000  # start + results の上限（公式仕様）
 RETRYABLE_STATUS = {500, 502, 503, 504}
@@ -285,8 +289,23 @@ class YahooShoppingProvider:
             )
         return data
 
+    def item_lookup_json(self, codes: list[str]) -> dict[str, Any]:
+        """商品詳細 API の生JSON（responsegroup=large。説明文・サイズ別在庫を含む）。
+
+        codes は「ストアID_ストア商品コード」（itemSearch の code）。1回 ITEM_LOOKUP_MAX 件まで。
+        """
+        if not codes or len(codes) > ITEM_LOOKUP_MAX:
+            raise ValueError(f"codes must be 1..{ITEM_LOOKUP_MAX}")
+        params = [("itemcode", c) for c in codes] + [("responsegroup", "large")]
+        with self._lock:
+            data, _ = self._send(params, url=ITEM_LOOKUP_ENDPOINT, label="itemLookup")
+        return data
+
     def _send(
-        self, params: dict[str, str], url: str = ENDPOINT, label: str = "itemSearch"
+        self,
+        params: dict[str, str] | list[tuple[str, str]],
+        url: str = ENDPOINT,
+        label: str = "itemSearch",
     ) -> tuple[dict[str, Any], float]:
         attempt = 0
         while True:
@@ -294,7 +313,8 @@ class YahooShoppingProvider:
             started = time.perf_counter()
             try:
                 self.request_count += 1
-                response = self._http.get(url, params={**params, "appid": self._client_id})
+                pairs = list(params.items()) if isinstance(params, dict) else list(params)
+                response = self._http.get(url, params=[*pairs, ("appid", self._client_id)])
             except httpx.TimeoutException:
                 err: ProviderError = TransientError("Yahoo API request timed out")
             except httpx.TransportError as e:
@@ -306,7 +326,7 @@ class YahooShoppingProvider:
                     label,
                     response.status_code,
                     elapsed_ms,
-                    params,  # appid を含まない
+                    params if isinstance(params, dict) else f"{len(params)} pairs",  # appid なし
                 )
                 status = response.status_code
                 if status == 200:
@@ -350,7 +370,7 @@ class YahooShoppingProvider:
         delay = min(RATE_LIMIT_BACKOFF_SEC * (2**attempt), RATE_LIMIT_BACKOFF_MAX_SEC)
         if retry_after is not None:
             delay = max(delay, retry_after)
-        logger.warning("yahoo itemSearch rate limited (429); waiting %.0f sec", delay)
+        logger.warning("yahoo rate limited (429); waiting %.0f sec", delay)
         self._sleep(delay)
 
     @staticmethod

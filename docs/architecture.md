@@ -189,3 +189,10 @@ collection/
 | 移行が baseline まで終わるまで collect・process を止める | 旧方式の加工結果と新しい加工結果が混ざらないため |
 | 実寸・素材が読めなかった理由を本文の手がかりで分け、情報がありそうなもの・矛盾だけを判断の候補にする | 情報がないものを LLM に何度も回さないため |
 | キーワード検索のキャッチコピーは RAW から読む | 移行後に raw_hit が空になっても検索結果を変えないため |
+
+## 商品詳細（item_details・product_sizes。2026-12-10）
+- itemSearch の説明文にサイズ表がない店舗があるため、実寸が取れなかった商品だけ商品コード検索 API
+  （itemLookup）で説明文とサイズ別在庫を取る（`python -m collection details`）。
+- 加工では RAW の説明文に詳細の文章を足して読む（`collection.repository.with_details`）。詳細のない商品は
+  入力も `input_hash` も今までと同じなので、既存の判断記録はそのまま使える。
+- 詳細の文章が変わったときだけ `needs_process` を立てて加工し直す。保持は RAW と同じ7日。

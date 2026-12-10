@@ -23,6 +23,20 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 ```
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
 
+## 商品詳細（実寸が取れなかった商品だけ。商品コード検索 API itemLookup）
+```bash
+docker compose run --rm app python -m collection details --dry-run   # API を呼ばずに対象件数
+docker compose run --rm app python -m collection details             # 取得 → 変わった商品だけ加工し直す
+```
+- 対象: 掲載中で実寸が取れていない、`details.categories`（既定 pants）の商品。取って
+  `details.refetch_days`（5日）たったものは取り直す。20件で1リクエスト・最低3秒間隔・直列。
+- 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit）と
+  `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく7日で消える。
+- 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`
+  に出る（実寸 measurements は 2026-12-10 のユーザー判断で本文を渡す）。
+- 終了コード は collect と同じ（2 は 15分以上あけて再実行、4 は再実行しない）。
+- 定期実行: `docker compose --profile details up -d details`（6時間ごと）。登録・起動はユーザーの許可を得てから。
+
 ## LLM の判断（機械で決められなかった項目だけ）
 ```bash
 python -m collection review status

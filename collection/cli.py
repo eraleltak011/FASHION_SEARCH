@@ -6,6 +6,8 @@
   process [--all]           未加工・変更分の機械加工（--all は全件）
   group [--force]           重複まとめ
   run [--shop ID ...]       collect → process → group
+  details [--limit N] [--dry-run]  実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫）を取る
+                            （商品コード検索 API。20件で1リクエスト。対象は config の details）
   review list|apply|status|summary  LLM・人の判断（summary は判断待ちを種類・理由・店舗ごとに集計）
   status                    状況
   maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
@@ -33,6 +35,7 @@ from app.logging_setup import setup_logging
 from app.providers.base import ProviderError
 from app.storage.backups import backup_dir, latest_backup
 from collection import migration
+from collection.collectors.details import DetailCollector
 from collection.collectors.planner import (
     Partition,
     initial_partitions,
@@ -76,6 +79,9 @@ def _parser() -> argparse.ArgumentParser:
         c.add_argument("--shop", nargs="*", help="店舗ID（省略時は有効な全店舗）")
         c.add_argument("--force", action="store_true", help="interval_hours を無視する")
     sub.add_parser("resume")
+    dt = sub.add_parser("details")
+    dt.add_argument("--limit", type=int, help="最大件数（既定は config の details.max_items）")
+    dt.add_argument("--dry-run", action="store_true", help="API を呼ばずに対象の件数だけ")
     pr = sub.add_parser("process")
     pr.add_argument("--all", action="store_true", help="変更がなくても全件を機械加工し直す")
     pr.add_argument("--limit", type=int)
@@ -127,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
-GATED = ("collect", "run", "resume", "process", "ingest-raw")
+GATED = ("collect", "run", "resume", "details", "process", "ingest-raw")
 
 
 def require_backup(ctx: Context, max_age_hours: float) -> dict[str, Any]:
@@ -231,6 +237,31 @@ def do_collect(
     }
     if code == 2:
         result["next"] = "429・5xx が続いたため中断。15分以上あけて `python -m collection resume`"
+    if code == 4:
+        result["next"] = "認証エラー（401/403）。Client ID・利用上限を確認するまで再実行しない"
+    return code, result
+
+
+def do_details(ctx: Context, limit: int | None) -> tuple[int, dict]:
+    """実寸が取れなかった商品の商品詳細を取り、文章が変わった商品だけ加工し直す。"""
+    cfg = ctx.cfg
+    n = min(limit or cfg.detail_max_items, cfg.detail_max_items)
+    total, targets = ctx.db.detail_targets(list(cfg.detail_categories), n, cfg.detail_refetch_days)
+    if not targets:
+        return 0, {"targets": 0, "pending": total}
+    provider = ctx.provider()
+    col = DetailCollector(ctx.db, provider)
+    code, status = 0, "completed"
+    try:
+        col.collect(targets)
+    except StopCollection as e:
+        code, status = (4 if e.status == "failed" else 2), e.status
+    result: dict[str, Any] = {"status": status, "pending": total, **col.stats.as_dict()}
+    if col.stats.keys:
+        result["process"] = do_process(ctx, keys=col.stats.keys)
+        result["measurements_found"] = ctx.db.measurement_counts(col.stats.keys)
+    if code == 2:
+        result["next"] = "429・5xx が続いたため中断。15分以上あけて再実行（取得済みは飛ばす）"
     if code == 4:
         result["next"] = "認証エラー（401/403）。Client ID・利用上限を確認するまで再実行しない"
     return code, result
@@ -390,6 +421,20 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
         else:
             out(review_status(ctx.repo, ctx.db))
         return 0
+    if cmd == "details" and args.dry_run:
+        cfg = ctx.cfg
+        total, _ = ctx.db.detail_targets(list(cfg.detail_categories), 0, cfg.detail_refetch_days)
+        per = cfg.detail_max_items
+        out(
+            {
+                "pending": total,
+                "categories": list(cfg.detail_categories),
+                "this_run": min(total, per),
+                "requests": -(-min(total, per) // 20),
+                "min_interval_sec": interval_sec(ctx.settings, cfg),
+            }
+        )
+        return 0
     if cmd == "maintenance" and not args.apply:
         out(run_maintenance(ctx.repo, ctx.raw, ctx.settings.retention_days))
         return 0
@@ -429,6 +474,10 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
         if cmd == "process":
             out(do_process(ctx, force=args.all, limit=args.limit))
             return 0
+        if cmd == "details":
+            code, result = do_details(ctx, args.limit)
+            out(result)
+            return code
         if cmd == "group":
             out(run_grouping(ctx.repo, ctx.db, force=args.force))
             return 0

@@ -136,6 +136,10 @@ class CollectionConfig:
     publish_unknown_brands: bool
     share_input_types: tuple[str, ...]
     shops: tuple[ShopPolicy, ...] = field(default_factory=tuple)
+    # 商品詳細（itemLookup）: 対象の独自カテゴリ（空なら全部）・1回の最大件数・取り直す日数
+    detail_categories: tuple[str, ...] = ("pants",)
+    detail_max_items: int = 2000
+    detail_refetch_days: float = 5.0
 
     def shop(self, seller_id: str) -> ShopPolicy | None:
         return next((s for s in self.shops if s.seller_id == seller_id), None)
@@ -281,6 +285,9 @@ def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
 
     price = doc.get("price_split") or {}
     review = doc.get("review") or {}
+    details = doc.get("details") or {}
+    if not isinstance(details, dict):
+        raise ConfigError("details は項目の辞書で書いてください")
     return CollectionConfig(
         page_size=page_size,
         verified_page_sizes=verified,
@@ -295,4 +302,7 @@ def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
         publish_unknown_brands=bool((doc.get("publish") or {}).get("unknown_brands", False)),
         share_input_types=tuple(review.get("share_input_types") or ()),
         shops=tuple(shops),
+        detail_categories=tuple(str(c) for c in details.get("categories") or ()),
+        detail_max_items=max(1, int(details.get("max_items", 2000))),
+        detail_refetch_days=float(details.get("refetch_days", 5)),
     )

@@ -72,6 +72,37 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
+  # 商品詳細（実寸が取れなかった商品だけ itemLookup で取る。python -m collection details）
+  # 起動はユーザーの許可を得てから: docker compose --profile details up -d details
+  # collector と同じロックを使うので、同時には走らない（終了コード 3 のときは次の回に回す）
+  details:
+    image: fashion-search-app:dev
+    profiles: ["details"]
+    command: ["sh", "-c", "while true; do python -m collection details; c=$$?; [ $$c -eq 4 ] && exit 4; sleep 21600; done"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PYTHONPATH: /app
+      POSTGRES_HOST: db
+      YAHOO_MIN_INTERVAL_SEC: "3"
+    volumes:
+      - ./app:/app/app:ro
+      - ./collection:/app/collection:ro
+      - ./config:/app/config:ro
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"   # 認証エラー（4）で止まったら自動で再開しない
+
   db:
     image: postgres:18.7-alpine
     environment:

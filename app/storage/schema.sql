@@ -256,3 +256,35 @@ CREATE TABLE IF NOT EXISTS hidden_brands (
     hidden_at    timestamptz NOT NULL,
     finished_at  timestamptz
 );
+
+-- 商品詳細（商品コード検索 API itemLookup。2026-12-10 ユーザー判断で導入）
+-- itemSearch の説明文にサイズ表がない店舗があるため、実寸が取れなかった商品だけ別に取る
+-- （python -m collection details）。RAW と同じく最終取得から保持期限（7日）で削除する
+CREATE TABLE IF NOT EXISTS item_details (
+    provider        text        NOT NULL,
+    product_id      text        NOT NULL,  -- raw_products.product_id と同じ
+    status          text        NOT NULL,  -- found / not_found（API が返さなかった）
+    caption         text,                  -- Caption（商品説明）
+    sp_additional   text,                  -- SpAdditional（スマホ用フリースペース）
+    additional      text,                  -- Additional1〜3 をつないだもの
+    abstract        text,
+    raw_json        jsonb,                 -- API の Hit そのもの（appid は含まない）
+    detail_hash     text,                  -- 加工に使う文章のハッシュ（変わったら加工し直す）
+    fetched_at      timestamptz NOT NULL,
+    PRIMARY KEY (provider, product_id)
+);
+CREATE INDEX IF NOT EXISTS item_details_fetched ON item_details (fetched_at);
+
+-- サイズ別の在庫（itemLookup の Inventories。API の値だけ。推測しない）
+CREATE TABLE IF NOT EXISTS product_sizes (
+    provider        text        NOT NULL,
+    product_id      text        NOT NULL,
+    sub_code        text        NOT NULL,  -- SubCode（サイズ・色ごとのコード）
+    position        integer     NOT NULL,  -- API の並び順
+    size_label      text,                  -- オプション「サイズ」の値（なければ NULL）
+    options         jsonb       NOT NULL DEFAULT '{}',  -- {オプション名: 値}（色など）
+    availability    text,                  -- instock / outofstock
+    quantity        integer,               -- 在庫数（空 = 無制限・不明は NULL）
+    fetched_at      timestamptz NOT NULL,
+    PRIMARY KEY (provider, product_id, sub_code)
+);

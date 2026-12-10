@@ -33,9 +33,19 @@ publish:
   # マスタ（brands.yaml）にないブランドの商品も載せるか。現行の方針は「マスタのブランドだけ」
   unknown_brands: false
 
+# 商品詳細（商品コード検索 API itemLookup。python -m collection details）
+# itemSearch の説明文で実寸が取れなかった商品だけ、説明文（サイズ表）とサイズ別在庫を別に取る
+# （2026-12-10 ユーザー判断。まず実寸が取れていないパンツで試す）
+details:
+  categories: [pants]   # 独自カテゴリ（config/category_master.yaml の id）。空 [] なら全カテゴリ
+  max_items: 2000       # 1回の実行で取る最大件数（20件で1リクエスト・最低3秒間隔 → 2000件で約5分）
+  refetch_days: 5       # 取ってからこの日数で取り直す（保持期限7日より前。在庫も新しくする）
+
 # LLM の作業（python -m collection review）
 review:
   # 商品の本文（説明文・商品名など）を出力してよい作業の種類。
   # API の商品データをクラウドの LLM に渡す範囲はユーザーと確認して決める（2026-12-10 時点では
   # 以前から行っている重複まとめ（/resolve-groups）だけ）。ここにない種類は件数とIDだけを出す
-  share_input_types: [grouping]
+  # 種類（grouping / extraction / category）か、加工単位（measurements / materials）で書く。
+  # 2026-12-10 ユーザー判断: 実寸（measurements）も LLM が埋めるため、判断に要る部分（説明文の抜粋）を渡す
+  share_input_types: [grouping, measurements]

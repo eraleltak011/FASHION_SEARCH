@@ -43,7 +43,7 @@ from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
-from collection.repository import CollectionRepository, RawRow
+from collection.repository import CollectionRepository, RawRow, with_details
 
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
@@ -396,8 +396,11 @@ class Processor:
             return True, None
         return False, "not_master_brand"
 
-    def build(self, raw: RawRow, overrides: dict[str, dict]) -> tuple[Product, dict, Counter]:
-        hit = raw.raw_json
+    def build(
+        self, raw: RawRow, overrides: dict[str, dict], detail: str | None = None
+    ) -> tuple[Product, dict, Counter]:
+        # 商品詳細（itemLookup）の文章があれば説明文に足して加工する（実寸・素材の入力が変わる）
+        hit = with_details(raw.raw_json, detail)
         p = build_product(YHit.model_validate(hit), raw.fetched_at, self.master)
         p.source, p.source_product_id = raw.provider, raw.product_id
         units = machine_units(p, hit)
@@ -460,11 +463,12 @@ class Processor:
         keys = [(r.provider, r.product_id) for r in rows]
         overrides = self.db.overrides_for(keys)
         existing = self.db.raw_states(rows[0].provider, [r.product_id for r in rows])
+        details = self.db.detail_texts(rows[0].provider, [r.product_id for r in rows])
         items = []
         for raw in rows:
             ovs = overrides.get((raw.provider, raw.product_id), {})
             try:
-                p, units, events = self.build(raw, ovs)
+                p, units, events = self.build(raw, ovs, details.get(raw.product_id))
                 publish, reason = self.publish(raw.raw_json)
             except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない（再試行できる）
                 logger.warning("process failed %s: %s", raw.product_id, type(e).__name__)

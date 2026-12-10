@@ -91,6 +91,21 @@ hits[]:
 | genre_category_id の親子関係 | 2026-12-10 実APIで確認: 親カテゴリID（メンズボトムス、パンツ=36624）を指定すると、子カテゴリ（ジーンズ、ワーク、カーゴ等）の商品も返る。仕様書には記載なし |
 | 旧 v1 itemSearch | v3 が推奨されているため |
 
+### 商品コード検索（商品詳細, v1 `json/itemLookup`）— 2026-12-10 に1件だけ試した（未採用）
+
+- 一次情報: https://developer.yahoo.co.jp/webapi/shopping/shopping/v1/itemlookup.html （確認日 2026-12-10、変更履歴の最新 2026-02-06）
+- URL: `https://shopping.yahooapis.jp/ShoppingWebService/V1/json/itemLookup`（GET。`appid` 必須。`callback` なしで JSON が返る: `application/json`）
+- `itemcode`: 「ストアID_ストア商品コード」。v3 itemSearch の `code` をそのまま使う
+- `responsegroup`: small（既定）/ medium / large。large で `Caption`（商品説明）・`Abstract`・`SpAdditional`・`Additional1〜3`・`Inventories` などが返る
+- 利用制限: 1クエリ/秒（ページの記載）。後継（v2/v3）の記載はない
+- 実測（5minutes の商品1件）: itemSearch v3 の `description` は約70文字でサイズ表がなかったが、itemLookup の
+  `Caption`（約1,400文字）と `SpAdditional` にはサイズ表（ウエスト・股下・股上・渡り幅・裾幅）があった。
+  `Inventories` にはサイズ別の `SubCode`・オプション（サイズ名）・`Availability`・`Quantity` が入っていた（サイズ別在庫）
+- JSON は v1 categorySearch と同じく、配列ではなく数字キーのオブジェクト（`{"0": {...}, "_container": "..."}`）
+- 複数指定（2026-12-10 実測。仕様書には記載なし）: `itemcode` をカンマ区切りにすると 0件。
+  `itemcode=a&itemcode=b` のようにパラメータを繰り返すと、まとめて返る。50件指定しても返るのは **20件まで**
+  （`totalResultsReturned: 20`。large で約275KB・1.5秒）。20件とも Caption（サイズ表あり）と Inventories が入っていた
+
 
 ## セール情報（priceLabel 等）
 

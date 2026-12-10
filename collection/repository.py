@@ -52,6 +52,23 @@ class RawRow:
     fetched_at: datetime
 
 
+def detail_text(caption: str | None, sp: str | None, additional: str | None) -> str | None:
+    """商品詳細のうち加工に使う文章（SpAdditional は Caption と違うときだけ足す）。"""
+    parts: list[str] = []
+    for t in (caption, sp, additional):
+        if t and t.strip() and all(t.strip() != x for x in parts):
+            parts.append(t.strip())
+    return "<br>".join(parts) or None
+
+
+def with_details(hit: dict[str, Any], text: str | None) -> dict[str, Any]:
+    """RAW の hit の説明文に商品詳細の文章を足す（詳細がなければ hit のまま＝ハッシュも同じ）。"""
+    if not text:
+        return hit
+    desc = hit.get("description") or ""
+    return {**hit, "description": f"{desc}<br>{text}" if desc else text}
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -400,6 +417,118 @@ class CollectionRepository:
             return None
         return {"input_hash": row[0], "status": row[1], "value": row[2], "decided_by": row[3]}
 
+    # ------------------------------------------------------------ 商品詳細（itemLookup）
+    def detail_targets(
+        self, categories: list[str], limit: int, refetch_days: float
+    ) -> tuple[int, list[tuple[str, str, str]]]:
+        """商品詳細を取る商品: (件数, [(provider, product_id, itemcode)])。
+
+        - 掲載中で、実寸が取れていない（measurements_status <> found）、詳細がまだない商品
+        - 詳細を取ってから refetch_days たった商品（説明文・サイズ別在庫を新しくする。
+          実寸を詳細から読んだ商品も、保持期限で詳細が消える前に取り直す）
+        categories が空なら全カテゴリ。非表示ブランドは除く。
+        """
+        from app.storage.repository import NOT_HIDDEN
+
+        cond = f"""
+            FROM products p
+            JOIN raw_products r ON r.provider = p.source AND r.product_id = p.source_product_id
+            LEFT JOIN item_details d ON d.provider = r.provider AND d.product_id = r.product_id
+            WHERE (cardinality(%(cats)s::text[]) = 0 OR p.own_category_ids && %(cats)s::text[])
+              AND {NOT_HIDDEN}
+              AND ((d.product_id IS NULL
+                    AND coalesce(p.product->>'measurements_status', '') <> 'found')
+                   OR d.fetched_at < now() - make_interval(secs => %(secs)s))
+        """
+        args = {"cats": list(categories), "secs": refetch_days * 86400, "limit": limit}
+        with self.connect() as conn:
+            (total,) = conn.execute(f"SELECT count(*) {cond}", args).fetchone()  # noqa: S608
+            rows = conn.execute(
+                f"SELECT r.provider, r.product_id, r.external_product_code {cond} "  # noqa: S608
+                "ORDER BY d.fetched_at NULLS FIRST, r.provider, r.product_id LIMIT %(limit)s",
+                args,
+            ).fetchall()
+        return total, [tuple(r) for r in rows]
+
+    def save_details(self, rows: list[dict[str, Any]], fetched_at: datetime) -> list[tuple]:
+        """詳細とサイズ別在庫を保存する。文章が新しい・変わった商品を返す（加工し直す対象）。"""
+        changed = []
+        with self.connect() as conn, conn.transaction():
+            for r in rows:
+                key = (r["provider"], r["product_id"])
+                prev = conn.execute(
+                    "SELECT detail_hash FROM item_details WHERE provider = %s AND product_id = %s",
+                    key,
+                ).fetchone()
+                h = r.get("detail_hash")
+                conn.execute(
+                    """
+                    INSERT INTO item_details (provider, product_id, status, caption, sp_additional,
+                        additional, abstract, raw_json, detail_hash, fetched_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (provider, product_id) DO UPDATE SET status = EXCLUDED.status,
+                        caption = EXCLUDED.caption, sp_additional = EXCLUDED.sp_additional,
+                        additional = EXCLUDED.additional, abstract = EXCLUDED.abstract,
+                        raw_json = EXCLUDED.raw_json, detail_hash = EXCLUDED.detail_hash,
+                        fetched_at = EXCLUDED.fetched_at
+                    """,
+                    (
+                        *key,
+                        r["status"],
+                        r.get("caption"),
+                        r.get("sp_additional"),
+                        r.get("additional"),
+                        r.get("abstract"),
+                        Jsonb(r["raw_json"]) if r.get("raw_json") is not None else None,
+                        h,
+                        fetched_at,
+                    ),
+                )
+                conn.execute(
+                    "DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key
+                )
+                for z in r.get("sizes") or []:
+                    conn.execute(
+                        """
+                        INSERT INTO product_sizes (provider, product_id, sub_code, position,
+                            size_label, options, availability, quantity, fetched_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (provider, product_id, sub_code) DO NOTHING
+                        """,
+                        (
+                            *key,
+                            z["sub_code"],
+                            z["position"],
+                            z["size_label"],
+                            Jsonb(z["options"]),
+                            z["availability"],
+                            z["quantity"],
+                            fetched_at,
+                        ),
+                    )
+                if (prev[0] if prev else None) != h:
+                    changed.append(key)
+            if changed:
+                conn.execute(
+                    "UPDATE product_processing s SET needs_process = true "
+                    "FROM unnest(%s::text[], %s::text[]) k(src, sid) "
+                    "WHERE s.source = k.src AND s.source_product_id = k.sid",
+                    ([k[0] for k in changed], [k[1] for k in changed]),
+                )
+        return changed
+
+    def detail_texts(self, provider: str, ids: list[str]) -> dict[str, str]:
+        """{product_id: 加工に足す文章}（商品詳細があるものだけ）。"""
+        if not ids:
+            return {}
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT product_id, caption, sp_additional, additional FROM item_details "
+                "WHERE provider = %s AND product_id = ANY(%s) AND status = 'found'",
+                (provider, ids),
+            ).fetchall()
+        return {pid: t for pid, *parts in rows if (t := detail_text(*parts))}
+
     def raw_json(self, source: str, pid: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute(
@@ -407,6 +536,24 @@ class CollectionRepository:
                 (source, pid),
             ).fetchone()
         return row[0] if row else None
+
+    def measurement_counts(self, keys: list[tuple[str, str]]) -> dict[str, int]:
+        """商品の実寸の状態（processed / review / unknown …）ごとの件数。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT s.units -> 'measurements' ->> 'status', count(*) FROM product_processing s "
+                "JOIN unnest(%s::text[], %s::text[]) k(src, sid) "
+                "ON s.source = k.src AND s.source_product_id = k.sid GROUP BY 1",
+                ([k[0] for k in keys], [k[1] for k in keys]),
+            ).fetchall()
+        return {st or "none": n for st, n in rows}
+
+    def unit_hit(self, source: str, pid: str) -> dict[str, Any] | None:
+        """加工・判断に使う hit（RAW に商品詳細の文章を足したもの）。"""
+        hit = self.raw_json(source, pid)
+        if hit is None:
+            return None
+        return with_details(hit, self.detail_texts(source, [pid]).get(pid))
 
     def group_decision(self, a: str, b: str) -> tuple[str, str] | None:
         """(decision, decided_by)。a < b に並べ替えて引く。"""
@@ -436,6 +583,8 @@ class CollectionRepository:
             base = """
                 FROM product_processing s
                 JOIN raw_products r ON r.provider = s.source AND r.product_id = s.source_product_id
+                LEFT JOIN item_details d ON d.provider = r.provider
+                    AND d.product_id = r.product_id AND d.status = 'found'
                 CROSS JOIN unnest(%s::text[]) AS u(unit)
                 WHERE s.units -> u.unit ->> 'status' = 'review' AND s.publish
             """
@@ -443,11 +592,16 @@ class CollectionRepository:
             rows = conn.execute(
                 "SELECT s.source, s.source_product_id, u.unit, "
                 f"s.units -> u.unit ->> 'input_hash', "  # noqa: S608
-                f"r.raw_json, r.external_shop_id {base} "
+                f"r.raw_json, r.external_shop_id, d.caption, d.sp_additional, d.additional "
+                f"{base} "
                 "ORDER BY u.unit, s.source, s.source_product_id OFFSET %s LIMIT %s",
                 (list(units), offset, limit),
             ).fetchall()
-        return total, rows
+        # (source, pid, unit, input_hash, 商品詳細の文章を足した hit, shop)
+        return total, [
+            (src, pid, unit, h, with_details(hit, detail_text(cap, sp, add)), shop)
+            for src, pid, unit, h, hit, shop, cap, sp, add in rows
+        ]
 
     def unit_counts(self) -> dict[str, dict[str, int]]:
         with self.connect() as conn:
