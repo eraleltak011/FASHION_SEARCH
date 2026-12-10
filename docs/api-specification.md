@@ -141,3 +141,24 @@ hits[]:
 - `hits.code`: 加工せず `raw_products.external_product_code` に保存する。2026-12-10 時点の保存データ
   27,042件では、`code` は「<店舗ID>_<商品コード>」の形で、すべて異なっていた（仕様書に一意性の記載はない）。
   一意制約は (provider, 店舗ID, code)。商品ID（`source_product_id`）は従来どおり「<店舗ID>_<code>」
+
+## カラーミーショップの店舗ページ（2026-12-10 確認）
+
+API ではなく、公開されているページを読む（扱いは `docs/terms-of-use.md` の「カラーミーショップの店舗」）。
+確認日: 2026-12-10。SUNDAYS BEST・TROUPE・thread.・wax clothing・Fresno ほか16店舗のページで確認。
+
+| ページ | 内容 |
+|---|---|
+| `/sitemap.xml` | 全商品の `?pid=`（pid の昇順＝登録が古い順）。更新日時はない。新着は少し遅れて載る |
+| `/?mode=rss`・`/?mode=atom` | 新着15件。商品名・URL・説明文・サムネイル（価格はない） |
+| `/?mode=cate&cbid=<大>&csid=0&sort=n&page=N` | カテゴリ一覧。1ページ100件まで。pid・商品名・価格と「SOLD OUT」の表示 |
+| `/?pid=<pid>`（商品ページ） | `var Colorme = {...};` の JSON（下記）と、説明文・画像（HTML） |
+
+- 埋め込み JSON（`Colorme.product`）: `id`・`name`・`model_number`・`sales_price_including_tax`（税込）・
+  `stock_num`・`variants[]`（`option1_value`・`option2_value`・`stock_num`）・`category.id_big`。
+  `Colorme.inventory_control` は `option`（オプション別の在庫）/ `product`（商品単位）。ブランドの項目はない。
+- 説明文の枠はテンプレートで名前が違う: `product_exp`・`product__explain`・`p-product-explain__body`・
+  `product-order-exp` など。在庫切れの印も違う: `prd-lst-soldout`・`product-list__soldout`・`<a class="soldout">`。
+- 文字コードは EUC-JP の店が多い。
+- sitemap に商品がない店がある（INS ONLINE STORE・Auggie・VIOLA STELLA・C.E.L.STORE・FLAGS。原因は未確認）。
+  カテゴリ一覧を使うので、その店でも取れる見込み（未検証）。

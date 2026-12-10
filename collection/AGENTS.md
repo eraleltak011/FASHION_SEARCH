@@ -23,6 +23,18 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 ```
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
 
+## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
+```bash
+docker compose run --rm app python -m collection colorme --dry-run --shop cm-troupe  # 一覧だけ見て件数
+docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fresno   # 取得 → 加工 → 重複まとめ
+```
+- 店舗: `config/colorme_shops.yaml`（`enabled: false` で止める。RADICAL は AI 系クローラーを拒否しているので取らない）
+- 流れ: robots.txt → トップの大カテゴリ → カテゴリ一覧（`sort=n`。在庫切れの表示を読む）＋ RSS →
+  在庫ありの商品ページだけを新しい順に → RAW（`provider = colorme`）。カテゴリのリンクがない店は sitemap.xml
+- 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
+  `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
+- 取った商品ページの記録は `colorme_pages`（7日で削除）。オプション別の在庫は `product_sizes`
+
 ## 商品詳細（実寸が取れなかった商品だけ。商品コード検索 API itemLookup）
 ```bash
 docker compose run --rm app python -m collection details --dry-run   # API を呼ばずに対象件数

@@ -1,0 +1,207 @@
+"""カラーミーショップのページの読み取り（HTML・sitemap.xml）。ネットワークは使わない。
+
+- 商品ページには `var Colorme = {...};` の JSON が埋め込まれている（商品名・型番・税込価格・
+  オプションごとの在庫・カテゴリID）。説明文・画像は HTML 側（テンプレートによって枠の名前が違う）
+- 文字コードは EUC-JP の店が多い（Content-Type か <meta charset> を見る）
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Any
+
+PID_RE = re.compile(r"[?&]pid=(\d+)")
+CHARSET_RE = re.compile(rb"""<meta[^>]+charset=["']?([A-Za-z0-9_-]+)""", re.I)
+# 説明文の枠: class の単語が exp / explain / description で終わるもの（テンプレートごとに違う）
+# 例: product_exp / product__explain / p-product-explain__body / product-order-exp / description
+DESC_CLASS_RE = re.compile(r"(?:^|[-_])(?:exp|explain|description)(?:__body)?$")
+CATE_LINK_RE = re.compile(
+    r"mode=cate&(?:amp;)?cbid=(\d+)&(?:amp;)?csid=(\d+)[^>]*>\s*([^<]{1,60}?)\s*<"
+)
+BLOCK_END = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "dl", "dd", "dt", "table", "ul"}
+CELL_END = {"td", "th"}
+SKIP = {"script", "style", "noscript", "iframe", "svg", "button", "form", "select"}
+VOID = {"br", "img", "hr", "input", "meta", "link", "source", "wbr"}
+
+
+def decode(body: bytes, content_type: str | None = None) -> str:
+    """HTTP の Content-Type → <meta charset> → UTF-8 の順で文字コードを決める。"""
+    enc = None
+    if content_type and "charset=" in content_type.lower():
+        enc = content_type.lower().split("charset=")[-1].split(";")[0].strip().strip("\"'")
+    if not enc and (m := CHARSET_RE.search(body[:4096])):
+        enc = m.group(1).decode("ascii", "ignore")
+    try:
+        return body.decode(enc or "utf-8", errors="replace")
+    except LookupError:
+        return body.decode("utf-8", errors="replace")
+
+
+def sitemap_pids(xml: str) -> list[str]:
+    """sitemap.xml の商品URL（?pid=）の商品ID。重複を除いて出てきた順。"""
+    seen: dict[str, None] = {}
+    for loc in re.findall(r"<loc>\s*([^<]+?)\s*</loc>", xml):
+        if "mode=srh" in loc:
+            continue
+        if m := PID_RE.search(loc.replace("&amp;", "&")):
+            seen.setdefault(m.group(1), None)
+    return list(seen)
+
+
+# 一覧の在庫切れ表示（テンプレートで違う: prd-lst-soldout / product-list__soldout / 「SOLD OUT」）
+SOLDOUT_RE = re.compile(r"""class=["'][^"']*sold[-_ ]?out|SOLD\s*OUT|売り切れ|在庫切れ""", re.I)
+
+
+def top_categories(html: str) -> dict[str, str]:
+    """ページ内の大カテゴリのリンク {cbid: 名前}（csid=0）。"""
+    cats: dict[str, str] = {}
+    for big, small, name in CATE_LINK_RE.findall(html):
+        if small == "0" and name.strip():
+            cats.setdefault(big, name.strip())
+    return cats
+
+
+def listing(html: str) -> list[tuple[str, bool]]:
+    """カテゴリ一覧（?mode=cate）→ [(pid, 在庫切れか)]。
+
+    商品ごとに、pid が最初に出るタグから次の商品の pid のタグの手前までを1つの枠とみなし、
+    枠の中に在庫切れの表示があれば在庫切れ。表示がなければ在庫あり（商品ページで確かめる）。
+    """
+    text = html.replace("&amp;", "&")
+    firsts: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for m in PID_RE.finditer(text):
+        if m.group(1) not in seen:
+            seen.add(m.group(1))
+            # 枠の始まりは pid を含むタグの先頭（<a class="soldout" href="?pid=.."> のように
+            # 在庫切れの印がリンクのタグ自体に付くテンプレートがある）
+            firsts.append((max(0, text.rfind("<", 0, m.start())), m.group(1)))
+    out = []
+    for i, (pos, pid) in enumerate(firsts):
+        end = firsts[i + 1][0] if i + 1 < len(firsts) else min(len(text), pos + 3000)
+        out.append((pid, bool(SOLDOUT_RE.search(text[pos:end]))))
+    return out
+
+
+def feed_pids(xml: str) -> list[str]:
+    """RSS（?mode=rss）・Atom の商品ID。sitemap.xml より新着が早く載る。"""
+    return list(dict.fromkeys(PID_RE.findall(xml.replace("&amp;", "&"))))
+
+
+def colorme_json(html: str) -> dict[str, Any] | None:
+    i = html.find("var Colorme = ")
+    if i < 0:
+        return None
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(html[i + len("var Colorme = ") :])
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+class _DescParser(HTMLParser):
+    """説明文の枠（DESC_CLASS_RE）の中の文字。改行は <br>、表のセルは2つの空白で区切る。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.blocks: list[str] = []
+        self.depth = 0  # 説明文の枠の中での深さ（0 = 枠の外）
+        self.skip = 0
+        self.buf: list[str] = []
+        self.meta: dict[str, str] = {}
+        self.title: list[str] = []
+        self.in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        if tag == "meta" and (k := a.get("property") or a.get("name")) and "content" in a:
+            self.meta.setdefault(k.lower(), a["content"])
+        if tag == "title":
+            self.in_title = True
+        if tag in VOID:
+            if self.depth and tag == "br":
+                self.buf.append("<br>")
+            return
+        if self.depth:
+            self.depth += 1
+            if tag in SKIP:
+                self.skip += 1
+            return
+        if any(DESC_CLASS_RE.search(c) for c in a.get("class", "").split()):
+            self.depth, self.buf = 1, []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self.in_title = False
+        if not self.depth or tag in VOID:
+            return
+        if tag in SKIP and self.skip:
+            self.skip -= 1
+        if tag in CELL_END:
+            self.buf.append("  ")
+        elif tag in BLOCK_END:
+            self.buf.append("<br>")
+        self.depth -= 1
+        if self.depth == 0:
+            text = re.sub(r"(?:\s*<br>\s*){3,}", "<br><br>", "".join(self.buf)).strip()
+            text = re.sub(r"^(?:<br>\s*)+|(?:\s*<br>)+$", "", text)
+            if text:
+                self.blocks.append(text)
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self.title.append(data)
+        if self.depth and not self.skip:
+            self.buf.append(re.sub(r"[ \t\r\n　]+", " ", data))
+
+
+@dataclass
+class ProductPage:
+    pid: str
+    data: dict[str, Any]  # var Colorme の product
+    inventory_control: str | None
+    description: str | None
+    image_url: str | None
+    title: str | None
+    # ページ内のカテゴリリンク {cbid: 名前}
+    categories: dict[str, str] = field(default_factory=dict)
+
+
+def parse_product(html: str) -> ProductPage | None:
+    """商品ページ → ProductPage。埋め込み JSON がない（商品ページでない・削除済み）なら None。"""
+    obj = colorme_json(html)
+    product = (obj or {}).get("product")
+    if not isinstance(product, dict) or product.get("id") is None:
+        return None
+    p = _DescParser()
+    p.feed(html)
+    p.close()
+    # PC用・スマホ用で同じ枠が2つある店もあるので、いちばん長いものを使う
+    desc = max(p.blocks, key=len) if p.blocks else None
+    cats: dict[str, str] = {}
+    for big, small, name in CATE_LINK_RE.findall(html):
+        if small == "0" and name.strip():
+            cats.setdefault(big, name.strip())
+    title = "".join(p.title).strip() or None
+    return ProductPage(
+        pid=str(product["id"]),
+        data=product,
+        inventory_control=(obj or {}).get("inventory_control"),
+        description=desc,
+        image_url=p.meta.get("og:image") or None,
+        title=title,
+        categories=cats,
+    )
+
+
+def page_title(html: str) -> str | None:
+    """カテゴリページなどの <title>（「名前 - ショップ名」の前半）。"""
+    m = re.search(r"<title[^>]*>([^<]*)</title>", html, re.I | re.S)
+    if not m:
+        return None
+    t = re.sub(r"\s+", " ", m.group(1)).strip()
+    t = re.split(r"\s+[-|｜]\s+", t)[0].strip()
+    return t or None

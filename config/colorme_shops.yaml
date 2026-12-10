@@ -1,0 +1,39 @@
+# カラーミーショップの店舗（python -m collection colorme）。Yahoo! の収集（config/shops.yaml）とは別。
+# 2026-12-10 ユーザー判断:
+#   - 商品ページの HTML を取得してよい（robots.txt に従う。ショップ内検索 ?mode=srh は使わない）
+#   - 同じ店舗へは1秒間隔、店舗ごとに並列（カラーミーの利用規約・robots.txt に頻度の指定はない）
+#   - 保持は Yahoo! と同じ7日
+# condition: 新品(new)・中古(used)。ページからは分からないので店舗ごとに書く（未確認は new のまま。要確認）
+settings:
+  user_agent: "fashion-search-personal/0.1 (non-commercial; low-rate)"
+  min_interval_sec: 1.0   # 同じ店舗へのリクエストの間隔（1秒未満にはできない）
+  max_parallel: 4         # 同時に取る店舗の数
+  refetch_days: 5         # 取ってからこの日数で取り直す（保持期限7日より前）
+  max_pages_per_shop: 3000  # 1回の実行で1店舗から取る商品ページの上限
+  max_list_pages: 50        # 1カテゴリで見る一覧のページ数の上限（1ページ100件）
+  # 商品の選び方（2026-12-10 ユーザー判断）: カテゴリ一覧（sort=n）で在庫ありの商品だけを、
+  # pid の大きい順（新しい順）に取る。在庫切れは商品ページを取らない
+shops:
+  - {id: cm-sundaysbest, name: SUNDAYS BEST, url: "https://shop.thesundaysbest.com/", condition: new}
+  - {id: cm-troupe, name: TROUPE, url: "https://shop.troupe-web.com/", condition: new}
+  - {id: cm-specs, name: SPECS, url: "https://specs03.shop-pro.jp/", condition: new}
+  - {id: cm-happygolucky, name: H-L, url: "https://happygolucky.shop-pro.jp/", condition: new}
+  - {id: cm-insonlinestore, name: INS ONLINE STORE, url: "https://insonlinestore.shop-pro.jp/", condition: new}
+  - {id: cm-auggie, name: Auggie, url: "https://auggie.shop-pro.jp/", condition: new}
+  - {id: cm-thread, name: thread., url: "https://threadweb.jp/", condition: new}
+  - {id: cm-huuku, name: HUUKU, url: "https://huuku.shop-pro.jp/", condition: new}
+  - {id: cm-imazine, name: "IMA:ZINE", url: "https://imazine.online/", condition: new}
+  - {id: cm-violastella, name: VIOLA STELLA, url: "https://violastella.shop-pro.jp/", condition: new}
+  - {id: cm-revolution, name: Revolution, url: "https://revolution02.shop-pro.jp/", condition: new}
+  - {id: cm-celstore, name: C.E.L.STORE, url: "https://celstore.shop-pro.jp/", condition: new}
+  - {id: cm-indigo, name: INDIGO, url: "https://indigo1998.shop-pro.jp/", condition: new}
+  - {id: cm-address, name: ADDRESS, url: "https://address-jp.shop-pro.jp/", condition: new}
+  - {id: cm-encinitas, name: Encinitas, url: "https://encinitas.shop-pro.jp/", condition: new}
+  - {id: cm-seltie, name: Seltie, url: "https://seltie-shopping.com/", condition: new}
+  - {id: cm-rareoftheloop, name: RARE OF THE LOOP, url: "https://rareoftheloop.shop-pro.jp/", condition: new}
+  - {id: cm-kiretto, name: kiretto-v, url: "https://kiretto.shop-pro.jp/", condition: new}
+  - {id: cm-wax, name: wax clothing, url: "https://shop.waxkanazawa.com/", condition: new}
+  - {id: cm-fresno, name: Fresno, url: "https://fresno-store.jp/", condition: new}
+  - {id: cm-flags, name: FLAGS, url: "https://bethel-by.com/", condition: new}
+  # robots.txt が ClaudeBot・anthropic-ai などの AI 系クローラーにサイト全体を禁止（2026-12-10 確認）→ 取らない
+  - {id: cm-radical, name: RADICAL, url: "https://radical-vintage.com/", enabled: false, condition: used}

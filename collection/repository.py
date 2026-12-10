@@ -434,7 +434,8 @@ class CollectionRepository:
             FROM products p
             JOIN raw_products r ON r.provider = p.source AND r.product_id = p.source_product_id
             LEFT JOIN item_details d ON d.provider = r.provider AND d.product_id = r.product_id
-            WHERE (cardinality(%(cats)s::text[]) = 0 OR p.own_category_ids && %(cats)s::text[])
+            WHERE r.provider = 'yahoo'  -- 商品詳細 API は Yahoo! の商品だけ
+              AND (cardinality(%(cats)s::text[]) = 0 OR p.own_category_ids && %(cats)s::text[])
               AND {NOT_HIDDEN}
               AND ((d.product_id IS NULL
                     AND coalesce(p.product->>'measurements_status', '') <> 'found')

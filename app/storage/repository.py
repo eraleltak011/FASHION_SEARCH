@@ -589,6 +589,7 @@ class Repository:
         )
         counts["item_details"] = run(f"DELETE FROM item_details t WHERE {detail_gone}", cutoff)  # noqa: S608
         counts["product_sizes"] = run(f"DELETE FROM product_sizes t WHERE {detail_gone}", cutoff)  # noqa: S608
+        counts["colorme_pages"] = run("DELETE FROM colorme_pages WHERE checked_at < %s", cutoff)
         # 旧データ（raw_hit）: 取得から保持期限を過ぎたら空にする（加工済みの行が新しい取得で
         # 残っていても、古い raw_hit を期限より長く持たない）。移行の clear-raw-hit とは別
         counts["legacy_raw_hit"] = run(

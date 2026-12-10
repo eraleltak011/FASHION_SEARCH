@@ -1,0 +1,379 @@
+"""カラーミーショップの収集（python -m collection colorme）。
+
+流れ（店舗ごと。店舗どうしは並列、店舗の中は直列）:
+1. robots.txt → トップページの大カテゴリ → カテゴリ一覧（?mode=cate&sort=n&page=N。100件/ページ）
+   一覧に pid と「SOLD OUT」の表示があるので、在庫ありの商品が少ないリクエストで分かる
+   （2026-12-10 ユーザーの実測: 商品ページを全部取ると約1,950回、一覧なら約23回）
+   + RSS（?mode=rss。一覧・sitemap より早く載る新着15件）
+   カテゴリのリンクがない店だけ sitemap.xml（全商品。pid の昇順＝登録が古い順）を使う
+2. 在庫ありの商品のうち、まだ見ていない・refetch_days たったものを pid の大きい順（新しい順）に
+   1件ずつ取り、埋め込み JSON と説明文を読む。在庫切れは商品ページを取らない
+   （保存済みで在庫ありだった商品が一覧で在庫切れになったときだけ取り直して、在庫を更新する）
+3. Yahoo! と同じ形の hit にして RAW（raw_products, provider = colorme）へ。加工・重複まとめは共通
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+from psycopg.types.json import Jsonb
+
+from app.masters import Masters
+from collection.colorme.convert import size_rows, to_hit
+from collection.colorme.fetcher import BlockedError, ShopFetcher
+from collection.colorme.parser import (
+    feed_pids,
+    listing,
+    page_title,
+    parse_product,
+    sitemap_pids,
+    top_categories,
+)
+from collection.config import CONFIG_DIR, ConfigError
+from collection.processors.common import raw_row_from_hit
+from collection.repository import CollectionRepository
+
+logger = logging.getLogger(__name__)
+PROVIDER = "colorme"
+BATCH = 20
+
+
+@dataclass(frozen=True)
+class ColormeShop:
+    id: str
+    name: str
+    url: str
+    enabled: bool = True
+    condition: str | None = "new"
+
+
+@dataclass(frozen=True)
+class ColormeConfig:
+    shops: tuple[ColormeShop, ...]
+    user_agent: str
+    min_interval_sec: float = 1.0
+    max_parallel: int = 4
+    refetch_days: float = 5.0
+    max_pages_per_shop: int = 3000
+    max_list_pages: int = 50  # 1カテゴリで見る一覧のページ数の上限（100件 × 50）
+
+    def select(self, ids: list[str] | None) -> list[ColormeShop]:
+        if not ids:
+            return [s for s in self.shops if s.enabled]
+        known = {s.id: s for s in self.shops}
+        unknown = [i for i in ids if i not in known]
+        if unknown:
+            raise ConfigError(f"config/colorme_shops.yaml にない店舗: {', '.join(unknown)}")
+        off = [i for i in ids if not known[i].enabled]
+        if off:
+            raise ConfigError(f"enabled: false の店舗は取れません: {', '.join(off)}")
+        return [known[i] for i in ids]
+
+
+def load_colorme_config(config_dir: Path = CONFIG_DIR) -> ColormeConfig:
+    doc = yaml.safe_load((config_dir / "colorme_shops.yaml").read_text(encoding="utf-8")) or {}
+    st = doc.get("settings") or {}
+    shops = []
+    for s in doc.get("shops") or []:
+        if not s.get("id") or not s.get("url", "").startswith("https://"):
+            raise ConfigError(f"colorme_shops.yaml の店舗に id と https の url が必要です: {s}")
+        cond = s.get("condition", "new")
+        shops.append(
+            ColormeShop(
+                id=str(s["id"]),
+                name=str(s.get("name") or s["id"]),
+                url=str(s["url"]),
+                enabled=bool(s.get("enabled", True)),
+                condition=cond if cond in ("new", "used") else None,
+            )
+        )
+    if len({s.id for s in shops}) != len(shops):
+        raise ConfigError("colorme_shops.yaml の id が重複しています")
+    return ColormeConfig(
+        shops=tuple(shops),
+        user_agent=str(st.get("user_agent") or "fashion-search-personal/0.1"),
+        min_interval_sec=max(1.0, float(st.get("min_interval_sec", 1.0))),
+        max_parallel=max(1, int(st.get("max_parallel", 4))),
+        refetch_days=float(st.get("refetch_days", 5)),
+        max_pages_per_shop=max(1, int(st.get("max_pages_per_shop", 3000))),
+        max_list_pages=max(1, int(st.get("max_list_pages", 50))),
+    )
+
+
+# ---------------------------------------------------------------------- DB
+class ColormeStore:
+    def __init__(self, db: CollectionRepository) -> None:
+        self.db = db
+
+    def due(self, shop_id: str, pids: list[str], refetch_days: float, limit: int) -> list[str]:
+        """見たことがない・refetch_days より前に見た商品（未取得が先。pid の大きい順）。"""
+        if not pids:
+            return []
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT k.pid FROM unnest(%s::text[]) AS k(pid)
+                LEFT JOIN colorme_pages c ON c.shop_id = %s AND c.pid = k.pid
+                WHERE c.pid IS NULL OR c.checked_at < now() - make_interval(secs => %s)
+                ORDER BY c.checked_at IS NOT NULL, length(k.pid) DESC, k.pid DESC LIMIT %s
+                """,
+                (pids, shop_id, refetch_days * 86400, limit),
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def count_due(self, shop_id: str, pids: list[str], refetch_days: float) -> int:
+        return len(self.due(shop_id, pids, refetch_days, len(pids) or 1))
+
+    def stored_in_stock(self, shop_id: str, pids: list[str]) -> list[str]:
+        """保存済みで在庫ありになっている商品（一覧で在庫切れになったら取り直す）。"""
+        if not pids:
+            return []
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT external_product_code FROM raw_products WHERE provider = %s "
+                "AND external_shop_id = %s AND external_product_code = ANY(%s) AND in_stock",
+                (PROVIDER, shop_id, pids),
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def save(self, shop_id: str, results: list[tuple[str, str, dict | None, list]]) -> None:
+        """results: [(pid, status, RAW の行 or None, オプション別在庫)]"""
+        now = datetime.now(UTC)
+        rows = [r for _, _, r, _ in results if r is not None]
+        if rows:
+            self.db.upsert_raw(PROVIDER, rows)
+        with self.db.connect() as conn, conn.transaction():
+            for pid, status, row, sizes in results:
+                conn.execute(
+                    "INSERT INTO colorme_pages (shop_id, pid, status, checked_at) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT (shop_id, pid) DO UPDATE "
+                    "SET status = EXCLUDED.status, checked_at = EXCLUDED.checked_at",
+                    (shop_id, pid, status, now),
+                )
+                if row is None:
+                    continue
+                key = (PROVIDER, row["product_id"])
+                conn.execute(
+                    "DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key
+                )
+                for z in sizes:
+                    conn.execute(
+                        """
+                        INSERT INTO product_sizes (provider, product_id, sub_code, position,
+                            size_label, options, availability, quantity, fetched_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (provider, product_id, sub_code) DO NOTHING
+                        """,
+                        (
+                            *key,
+                            z["sub_code"],
+                            z["position"],
+                            z["size_label"],
+                            Jsonb(z["options"]),
+                            z["availability"],
+                            z["quantity"],
+                            row["fetched_at"],
+                        ),
+                    )
+
+
+# ---------------------------------------------------------------------- 収集
+@dataclass
+class ShopResult:
+    shop: str
+    status: str = "completed"  # completed / blocked / failed
+    source: str = "listing"  # listing（カテゴリ一覧）/ sitemap（カテゴリのリンクがない店）
+    categories: int = 0
+    list_pages: int = 0
+    listed: int = 0  # 一覧・sitemap にあった商品
+    sold_out: int = 0  # そのうち一覧で在庫切れ（商品ページは取らない）
+    sitemap: int = 0
+    rss_only: int = 0  # 一覧・sitemap にまだ載っていない新着（RSS だけにある）
+    refresh: int = 0  # 保存済みで在庫ありだったが一覧で在庫切れ → 取り直した
+    due: int = 0
+    fetched: int = 0
+    stored: int = 0
+    requests: int = 0
+    pages: Counter = field(default_factory=Counter)
+    reason: str | None = None
+    keys: list[tuple[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        d = {
+            "shop": self.shop,
+            "status": self.status,
+            "source": self.source,
+            "categories": self.categories,
+            "list_pages": self.list_pages,
+            "listed": self.listed,
+            "sold_out": self.sold_out,
+            "rss_only": self.rss_only,
+            "refresh": self.refresh,
+            "due": self.due,
+            "fetched": self.fetched,
+            "stored": self.stored,
+            "requests": self.requests,
+            "pages": dict(self.pages),
+        }
+        if self.reason:
+            d["reason"] = self.reason
+        return d
+
+
+class ShopCollector:
+    def __init__(
+        self,
+        shop: ColormeShop,
+        cfg: ColormeConfig,
+        store: ColormeStore,
+        masters: Masters | None,
+        fetcher: ShopFetcher | None = None,
+    ) -> None:
+        self.shop = shop
+        self.cfg = cfg
+        self.store = store
+        self.masters = masters
+        self.fetcher = fetcher or ShopFetcher(
+            shop.url, user_agent=cfg.user_agent, min_interval=cfg.min_interval_sec
+        )
+        self.categories: dict[str, str | None] = {}
+        self.result = ShopResult(shop.id)
+
+    def run(self, limit: int | None = None, *, dry_run: bool = False) -> ShopResult:
+        res = self.result
+        try:
+            self.fetcher.load_robots()
+            sold = self._listed()  # {pid: 在庫切れか（None = 分からない）}
+            rss = self.fetcher.get("/?mode=rss")
+            new = [p for p in feed_pids(rss.text) if p not in sold] if rss.status == 200 else []
+            res.rss_only = len(new)
+            sold.update(dict.fromkeys(new))
+            res.listed = len(sold) - len(new)
+            res.sold_out = sum(1 for v in sold.values() if v)
+            candidates = [p for p, v in sold.items() if not v]
+            gone = self.store.stored_in_stock(self.shop.id, [p for p, v in sold.items() if v])
+            res.refresh = len(gone)
+            n = min(limit or self.cfg.max_pages_per_shop, self.cfg.max_pages_per_shop)
+            if dry_run:
+                res.due = self.store.count_due(self.shop.id, candidates, self.cfg.refetch_days)
+                return res
+            due = self.store.due(self.shop.id, candidates, self.cfg.refetch_days, n)
+            due += [p for p in gone if p not in set(due)][: max(0, n - len(due))]
+            res.due = len(due)
+            batch: list[tuple[str, str, dict | None, list]] = []
+            for pid in due:
+                batch.append(self._fetch(pid))
+                if len(batch) >= BATCH:
+                    self._flush(batch)
+                    batch = []
+            self._flush(batch)
+        except BlockedError as e:
+            res.status, res.reason = "blocked", str(e)
+        except Exception as e:  # noqa: BLE001  店舗ごとに止めて、ほかの店舗は続ける
+            res.status, res.reason = "failed", type(e).__name__
+            logger.exception("colorme %s failed", self.shop.id)
+        finally:
+            res.requests = self.fetcher.requests
+            self.fetcher.close()
+        return res
+
+    def _listed(self) -> dict[str, bool | None]:
+        """カテゴリ一覧から {pid: 在庫切れか}。カテゴリのリンクがなければ sitemap（在庫は不明）。"""
+        res = self.result
+        top = self.fetcher.get("/")
+        cats = top_categories(top.text) if top.status == 200 else {}
+        res.categories = len(cats)
+        if not cats:
+            res.source = "sitemap"
+            sm = self.fetcher.get("/sitemap.xml")
+            pids = sitemap_pids(sm.text) if sm.status == 200 else []
+            res.sitemap = len(pids)
+            return dict.fromkeys(pids)
+        sold: dict[str, bool | None] = {}
+        for cbid, name in cats.items():
+            self.categories.setdefault(cbid, name)
+            seen: set[str] = set()
+            for page in range(1, self.cfg.max_list_pages + 1):
+                r = self.fetcher.get(f"/?mode=cate&cbid={cbid}&csid=0&sort=n&page={page}")
+                res.list_pages += 1
+                found = listing(r.text) if r.status == 200 else []
+                items = [(p, s) for p, s in found if p not in seen]
+                if not items:
+                    break
+                for pid, s in items:
+                    seen.add(pid)
+                    # 複数のカテゴリに載る商品は、どこかで在庫ありなら在庫あり
+                    sold[pid] = s if pid not in sold else (sold[pid] and s)
+        return sold
+
+    def _flush(self, batch: list[tuple[str, str, dict | None, list]]) -> None:
+        if not batch:
+            return
+        self.store.save(self.shop.id, batch)
+        for _, _, row, _ in batch:
+            if row is not None:
+                self.result.stored += 1
+                self.result.keys.append((PROVIDER, row["product_id"]))
+
+    def _category(self, cbid: str | None, page_links: dict[str, str]) -> str | None:
+        if not cbid or cbid == "0":
+            return None
+        if cbid in page_links:
+            self.categories.setdefault(cbid, page_links[cbid])
+        if cbid not in self.categories:
+            r = self.fetcher.get(f"/?mode=cate&cbid={cbid}&csid=0")
+            self.categories[cbid] = page_title(r.text) if r.status == 200 else None
+        return self.categories[cbid]
+
+    def _fetch(self, pid: str) -> tuple[str, str, dict | None, list]:
+        r = self.fetcher.get(f"/?pid={pid}")
+        self.result.fetched += 1
+        if r.status != 200:
+            self.result.pages["not_found" if r.status in (404, 410) else f"http_{r.status}"] += 1
+            return pid, "not_found", None, []
+        page = parse_product(r.text)
+        if page is None:
+            self.result.pages["no_data"] += 1
+            return pid, "no_data", None, []
+        cbid = str((page.data.get("category") or {}).get("id_big") or "")
+        hit = to_hit(
+            page,
+            seller_id=self.shop.id,
+            shop_name=self.shop.name,
+            base_url=self.shop.url,
+            condition=self.shop.condition,
+            category_name=self._category(cbid, page.categories),
+            masters=self.masters,
+        )
+        row = raw_row_from_hit(hit, datetime.now(UTC))
+        if row is None:
+            self.result.pages["no_data"] += 1
+            return pid, "no_data", None, []
+        self.result.pages["stored"] += 1
+        return pid, "stored", row, size_rows(page)
+
+
+def collect(
+    db: CollectionRepository,
+    cfg: ColormeConfig,
+    shops: list[ColormeShop],
+    masters: Masters | None,
+    *,
+    limit: int | None = None,
+    dry_run: bool = False,
+) -> list[ShopResult]:
+    """店舗ごとに並列（max_parallel まで）。店舗の中は直列で min_interval_sec 以上あける。"""
+    store = ColormeStore(db)
+
+    def one(shop: ColormeShop) -> ShopResult:
+        return ShopCollector(shop, cfg, store, masters).run(limit, dry_run=dry_run)
+
+    with ThreadPoolExecutor(max_workers=min(cfg.max_parallel, max(1, len(shops)))) as ex:
+        return list(ex.map(one, shops))

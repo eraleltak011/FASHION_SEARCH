@@ -6,6 +6,8 @@
   process [--all]           未加工・変更分の機械加工（--all は全件）
   group [--force]           重複まとめ
   run [--shop ID ...]       collect → process → group
+  colorme [--shop ID ...] [--limit N] [--dry-run]  カラーミーショップの店舗の商品ページを取る
+                            （config/colorme_shops.yaml。店舗ごとに並列・同じ店舗へは1秒以上あける）
   details [--limit N] [--dry-run]  実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫）を取る
                             （商品コード検索 API。20件で1リクエスト。対象は config の details）
   review list|apply|status|summary  LLM・人の判断（summary は判断待ちを種類・理由・店舗ごとに集計）
@@ -45,6 +47,8 @@ from collection.collectors.planner import (
 )
 from collection.collectors.rate_limit import LockedError, interval_sec
 from collection.collectors.yahoo import Collector, CollectStats, StopCollection
+from collection.colorme.collector import collect as colorme_collect
+from collection.colorme.collector import load_colorme_config
 from collection.config import ConfigError, ShopPolicy
 from collection.context import Context, open_context
 from collection.grouping import run_grouping
@@ -79,6 +83,10 @@ def _parser() -> argparse.ArgumentParser:
         c.add_argument("--shop", nargs="*", help="店舗ID（省略時は有効な全店舗）")
         c.add_argument("--force", action="store_true", help="interval_hours を無視する")
     sub.add_parser("resume")
+    cm = sub.add_parser("colorme")
+    cm.add_argument("--shop", nargs="*", help="店舗ID（省略時は enabled の全店舗）")
+    cm.add_argument("--limit", type=int, help="1店舗あたりの商品ページの上限")
+    cm.add_argument("--dry-run", action="store_true", help="robots と sitemap だけで件数")
     dt = sub.add_parser("details")
     dt.add_argument("--limit", type=int, help="最大件数（既定は config の details.max_items）")
     dt.add_argument("--dry-run", action="store_true", help="API を呼ばずに対象の件数だけ")
@@ -133,7 +141,7 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
-GATED = ("collect", "run", "resume", "details", "process", "ingest-raw")
+GATED = ("collect", "run", "resume", "details", "colorme", "process", "ingest-raw")
 
 
 def require_backup(ctx: Context, max_age_hours: float) -> dict[str, Any]:
@@ -265,6 +273,31 @@ def do_details(ctx: Context, limit: int | None) -> tuple[int, dict]:
     if code == 4:
         result["next"] = "認証エラー（401/403）。Client ID・利用上限を確認するまで再実行しない"
     return code, result
+
+
+def do_colorme(
+    ctx: Context,
+    shop_ids: list[str] | None,
+    limit: int | None,
+    dry_run: bool,
+) -> dict:
+    """カラーミーの店舗を取り、取れた商品だけ加工する（重複まとめは group で）。"""
+    from app.masters import load_masters
+    from collection.config import CONFIG_DIR
+
+    cfg = load_colorme_config()
+    shops = cfg.select(shop_ids)
+    results = colorme_collect(
+        ctx.db, cfg, shops, load_masters(CONFIG_DIR), limit=limit, dry_run=dry_run
+    )
+    out_: dict[str, Any] = {"shops": [r.as_dict() for r in results]}
+    if not dry_run:
+        keys = [k for r in results for k in r.keys]
+        out_["stored"] = len(keys)
+        if keys:
+            out_["process"] = do_process(ctx, keys=keys)
+            out_["group"] = run_grouping(ctx.repo, ctx.db)
+    return out_
 
 
 def do_process(ctx: Context, *, force: bool = False, limit: int | None = None, keys=None) -> dict:
@@ -473,6 +506,9 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             return code
         if cmd == "process":
             out(do_process(ctx, force=args.all, limit=args.limit))
+            return 0
+        if cmd == "colorme":
+            out(do_colorme(ctx, args.shop, args.limit, args.dry_run))
             return 0
         if cmd == "details":
             code, result = do_details(ctx, args.limit)

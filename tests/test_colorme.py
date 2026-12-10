@@ -1,0 +1,227 @@
+"""カラーミーショップの収集のテスト。実サイトには繋がない（respx と架空のページ）。"""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+import respx
+
+from collection.colorme.collector import (
+    ColormeConfig,
+    ColormeShop,
+    ColormeStore,
+    ShopCollector,
+)
+from collection.colorme.convert import in_stock, size_rows, to_hit
+from collection.colorme.fetcher import BlockedError, ShopFetcher
+from collection.colorme.parser import decode, listing, parse_product, sitemap_pids
+from collection.processors.common import raw_row_from_hit
+from collection.repository import CollectionRepository
+
+BASE = "https://shop.example-colorme.test"
+ROBOTS = """User-agent: *
+Disallow: /cart/
+
+User-agent: ClaudeBot
+Disallow: /cart/
+Disallow: /*?mode=srh
+"""
+
+
+def product_html(pid: int, name: str, *, stocks=(0, 2), control="option", desc=None) -> str:
+    data = {
+        "page": "product",
+        "inventory_control": control,
+        "product": {
+            "id": pid,
+            "name": name,
+            "model_number": "T-001",
+            "stock_num": sum(stocks),
+            "sales_price": 10000,
+            "sales_price_including_tax": 11000,
+            "variants": [
+                {"id": i + 1, "option1_value": s, "option2_value": "", "stock_num": n}
+                for i, (s, n) in enumerate(zip(("S", "M"), stocks, strict=False))
+            ],
+            "category": {"id_big": 501, "id_small": 0},
+        },
+    }
+    desc = desc or "ウエスト 80cm 股下 75cm<br>素材：コットン100%"
+    return f"""<html><head><meta charset="EUC-JP"><title>{name} - テスト店</title>
+<meta property="og:image" content="https://img.example/{pid}.jpg"></head><body>
+<nav><a href="/?mode=cate&cbid=501&csid=0">PANTS</a></nav>
+<div class="product__explain"><p>架空のパンツです。</p><p>{desc}</p>
+<script>var x = 1;</script></div>
+<script>var Colorme = {json.dumps(data)};</script></body></html>"""
+
+
+def sitemap(*pids: int) -> str:
+    locs = "".join(f"<url><loc>{BASE}/?pid={p}</loc></url>" for p in pids)
+    return f"<urlset>{locs}<url><loc>{BASE}/?mode=cate&amp;cbid=501&amp;csid=0</loc></url></urlset>"
+
+
+CFG = ColormeConfig(shops=(), user_agent="test-agent", min_interval_sec=1.0, max_parallel=1)
+SHOP = ColormeShop(id="cm-test", name="テスト店", url=BASE + "/")
+
+
+def fetcher() -> ShopFetcher:
+    return ShopFetcher(BASE, user_agent="test-agent", sleep=lambda _: None, backoff=0.0)
+
+
+def test_parse_product_and_hit():
+    html = product_html(10, "<font color=red>SALE</font>テスト イージーパンツ")
+    page = parse_product(decode(html.encode("euc-jp"), "text/html; charset=EUC-JP"))
+    assert page is not None and page.pid == "10"
+    assert "ウエスト 80cm" in page.description and "var x" not in page.description
+    assert page.categories == {"501": "PANTS"} and page.image_url.endswith("/10.jpg")
+    assert in_stock(page) is True
+    assert [(r["options"], r["availability"]) for r in size_rows(page)] == [
+        ({"option1_value": "S"}, "outofstock"),
+        ({"option1_value": "M"}, "instock"),
+    ]
+    hit = to_hit(page, seller_id="cm-test", shop_name="テスト店", base_url=BASE + "/",
+                 condition="new", category_name="Pants(パンツ)")  # fmt: skip
+    assert hit["name"] == "SALEテスト イージーパンツ" and hit["price"] == 11000
+    assert hit["url"] == f"{BASE}/?pid=10"
+    row = raw_row_from_hit(hit, __import__("datetime").datetime.now())
+    assert row["product_id"] == "cm-test_10" and row["genre_name"] == "Pants(パンツ)"
+    # 「ALL」のような服の種類でないカテゴリ名はジャンルにしない（「服以外」と判定されないように）
+    other = to_hit(page, seller_id="cm-test", shop_name="t", base_url=BASE, condition="new",
+                   category_name="ALL")  # fmt: skip
+    assert other["genreCategory"] is None
+    # 在庫管理なしは不明（推測しない）
+    page.inventory_control = None
+    assert in_stock(page) is None and size_rows(page) == []
+
+
+def test_sitemap_pids_and_missing_json():
+    assert sitemap_pids(sitemap(3, 1, 3)) == ["3", "1"]
+    assert parse_product("<html>商品ではない</html>") is None
+
+
+@respx.mock
+def test_robots_blocks_srh_and_full_disallow():
+    respx.get(f"{BASE}/robots.txt").mock(return_value=httpx.Response(200, text=ROBOTS))
+    f = fetcher()
+    f.load_robots()
+    assert f.allowed(f"{BASE}/?pid=1")
+    with pytest.raises(BlockedError):
+        f.get("/?mode=srh&keyword=x")
+    respx.get(f"{BASE}/robots.txt").mock(
+        return_value=httpx.Response(200, text="User-agent: ClaudeBot\nDisallow: /\n")
+    )
+    g = fetcher()
+    g.load_robots()
+    with pytest.raises(BlockedError):
+        g.get("/sitemap.xml")  # ClaudeBot に全体を禁止している店は取らない
+
+
+@respx.mock
+def test_retry_then_block_on_429():
+    respx.get(f"{BASE}/robots.txt").mock(return_value=httpx.Response(200, text=ROBOTS))
+    route = respx.get(f"{BASE}/sitemap.xml").mock(return_value=httpx.Response(429))
+    f = fetcher()
+    f.load_robots()
+    with pytest.raises(BlockedError):
+        f.get("/sitemap.xml")
+    assert route.call_count == 3  # 1回 + やり直し2回
+
+
+def test_interval_per_shop():
+    waits, now = [], [0.0]
+    f = ShopFetcher(
+        BASE, user_agent="t", min_interval=0.2, sleep=waits.append, clock=lambda: now[0]
+    )
+    f._wait()
+    f._wait()
+    assert waits == [1.0]  # 1秒未満は1秒に
+
+
+def site(pages: dict[str, httpx.Response], top: str = "<html></html>", calls=None):
+    """架空の店舗: robots・トップ・一覧・商品ページを1つのルートで返す。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = dict(request.url.params)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=ROBOTS)
+        if request.url.path == "/sitemap.xml":
+            return pages.get("sitemap", httpx.Response(404))
+        if calls is not None:
+            calls.append(q)
+        if not q:
+            return httpx.Response(200, text=top)
+        if q.get("mode") == "rss":
+            return pages.get("rss", httpx.Response(404))
+        if q.get("mode") == "cate":
+            key = f"cate{q['cbid']}p{q.get('page')}"
+            return pages.get(key, httpx.Response(200, text="<html/>"))
+        return pages.get(f"pid{q.get('pid')}", httpx.Response(404))
+
+    respx.get(url__startswith=BASE).mock(side_effect=handler)
+
+
+def page_resp(pid: int, stocks=(0, 2)) -> httpx.Response:
+    return httpx.Response(200, content=product_html(pid, f"P{pid}", stocks=stocks).encode("euc-jp"))
+
+
+def listing_html(*items: tuple[int, bool]) -> str:
+    cells = "".join(
+        f'<li><a href="?pid={p}"><img></a><a href="?pid={p}">P{p}</a>'
+        + ('<span class="prd-lst-soldout">SOLD OUT</span>' if so else "<span>11,000円</span>")
+        + "</li>"
+        for p, so in items
+    )
+    return f"<ul>{cells}</ul>"
+
+
+@respx.mock
+def test_sitemap_fallback_stores_raw_and_sizes(db):
+    site({"sitemap": httpx.Response(200, text=sitemap(1, 2)), "pid1": page_resp(1)})
+    cdb = CollectionRepository(db)
+    store = ColormeStore(cdb)
+    res = ShopCollector(SHOP, CFG, store, None, fetcher=fetcher()).run()
+    assert res.status == "completed" and res.source == "sitemap" and res.stored == 1
+    assert res.pages == {"stored": 1, "not_found": 1}
+    with db.connect() as conn:
+        name, price = conn.execute(
+            "SELECT name, price FROM raw_products WHERE provider = 'colorme'"
+        ).fetchone()
+        sizes = conn.execute("SELECT count(*) FROM product_sizes").fetchone()[0]
+    assert (name, price, sizes) == ("P1", 11000, 2)
+    # 見たばかりの商品は refetch_days まで取り直さない
+    assert store.due("cm-test", ["1", "2", "3"], 5, 10) == ["3"]
+
+
+def test_listing_parser():
+    html = listing_html((30, False), (20, True), (10, False))
+    assert listing(html) == [("30", False), ("20", True), ("10", False)]
+    # 在庫切れの印がリンクのタグ自体に付くテンプレート（前の商品の枠に入れない）
+    tagged = '<li><a href="?pid=2">P2</a></li><li><a class="soldout" href="?pid=1">P1</a></li>'
+    assert listing(tagged) == [("2", False), ("1", True)]
+
+
+@respx.mock
+def test_listing_skips_sold_out_and_fetches_newest_first(db):
+    top = '<nav><a href="/?mode=cate&cbid=7&csid=0">Pants(パンツ)</a></nav>'
+    calls: list = []
+    site(
+        {
+            "cate7p1": httpx.Response(200, text=listing_html((30, False), (20, True), (10, False))),
+            "cate7p2": httpx.Response(200, text=listing_html((5, False))),
+            "rss": httpx.Response(200, text=f"<rss><link>{BASE}/?pid=40</link></rss>"),
+            "pid40": page_resp(40),
+            "pid30": page_resp(30),
+            "pid10": page_resp(10),
+            "pid5": page_resp(5),
+        },
+        top=top,
+        calls=calls,
+    )
+    store = ColormeStore(CollectionRepository(db))
+    res = ShopCollector(SHOP, CFG, store, None, fetcher=fetcher()).run()
+    fetched = [c["pid"] for c in calls if "pid" in c]
+    assert fetched == ["40", "30", "10", "5"]  # 在庫切れ(20)は取らない。新しい順
+    counts = (res.categories, res.list_pages, res.listed, res.sold_out, res.rss_only)
+    assert counts == (1, 3, 4, 1, 1)

@@ -288,3 +288,13 @@ CREATE TABLE IF NOT EXISTS product_sizes (
     fetched_at      timestamptz NOT NULL,
     PRIMARY KEY (provider, product_id, sub_code)
 );
+
+-- カラーミーショップの商品ページの取得状況（python -m collection colorme。2026-12-10 ユーザー判断で導入）
+-- 商品の中身は raw_products（provider = 'colorme'）。ここは「いつ見たか・結果」だけ（7日で削除）
+CREATE TABLE IF NOT EXISTS colorme_pages (
+    shop_id     text        NOT NULL,  -- config/colorme_shops.yaml の id
+    pid         text        NOT NULL,  -- カラーミーの商品ID（?pid=）
+    status      text        NOT NULL,  -- stored / not_found / no_data
+    checked_at  timestamptz NOT NULL,
+    PRIMARY KEY (shop_id, pid)
+);
