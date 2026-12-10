@@ -15,7 +15,12 @@ from app.normalize_extra import (
 from app.providers.yahoo import YHit, to_product
 
 
-def classify_hit(hit: YHit, product: Product, master: CategoryMaster | None = None) -> None:
+def classify_hit(
+    hit: YHit,
+    product: Product,
+    master: CategoryMaster | None = None,
+    shop_category: str | None = None,
+) -> None:
     """取得元のカテゴリ・商品名 → 独自カテゴリマスタへ変換して product に書き込む。"""
     master = master or get_master()
     chain = sorted((c for c in hit.parent_genre_categories if c.name), key=lambda c: c.depth or 0)
@@ -31,13 +36,19 @@ def classify_hit(hit: YHit, product: Product, master: CategoryMaster | None = No
         product_name=hit.name,
         brand_names=[b.name for b in [hit.brand, *hit.parent_brands] if b and b.name],
         description=hit.description,
+        shop_category=shop_category,
     )
     product.own_category, product.own_category_ids, product.gender = c.primary, c.ids, c.gender
+    product.gender_source = c.gender_source
 
 
 def build_product(
-    hit: YHit, fetched_at: datetime | None = None, master: CategoryMaster | None = None
+    hit: YHit,
+    fetched_at: datetime | None = None,
+    master: CategoryMaster | None = None,
+    shop_category: str | None = None,
 ) -> Product:
+    """shop_category: 店のカテゴリ名（カラーミー。性別の根拠に使う）。"""
     p = to_product(hit, fetched_at)
     ex = extract_all(hit.name, hit.head_line, hit.description)
     p.materials, p.materials_status = ex.materials, ex.materials_status
@@ -53,6 +64,6 @@ def build_product(
         p.model_number_source = "text"
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
         p.model_number, p.model_number_source = m, "name"
-    classify_hit(hit, p, master)
+    classify_hit(hit, p, master, shop_category)
     (master or get_master()).apply_length_rules(p)
     return p

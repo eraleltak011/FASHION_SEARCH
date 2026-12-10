@@ -262,3 +262,9 @@ gender_rules:
   women_genre_prefix: [レディース]
   men_genre_ids: [2495]      # Yahoo! メンズファッション（親カテゴリに含まれていれば men）
   women_genre_ids: [2494]    # Yahoo! レディースファッション
+  # 取得元に性別がないとき（カラーミーなど）だけ補う（2026-12-11 ユーザー判断）。商品名・店のカテゴリ名の語
+  # （英字は語の区切りで照合。WOMEN の中の MEN には当たらない）→ 語がなければ独自カテゴリ。両方の語があれば決めない
+  fallback:
+    women_words: [レディース, ウィメンズ, ウイメンズ, women, "women's", womens, "woman's", ladies, "ladies'", for women]
+    men_words: ['(?<!ウィ)(?<!ウイ)メンズ', men, "men's", mens, for men]
+    women_categories: [skirt, dress]   # オールインワン（allinone）は男女どちらもあるので入れない
