@@ -682,6 +682,7 @@ def compare(
     - 期限切れで消えた商品（保持期限の削除）
     - 新しい収集で再取得された商品（取得日時が進んだ）の価格・在庫・内容
     - baseline で「要再加工」とした商品の加工結果（ブランド・カテゴリ・素材・実寸）
+    - まだグループのなかった商品が初めてまとめられた（前回のまとめの後に集めた商品）
     - 上の商品と同じグループ（前後どちらか）にいる商品のグループの変化
     """
     allowed: Counter = Counter()
@@ -738,7 +739,12 @@ def compare(
                 else:
                     bad(f, key)
         if a["group"] != b["group"]:
-            group_diff.append(key)
+            if b["group"] is None:
+                # 前回のまとめの後に集めた、まだグループのなかった商品が初めてまとめられた
+                allowed["group_first_assigned"] += 1
+                changed.add(key)
+            else:
+                group_diff.append(key)
     for key in after.keys() - before.keys():
         a = after[key]
         if _ts(a["fs"]) >= before_at:

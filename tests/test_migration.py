@@ -431,3 +431,25 @@ def test_material_conflict_and_summary(db, cdb, monkeypatch):
     assert mats["processed"]["extracted"] == 1
     assert mats["review"]["conflict"] == 1  # 合計 200% → 矛盾として判断の候補
     assert s["review_by_shop"]["shop-a"]["materials"] == 1
+
+
+def test_first_grouping_of_ungrouped_products_is_allowed_but_breaking_a_group_is_not(db, cdb):
+    legacy(db, cdb, [hit("p1"), hit("p2"), hit("p3")])
+    with db.connect() as conn:  # p1・p2 はまとめ済み、p3 は前回のまとめの後に集めた（グループなし）
+        conn.execute(
+            "INSERT INTO product_groups (id, group_key, method, offer_count, shop_count, "
+            "updated_at) VALUES (1, 'model:alpha:x1', 'model', 2, 1, now()), "
+            "(2, 'item:yahoo:shop-a_shop-a_p3', 'single', 1, 1, now())"
+        )
+        conn.execute("UPDATE products SET group_id = 1 WHERE source_product_id NOT LIKE '%p3'")
+    migration.snapshot(db, cdb, "before")
+    with db.connect() as conn:  # p3 が初めてまとめられ、p1 のグループに入った
+        conn.execute("UPDATE products SET group_id = 1")
+    res = migration.verify(db, cdb, retention_days=7)
+    assert res["allowed"]["group_first_assigned"] == 1
+    assert "group" not in res["unintended"]
+    with db.connect() as conn:  # まとめ済みの p2 がグループから外れた → 意図しない
+        conn.execute("UPDATE products SET group_id = 2 WHERE source_product_id LIKE '%p2'")
+        conn.execute("UPDATE products SET group_id = NULL WHERE source_product_id LIKE '%p3'")
+    res = migration.verify(db, cdb, retention_days=7)
+    assert res["unintended"]["group"] == 1
