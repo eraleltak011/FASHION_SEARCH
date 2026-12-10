@@ -407,7 +407,8 @@ class Processor:
     ) -> tuple[Product, dict, Counter]:
         # 商品詳細（itemLookup）の文章があれば説明文に足して加工する（実寸・素材の入力が変わる）
         hit = with_details(raw.raw_json, detail)
-        p = build_product(YHit.model_validate(hit), raw.fetched_at, self.master)
+        shop_category = (hit.get("_colorme") or {}).get("category_name")
+        p = build_product(YHit.model_validate(hit), raw.fetched_at, self.master, shop_category)
         p.source, p.source_product_id = raw.provider, raw.product_id
         units = machine_units(p, hit)
         parser = parser_for(raw.external_shop_id)

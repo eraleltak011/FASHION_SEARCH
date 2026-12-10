@@ -266,3 +266,32 @@ def test_no_genre_name_and_description_rules():
     # 取得元のカテゴリがある商品には使わない
     c = m.classify(genre_names_leaf_to_root=["バッグ"], genre_ids=[], product_name="KNIT CAP")
     assert c.primary.id == "bags_other"
+
+
+def test_gender_fallback_for_items_without_source_gender():
+    """取得元に性別がない商品（カラーミー）だけ、商品名・店のカテゴリ名・独自カテゴリから補う。"""
+    m = get_master()
+
+    def g(name, shop_category=None, genres=None, ids=None):
+        c = m.classify(
+            genre_names_leaf_to_root=genres or [],
+            genre_ids=ids or [],
+            product_name=name,
+            shop_category=shop_category,
+        )
+        return c.gender, c.gender_source
+
+    assert g("TOY / LINEN LONG DRESS") == ("women", "category:dress")
+    assert g("TOY / WOOL FLARE SKIRT")[0] == "women"
+    assert g("TOY / COTTON SHIRT", "BATONER - WOMEN") == ("women", "word:women (shop_category)")
+    assert g("TOY / COTTON SHIRT", "BATONER - MEN") == ("men", "word:men (shop_category)")
+    assert g("TOY WOMEN'S TEE")[0] == "women"  # WOMEN の中の MEN には当たらない
+    assert g("ウィメンズ スウェット")[0] == "women"  # ウィメンズの中のメンズにも当たらない
+    assert g("メンズ スウェット")[0] == "men"
+    assert g("TOY / COTTON SHIRT") == (None, None)  # 根拠なし → 決めない
+    assert g("MEN & WOMEN TEE") == (None, None)  # 両方書いてある → 決めない
+    assert g("TOY / LINEN ALL IN ONE")[0] is None  # オールインワンは決めない
+    assert g("TOY MEN'S DRESS SHIRT")[0] == "men"  # 語がカテゴリより先
+    # 取得元のカテゴリで性別が決まる商品（Yahoo!）は変えない
+    assert g("ワンピース", genres=["ワンピース", "メンズファッション"], ids=[2495])[0] == "men"
+    assert g("ユニセックス ワンピース")[0] == "unisex"

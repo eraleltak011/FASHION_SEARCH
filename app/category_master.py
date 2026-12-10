@@ -84,6 +84,7 @@ class Classification:
     primary: CategoryAssignment
     ids: list[str]
     gender: Gender | None
+    gender_source: str | None = None  # 補ったときの根拠（gender_fallback）
 
 
 def genre_match_strings(names_leaf_to_root: list[str]) -> list[str]:
@@ -183,6 +184,14 @@ class CategoryMaster:
         self.women_prefix = tuple(norm(k) for k in g.get("women_genre_prefix", []))
         self.men_ids = {int(i) for i in g.get("men_genre_ids", [])}
         self.women_ids = {int(i) for i in g.get("women_genre_ids", [])}
+        # 取得元に性別がないときだけ補う（2026-12-11 ユーザー判断。書いてあることだけを読む）
+        fb = g.get("fallback") or {}
+        self.gender_women_categories = tuple(fb.get("women_categories", []))
+        for cid in self.gender_women_categories:
+            if cid not in self.nodes:
+                raise ValueError(f"gender fallback category {cid} is not in categories")
+        self.gender_women_re = re.compile(_word_re(fb.get("women_words") or ["(?!)"]))
+        self.gender_men_re = re.compile(_word_re(fb.get("men_words") or ["(?!)"]))
 
     # ------------------------------------------------------------ 階層
     def path(self, cid: str) -> list[str]:
@@ -243,6 +252,7 @@ class CategoryMaster:
         product_name: str | None,
         brand_names: list[str] | None = None,
         description: str | None = None,
+        shop_category: str | None = None,
     ) -> Classification:
         name = norm(product_name)
         for b in brand_names or []:
@@ -281,6 +291,10 @@ class CategoryMaster:
             for a in self.ancestors_and_self(cid):
                 if a not in ids:
                     ids.append(a)
+        gender = self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name))
+        source = None
+        if gender is None and (fb := self.gender_fallback(ids, product_name, shop_category)):
+            gender, source = fb
         return Classification(
             primary=CategoryAssignment(
                 id=primary_id,
@@ -289,8 +303,35 @@ class CategoryMaster:
                 matched_by=matched_by,
             ),
             ids=ids,
-            gender=self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name)),
+            gender=gender,
+            gender_source=source,
         )
+
+    def gender_fallback(
+        self, category_ids: list[str], product_name: str | None, shop_category: str | None
+    ) -> tuple[Gender, str] | None:
+        """取得元に性別がない商品の性別を、書いてあることから補う。(性別, 根拠) か None。
+
+        1. 商品名・店のカテゴリ名の「WOMEN」「レディース」/「MEN」「メンズ」など（語の区切りで照合。
+           WOMEN の中の MEN には当たらない）。両方あれば決めない
+        2. 語がなければ、独自カテゴリがワンピース・スカート → women
+        オールインワンなど男女どちらもありうるものは決めない（推測しない）。
+        """
+        found: dict[str, str] = {}
+        for where, text in (("name", product_name), ("shop_category", shop_category)):
+            t = norm(text)
+            if not t:
+                continue
+            for g, pat in (("women", self.gender_women_re), ("men", self.gender_men_re)):
+                if g not in found and (m := pat.search(t)):
+                    found[g] = f"word:{m.group(0)} ({where})"
+        if len(found) == 1:
+            g, why = next(iter(found.items()))
+            return ("women" if g == "women" else "men"), why
+        if found:
+            return None  # 両方書いてある
+        cat = next((c for c in self.gender_women_categories if c in category_ids), None)
+        return ("women", f"category:{cat}") if cat else None
 
     def apply_length_rules(self, product: Any) -> None:
         """実寸（股下）で丈のカテゴリを付ける。主カテゴリもそれにし、元のカテゴリは残す。

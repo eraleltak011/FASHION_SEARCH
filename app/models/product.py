@@ -129,4 +129,7 @@ class Product(BaseModel):
     own_category: CategoryAssignment | None = None
     own_category_ids: list[str] = Field(default_factory=list)  # 主カテゴリ＋該当する全カテゴリ
     gender: Gender | None = None
+    # 性別を補ったときの根拠（取得元に性別がなく、商品名・店のカテゴリ・独自カテゴリから決めたとき）
+    # 例: "word:women (shop_category)" / "category:dress"。取得元のカテゴリで決まったときは None
+    gender_source: str | None = None
     fetched_at: datetime | None = None
