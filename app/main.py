@@ -11,10 +11,13 @@ import logging
 import os
 import re
 import secrets
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import psycopg
 import yaml
@@ -677,7 +680,39 @@ class ShopDetail(ShopSummary):
     brands: list[BrandCount] = []
 
 
+# ---- 集計の短い間のキャッシュ（全員共通の集計だけ）
+# データが変わるのは収集のときだけなので、数分古くてよい。
+# 検索結果（非表示ブランドで人ごとに変わる）は入れない。テストは conftest で毎回空にする。
+SUMMARY_TTL_SEC = float(os.environ.get("SUMMARY_TTL_SEC", "120"))
+_summary_cache: dict[str, tuple[float, Any]] = {}
+_summary_lock = threading.Lock()
+
+
+def _cached(key: str, fn):
+    if SUMMARY_TTL_SEC <= 0:
+        return fn()
+    now = time.monotonic()
+    with _summary_lock:
+        hit = _summary_cache.get(key)
+    if hit and now - hit[0] < SUMMARY_TTL_SEC:
+        return hit[1]
+    value = fn()
+    with _summary_lock:
+        _summary_cache[key] = (now, value)
+    return value
+
+
+def clear_summary_cache() -> None:
+    with _summary_lock:
+        _summary_cache.clear()
+
+
 def _brand_summaries() -> tuple[list[BrandSummary], dict[str, dict]]:
+    out, stats = _cached("brands", _brand_summaries_uncached)
+    return [b.model_copy() for b in out], stats
+
+
+def _brand_summaries_uncached() -> tuple[list[BrandSummary], dict[str, dict]]:
     master = brand_master()
     repo = _db_call(lambda: get_service().repo)
     stats = _db_call(repo.brand_stats)
@@ -739,6 +774,10 @@ def api_brand(slug: str = PathParam(max_length=200)) -> BrandDetail:
 
 
 def _shop_summaries() -> list[ShopSummary]:
+    return [s.model_copy() for s in _cached("shops", _shop_summaries_uncached)]
+
+
+def _shop_summaries_uncached() -> list[ShopSummary]:
     stats = _db_call(lambda: get_service().repo.shop_stats())
     registered = {s["seller_id"]: s for s in shop_master()}
     out = []
@@ -806,13 +845,20 @@ def api_home(
         "condition": "new", "in_stock": True, "gender": "men", "grouped": True,
         "exclude_brands": _exclusions(exclude_brand),
     }  # fmt: skip
-    new = _db_call(lambda: repo.search_products(**base, limit=12))
-    sale = _db_call(lambda: repo.search_products(**base, sale="price", sort="-discount", limit=12))
-    counts = _db_call(repo.category_counts)
-    covers = _db_call(repo.category_covers)
+    # 新着・セール（人ごと）と、共通の集計（キャッシュ）を並べて読む
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_new = pool.submit(repo.search_products, **base, limit=12)
+        f_sale = pool.submit(repo.search_products, **base, sale="price", sort="-discount", limit=12)
+        f_counts = pool.submit(_cached, "category_counts", repo.category_counts)
+        f_covers = pool.submit(_cached, "category_covers", repo.category_covers)
+        f_brands = pool.submit(_brand_summaries)
+        f_shops = pool.submit(_shop_summaries)
+        new, sale = _db_call(f_new.result), _db_call(f_sale.result)
+        counts, covers = _db_call(f_counts.result), _db_call(f_covers.result)
+        brand_list, shop_list = f_brands.result()[0], f_shops.result()
     rank = {"top": 0, "pick": 1, "normal": 2}
     brands = sorted(
-        (b for b in _brand_summaries()[0] if b.count),
+        (b for b in brand_list if b.count),
         key=lambda b: (rank.get(b.priority, 2), -b.count),
     )
     return HomeData(
@@ -827,7 +873,7 @@ def api_home(
         ],
         tags=brand_master()["groups"],
         brands=brands,
-        shops=sorted((s for s in _shop_summaries() if s.count), key=lambda s: -s.count),
+        shops=sorted((s for s in shop_list if s.count), key=lambda s: -s.count),
         latest_fetched_at=new.latest,
     )
 

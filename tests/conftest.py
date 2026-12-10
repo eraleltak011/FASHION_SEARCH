@@ -28,6 +28,7 @@ def _isolate_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("RAW_DIR", str(tmp_path / "raw"))
     get_settings.cache_clear()
     m._provider = m._service = None
+    m.clear_summary_cache()  # 集計のキャッシュをテストごとに空にする
     yield
     m._provider = m._service = None
     get_settings.cache_clear()
