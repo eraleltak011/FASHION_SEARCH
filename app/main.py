@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from app.brand_master import load_brands
 from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
+from app.colors import load_colors
 from app.config import MissingCredentialsError, get_settings
 from app.logging_setup import setup_logging
 from app.masters import load_masters
@@ -251,10 +252,18 @@ class ShopOption(BaseModel):
     seller_id: str
 
 
+class ColorOption(BaseModel):
+    id: str  # URL・API の color_family の値（black）
+    name: str  # 保存している系統名（黒）
+    label: str  # 画面の表示名（ブラック）
+    swatch: str  # 色見本（CSS の背景）
+
+
 class Options(BaseModel):
     groups: dict[str, str]
     brands: list[BrandOption]
     shops: list[ShopOption]
+    colors: list[ColorOption] = []  # 色の系統（config/color_families.yaml）
 
 
 @app.get("/api/options", response_model=Options)
@@ -294,6 +303,10 @@ def options() -> Options:
             ShopOption(name=s["name"], seller_id=s["yahoo_seller_id"])
             for s in shops
             if s.get("yahoo_seller_id")
+        ],
+        colors=[
+            ColorOption(id=f.id, name=f.name, label=f.label, swatch=f.swatch)
+            for f in load_colors().families
         ],
     )
 
@@ -433,6 +446,10 @@ def api_search(
     material: str | None = Query(default=None, max_length=40),
     fabric: str | None = Query(default=None, max_length=40),
     color: str | None = Query(default=None, max_length=20),
+    color_family: Annotated[
+        list[str] | None,
+        Query(max_length=20, description="色の系統（black / navy など。複数はどれかに当たる）"),
+    ] = None,
     verdict: Literal["match", "unknown"] = Query(
         default="match", description="match=条件に一致 / unknown=情報がなく判定できない商品"
     ),
@@ -453,6 +470,12 @@ def api_search(
     for c in categories:
         if not re.fullmatch(r"[a-z0-9_]{1,40}", c) or c not in get_master().nodes:
             raise HTTPException(400, f"不明なカテゴリです: {c}")
+    color_ids = load_colors().by_id()
+    families = []
+    for cid in dict.fromkeys(color_family or []):
+        if cid not in color_ids:
+            raise HTTPException(400, f"不明な色の系統です: {cid}")
+        families.append(color_ids[cid].name)
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
@@ -469,6 +492,7 @@ def api_search(
             material=material,
             fabric=fabric,
             color=color,
+            color_families=families,
             measures=measures,
             verdict=verdict,
             shop_id=seller_id,

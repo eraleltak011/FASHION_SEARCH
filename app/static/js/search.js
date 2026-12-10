@@ -29,6 +29,7 @@ const S = {
   hiddenBrands: [],  // 非表示ブランド（S.brands には入れない。ブランド選択の「非表示中」で解除できる）
   order: new Map(),  // ブランドの元の並び（非表示を解除したときに戻す位置）
   categories: [], categoryById: new Map(),
+  colors: [], colorById: new Map(),  // 色の系統（/api/options。config/color_families.yaml）
   query: null,  // 適用済みの検索条件
   draftBrands: new Set(),  // 検索条件フォームで編集中のブランド
   seq: 0,
@@ -45,11 +46,12 @@ function defaultQuery() {
     // categories: 最上位カテゴリ1つ、または同じ最上位の詳細カテゴリ（複数可。どれかに当たる商品）
     q: "", gender: "men", categories: [], length: "", brands: new Set(), sources: new Set(SOURCES),
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
+    color_families: [],  // 色の系統の id（複数可。どれかに当たる商品）
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
 }
 
-function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures } }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families] }; }
 
 // 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
 const queryTop = (q) => topCategory(q.categories[0]);
@@ -83,6 +85,7 @@ function queryToParams(q, { forApi = false } = {}) {
     if (q[k]) p.set(k, q[k]);
   }
   for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
+  q.color_families.forEach((c) => p.append("color_family", c));
   if (forApi) { if (q.condition) p.set("condition", q.condition); } else if (q.condition !== "new") p.set("condition", q.condition || "any");
   if (forApi) p.set("in_stock", "true");  // 売り切れは載せない（常に在庫ありだけ）
   if (!q.grouped) p.set("grouped", "false");
@@ -106,6 +109,9 @@ function paramsToQuery(p) {
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
+  // 色の系統: 選択肢を読めていれば知っている id だけ（読めなかったときはそのまま API に任せる）
+  q.color_families = [...new Set(p.getAll("color_family"))]
+    .filter((c) => /^[a-z]{1,20}$/.test(c) && (!S.colorById.size || S.colorById.has(c)));
   for (const key of measureKeys(top)) {
     for (const suffix of ["_min", "_max"]) {
       const v = p.get(key + suffix);
@@ -122,7 +128,7 @@ function paramsToQuery(p) {
 }
 
 const queryKey = (q) => queryToParams(q).toString();
-const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || Object.keys(q.measures).length);
+const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || Object.keys(q.measures).length);
 
 // ================================================================= カテゴリ・実寸
 function topCategory(id) {
@@ -174,6 +180,21 @@ function renderMeasureFields(category, values) {
   }
 }
 
+// ================================================================= カラー（色の系統のチップ）
+function renderColorChips(colors) {
+  S.colors = colors;
+  S.colorById = new Map(colors.map((c) => [c.id, c]));
+  const swatch = (c) => {
+    const i = el("i", { class: "swatch", "aria-hidden": "true" });
+    i.style.background = c.swatch;  // CSP（style-src 'self'）で style 属性は使えないので CSSOM で入れる
+    return i;
+  };
+  $("#color-chips").replaceChildren(...colors.map((c) => el("label", { class: "check-item color-item" },
+    el("input", { type: "checkbox", name: "color_family", value: c.id }),
+    el("span", {}, swatch(c), c.label))));
+  $("#color-field").hidden = !colors.length;
+}
+
 // ================================================================= フォーム ⇔ 状態
 function writeForm(q) {
   const f = $("#filter-form");
@@ -183,9 +204,10 @@ function writeForm(q) {
   fillCategoryDetail(top, q.categories.filter((c) => c !== top));
   syncLengthField(top, q.length);
   renderMeasureFields(top, q.measures);
-  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id", "condition"]) {
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
+  for (const box of $$('input[name="color_family"]', f)) box.checked = q.color_families.includes(box.value);
   for (const box of $$('input[name="source"]', f)) box.checked = q.sources.has(box.value);
   f.elements.grouped.checked = q.grouped;
   $("#q").value = q.q;
@@ -203,7 +225,8 @@ function readForm() {
   q.categories = details.length ? details : (group ? [group] : []);
   q.length = group === "pants" ? f.elements.pants_length.value : "";
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
-  q.color = f.elements.color.value.trim();
+  // 自由入力のカラー（q.color）はフォームにない。URL で来たものは条件チップから外せる
+  q.color_families = $$('input[name="color_family"]', f).filter((b) => b.checked).map((b) => b.value);
   const src = $$('input[name="source"]', f).filter((b) => b.checked).map((b) => b.value);
   q.sources = new Set(src.length ? src : SOURCES);  // 両方外したときは両方（0件にしない）
   q.grouped = f.elements.grouped.checked;
@@ -241,6 +264,9 @@ function activeConditions(q) {
   if (q.material) add(MATERIALS[q.material] || q.material, (x) => { x.material = ""; });
   if (q.fabric) add(FABRICS[q.fabric] || q.fabric, (x) => { x.fabric = ""; });
   if (q.color) add(`カラー: ${q.color}`, (x) => { x.color = ""; });
+  for (const c of q.color_families) {
+    add(`カラー: ${S.colorById.get(c)?.label || c}`, (x) => { x.color_families = x.color_families.filter((y) => y !== c); });
+  }
   if (q.price_from || q.price_to) add(`${q.price_from ? yen(Number(q.price_from)) : ""}〜${q.price_to ? yen(Number(q.price_to)) : ""}`, (x) => { x.price_from = ""; x.price_to = ""; });
   if (q.sale) add(q.sale === "price" ? "値引きあり" : "SALE表記を含む", (x) => { x.sale = ""; });
   if (q.seller_id) add(S.shops.find((s) => s.seller_id === q.seller_id)?.name || q.seller_id, (x) => { x.seller_id = ""; });
@@ -823,6 +849,7 @@ async function loadOptions() {
     S.tags = [...tagSet];
     S.tagBrands = new Map(S.tags.map((t) => [t, S.brands.filter((b) => b.tags.includes(t)).map((b) => b.name)]));
     S.shops = data.shops;
+    renderColorChips(data.colors || []);
     hiddenBrands.list().then((list) => {
       S.hiddenBrands = list;
       if (list.some((h) => h.status === "pending")) watchHidden();
