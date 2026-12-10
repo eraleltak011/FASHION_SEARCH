@@ -398,3 +398,10 @@ def test_brand_rule_makes_shoe_brand_items_shoes():
     q = SimpleNamespace(own_category=bag.primary, own_category_ids=["bags"],
                         master_brand="Test Shoemaker", brand=None)  # fmt: skip
     assert not m.apply_brand_rules(q) and q.own_category.id == "bags"
+
+
+def test_check_shirt_in_sweat_genre_is_shirt():
+    m = get_master()
+    c = classify(m, ["メンズトレーナー"], "2023AW「Signal Check Shirts/シグナルチェックシャツ」")
+    assert c.primary.id == "shirt" and "sweat" not in c.ids
+    assert classify(m, ["メンズトレーナー"], "HEAVY SWEAT SHIRT").primary.id == "sweat"

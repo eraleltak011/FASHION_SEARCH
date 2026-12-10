@@ -138,6 +138,8 @@ keyword_rules:
   - {category: hoodie, within: tops, keywords: [パーカ, フーディ, hoodie, hoody, parka, hooded sweat, hooded pullover, hooded zip], replaces: [sweat]}  # トップスの中の PARKA はパーカー
   - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー], ignore: [sweater]}  # SWEATER はニット
   - {category: cardigan, within: tops, keywords: [カーディガン, cardigan]}
+  # 取得元がトレーナーでも、商品名がはっきりシャツならシャツ（2026-12-11。スウェットシャツは含めない）
+  - {category: shirt, within: tops, keywords: [チェックシャツ, ネルシャツ, フランネルシャツ, ワークシャツ, ウエスタンシャツ, シャンブレーシャツ, check shirt, flannel shirt, work shirt, western shirt, chambray shirt, oxford shirt], replaces: [sweat]}
   - {category: mountain, within: outer, keywords: [マウンテンパーカー, シェルジャケット, mountain parka]}
   - {category: down, within: outer, keywords: [ダウン, down jacket, 中綿]}
   - {category: vest, within: outer, keywords: [ベスト, vest]}
