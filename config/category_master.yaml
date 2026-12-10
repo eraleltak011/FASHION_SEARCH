@@ -159,7 +159,7 @@ name_fallback:
     - {category: mountain, keywords: [マウンテンパーカー, シェルジャケット, レインジャケット, mountain parka]}
     - {category: jacket, keywords: [ジャケット, ブルゾン, アノラック, jacket, anorak]}
     - {category: hoodie, keywords: [パーカ, フーディ, hoodie, hoody]}
-    - {category: sweat, keywords: [スウェット, トレーナー, sweat], ignore: [sweater]}
+    - {category: sweat, keywords: [スウェット, トレーナー, sweat], ignore: [sweater, ジャーマントレーナー]}
     - {category: tshirt, keywords: [tシャツ, ティーシャツ, ロンt, カットソー, タンクトップ, t-shirt]}
     - {category: polo, keywords: [ポロシャツ, polo shirt]}
     - {category: shirt, keywords: [シャツ, shirt]}
@@ -210,7 +210,7 @@ no_genre:
     - {category: polo, words: [polo, ポロシャツ, カノコポロ, 鹿の子ポロ]}
     - {category: tshirt, words: [tee, 't-shirts?', 'tshirts?', t-sh, '(?:crew|v) ?neck t', 'sleeve t', '[sl]/s t', 'pocket t', thermal, henley, 'tank ?top', 'cut ?sewn', カットソー, tシャツ, ロンt, サーマル, タンクトップ]}
     - {category: knit, words: [knit, 'knit ?wear', sweater, jumper, turtle, 'turtle ?neck', 'mohair [a-z0-9 ]{0,20}?(?:crew|v ?neck|mock|turtle|high ?neck|pull ?over|sweat)', ニット, セーター, 'モヘア.{0,10}?(?:クルー|プルオーバー|スウェット)']}  # モヘアのクルーネックはニット
-    - {category: sweat, words: ['sweat ?shirt', 'sweet ?shirts?', sweat, 'crew ?neck', trainer, スウェット, スエット, トレーナー]}
+    - {category: sweat, words: ['sweat ?shirt', 'sweet ?shirts?', sweat, 'crew ?neck', '(?<!german )(?<!army )trainer', スウェット, スエット, '(?<!ジャーマン)トレーナー']}  # GERMAN TRAINER は靴
     - {category: shirt, words: ['shirts?', シャツ]}
     - {category: tops_other, words: [pullover, p/o, 'tops?', blouse, jersey, crew, stand zip, tunic, smock, プルオーバー, ブラウス, チュニック]}
     - {category: body_bag, words: [waist bag, body bag, waist pouch, ボディバッグ, ウエストバッグ]}
@@ -218,7 +218,7 @@ no_genre:
     - {category: tote, words: [tote, トート]}
     - {category: backpack, words: ['back ?pack', 'ruck ?sack', 'day ?pack', リュック, バックパック, デイパック]}
     - {category: bags_other, words: [bag, pouch, briefcase, kinchaku, sac, バッグ, ポーチ, 巾着]}
-    - {category: shoes, words: [shoes, 'boots?', 'sandals?', 'sneakers?', 'loafers?', 'moccasins?', 'slip-?on', 'slippers?', derby, 'slides?', 'mules?', シューズ, ブーツ, サンダル, スニーカー, ローファー]}
+    - {category: shoes, words: ['(?:german|army) trainers?', ジャーマントレーナー, shoes, 'boots?', 'sandals?', 'sneakers?', 'loafers?', 'moccasins?', 'slip-?on', 'slippers?', derby, 'slides?', 'mules?', シューズ, ブーツ, サンダル, スニーカー, ローファー]}
     - {category: hats, words: [cap, hat, beret, casquette, '\d ?panel', キャップ, ハット, キャスケット, ベレー]}
     - {category: goods, words: [tie, balaclava, 'glasses', 'sunglasses', wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, neckless, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 'card ?key case', 'arm ?warmers?', apron, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース, エプロン]}
     - {category: backpack, words: [pack]}

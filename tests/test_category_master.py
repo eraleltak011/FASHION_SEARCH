@@ -366,3 +366,10 @@ def test_gender_symbols_and_sleeve_t():
     w = classify(m, [], "TESTBRAND ♀CREW NECK DOLMAN SLEEVE T [000][NAVY]")
     assert w.gender == "women" and w.primary.id == "tshirt"
     assert classify(m, [], "TESTBRAND ♂CREW NECK T").gender == "men"
+
+
+def test_german_trainer_is_shoes():
+    m = get_master()
+    assert classify(m, [], "TESTBRAND GERMAN TRAINER [AB01][BLACK]").primary.id == "shoes"
+    assert classify(m, [], "ジャーマントレーナー TEST").primary.id == "shoes"
+    assert classify(m, [], "HEAVY TRAINER").primary.id == "sweat"
