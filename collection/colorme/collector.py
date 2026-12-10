@@ -44,6 +44,9 @@ from collection.repository import CollectionRepository
 logger = logging.getLogger(__name__)
 PROVIDER = "colorme"
 BATCH = 20
+# 一覧に売り切れの印が1つもないとき、在庫は分からない扱いにする最低件数
+# （件数の少ない店は、本当に全部在庫ありのこともある）
+NO_MARK_MIN_LISTED = 200
 
 
 @dataclass(frozen=True)
@@ -218,6 +221,7 @@ class ShopResult:
     sitemap: int = 0
     rss_only: int = 0  # 一覧・sitemap にまだ載っていない新着（RSS だけにある）
     refresh: int = 0  # 保存済みで在庫ありだったが一覧で在庫切れ → 取り直した
+    listing_stock: bool = True  # 一覧で在庫が分かるか（売り切れの印が1つもない店は False）
     known_sold_out: int = 0  # 在庫が一覧で分からず、保存済みで在庫切れ → 取り直さない
     due: int = 0
     fetched: int = 0
@@ -239,6 +243,7 @@ class ShopResult:
             "rss_only": self.rss_only,
             "refresh": self.refresh,
             "known_sold_out": self.known_sold_out,
+            "listing_stock": self.listing_stock,
             "due": self.due,
             "fetched": self.fetched,
             "stored": self.stored,
@@ -341,6 +346,12 @@ class ShopCollector:
                     seen.add(pid)
                     # 複数のカテゴリに載る商品は、どこかで在庫ありなら在庫あり
                     sold[pid] = s if pid not in sold else (sold[pid] and s)
+        # 一覧に売り切れの印を出さないテンプレート（SPECS: 売り切れも印なしで並ぶ）では、
+        # 「印がない = 在庫あり」とは言えないので、在庫は分からない扱いにする
+        # （一度売り切れと分かった商品を取り直さないため。印が1つでもある店は今まで通り）
+        if len(sold) >= NO_MARK_MIN_LISTED and not any(sold.values()):
+            res.listing_stock = False
+            return dict.fromkeys(sold)
         return sold
 
     def _flush(self, batch: list[tuple[str, str, dict | None, list]]) -> None:

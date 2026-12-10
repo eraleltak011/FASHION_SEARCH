@@ -23,6 +23,9 @@ CHARSET_RE = re.compile(rb"""<meta[^>]+charset=["']?([A-Za-z0-9_-]+)""", re.I)
 DESC_CLASS_RE = re.compile(
     r"(?:^|[-_])(?:exp|explain|explanation|description)(?:__body)?$|^product_{1,2}info$"
 )
+# class ではなく id で説明文の枠を表すテンプレート（VIOLA STELLA: <div id="itemtext"> の中に
+# 商品名・価格と DETAIL / SIZE / MATERIAL の見出しが並ぶ。class の付いた枠がない）
+DESC_ID_RE = re.compile(r"^itemtext$")
 CATE_LINK_RE = re.compile(
     r"mode=cate&(?:amp;)?cbid=(\d+)&(?:amp;)?csid=(\d+)[^>]*>\s*([^<]{1,60}?)\s*<"
 )
@@ -140,7 +143,9 @@ class _DescParser(HTMLParser):
             if tag in SKIP:
                 self.skip += 1
             return
-        if any(DESC_CLASS_RE.search(c) for c in a.get("class", "").split()):
+        if any(DESC_CLASS_RE.search(c) for c in a.get("class", "").split()) or DESC_ID_RE.match(
+            a.get("id", "")
+        ):
             self.depth, self.buf = 1, []
 
     def handle_endtag(self, tag: str) -> None:

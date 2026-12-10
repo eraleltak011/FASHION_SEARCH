@@ -227,6 +227,17 @@ def test_sitemap_does_not_refetch_known_sold_out(db):
     assert again.known_sold_out == 1 and again.due == 1  # 在庫ありの2だけ取り直す
 
 
+def test_description_in_itemtext_id_box():
+    """class のない <div id="itemtext"> に説明文がある古いテンプレート（架空の例）。"""
+    html = product_html(7, "P").replace(
+        '<div class="product__explain"><p>架空のパンツです。</p><p>ウエスト 80cm 股下 75cm<br>素材：コットン100%</p>',
+        '<div id="itemtext"><div id="itemname">P</div><div id="itemdetail">SIZE</div><br>'
+        "2:ウエスト 72,股下 68 (cm)<br>",
+    )
+    page = parse_product(decode(html.encode("euc-jp"), "text/html; charset=EUC-JP"))
+    assert page is not None and "股下 68" in (page.description or "")
+
+
 def test_char_refs_are_unescaped():
     """商品名・カテゴリ名の文字参照（&#352; など）は元の文字に戻す。"""
     html = '<a href="/?mode=cate&amp;cbid=1&amp;csid=0">&#352;P &amp; CO</a>'
@@ -272,6 +283,31 @@ def test_listing_skips_sold_out_and_fetches_newest_first(db):
     assert fetched == ["40", "30", "10", "5"]  # 在庫切れ(20)は取らない。新しい順
     counts = (res.categories, res.list_pages, res.listed, res.sold_out, res.rss_only)
     assert counts == (1, 3, 4, 1, 1)
+
+
+@respx.mock
+def test_listing_without_sold_marks_is_unknown_stock(db, monkeypatch):
+    """一覧に売り切れの印を出さない店は在庫不明扱い: 売り切れと分かった商品を取り直さない。"""
+    import dataclasses
+
+    from collection.colorme import collector
+
+    monkeypatch.setattr(collector, "NO_MARK_MIN_LISTED", 2)
+    top = '<nav><a href="/?mode=cate&cbid=7&csid=0">Pants(パンツ)</a></nav>'
+    site(
+        {
+            "cate7p1": httpx.Response(200, text=listing_html((2, False), (1, False))),
+            "pid1": page_resp(1, stocks=(0, 0)),
+            "pid2": page_resp(2),
+        },
+        top=top,
+    )
+    cfg = dataclasses.replace(CFG, refetch_days=0)
+    store = ColormeStore(CollectionRepository(db))
+    first = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert first.listing_stock is False and first.stored == 2
+    again = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert again.known_sold_out == 1 and again.due == 1
 
 
 def test_brand_rules():
