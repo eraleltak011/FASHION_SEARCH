@@ -433,6 +433,8 @@ class Processor:
                 apply_override(p, unit, ov, self.master)
                 units[unit] = _unit(ov["status"], "decided", ov["decided_by"])
                 events["applied"] += 1
+        # 店舗固有の加工でブランドが決まったあとで、服を作らないブランド（靴など）を確かめる
+        self.master.apply_brand_rules(p)
         if events["applied"]:
             # 実寸・カテゴリの判断を反映したあとで、股下による丈（ショーツ）をもう一度判定する
             self.master.apply_length_rules(p)

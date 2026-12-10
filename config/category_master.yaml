@@ -252,6 +252,11 @@ no_genre:
 # 人の判断（user:override）で決めたカテゴリは変えない。
 # exclude_keywords: 商品名が長いパンツを示すときは実寸で判定しない（サイズ表の列ずれ・股上と股下の
 # 取り違えで股下が短く読めるジーンズ・ロングパンツがあったため。2026-12-10 DB で確認）
+# 服を作らないブランド（2026-12-11 ユーザー判断）: 服のカテゴリになった商品はこのカテゴリにする
+# （その他・バッグ・帽子・小物と判定された商品はそのまま。その他には雑貨が多い）。ブランド名はマスタの名前か取得元のブランド名
+brand_rules:
+  - {brands: [Hender Scheme, エンダースキーマ], category: shoes}
+
 length_rules:
   - {category: shorts, within: pants, max_inseam_cm: 30,
      exclude_keywords: [ジーンズ, jeans, ロングパンツ, ロング丈, フルレングス, long pants, full length]}

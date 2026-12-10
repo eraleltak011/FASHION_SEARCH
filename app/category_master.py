@@ -179,6 +179,14 @@ class CategoryMaster:
             if r.within not in self.nodes or self.group(r.category) != r.within:
                 raise ValueError(f"keyword rule {r.category} is not inside group {r.within}")
 
+        # 服を作らないブランド（靴・革小物だけ）: 服のカテゴリになったら決めたカテゴリにする
+        self.brand_rules = [
+            (frozenset(norm(b).strip() for b in r["brands"]), r["category"])
+            for r in doc.get("brand_rules", [])
+        ]
+        for _, cat in self.brand_rules:
+            if cat not in self.nodes:
+                raise ValueError(f"brand rule refers to unknown category: {cat}")
         self.length_rules = [
             LengthRule(
                 r["category"],
@@ -356,6 +364,29 @@ class CategoryMaster:
             return None  # 両方書いてある
         cat = next((c for c in self.gender_women_categories if c in category_ids), None)
         return ("women", f"category:{cat}") if cat else None
+
+    def apply_brand_rules(self, product: Any) -> bool:
+        """服を作らないブランドの商品が服のカテゴリなら、決めたカテゴリにする。
+
+        人の判断で決めたカテゴリは変えない。変えたら True。
+        """
+        cur = product.own_category
+        if cur is not None and cur.matched_by.startswith("user:"):
+            return False
+        brands = {norm(b).strip() for b in (product.master_brand, product.brand) if b}
+        cat = next((c for names, c in self.brand_rules if names & brands), None)
+        if cat is None or (cur is not None and cur.id == cat):
+            return False
+        # 服のカテゴリだけ変える。その他（小物・雑貨かもしれない）・バッグ・帽子はそのまま
+        wear = {"outer", "tops", "pants", "onepiece"}
+        if cur is None or not wear & set(self.ancestors_and_self(cur.id)):
+            return False
+        b = next(iter(brands & next(n for n, c in self.brand_rules if c == cat)))
+        product.own_category = CategoryAssignment(
+            id=cat, name=self.nodes[cat].name, path=self.path(cat), matched_by=f"brand_rule:{b}"
+        )
+        product.own_category_ids = list(self.ancestors_and_self(cat))
+        return True
 
     def apply_length_rules(self, product: Any) -> None:
         """実寸（股下）で丈のカテゴリを付ける。主カテゴリもそれにし、元のカテゴリは残す。

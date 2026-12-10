@@ -100,6 +100,7 @@ def build_product(
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
         p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master, shop_category)
+    (master or get_master()).apply_brand_rules(p)
     (master or get_master()).apply_length_rules(p)
     apply_measure_scope(p, master)
     return p

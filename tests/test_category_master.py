@@ -373,3 +373,28 @@ def test_german_trainer_is_shoes():
     assert classify(m, [], "TESTBRAND GERMAN TRAINER [AB01][BLACK]").primary.id == "shoes"
     assert classify(m, [], "ジャーマントレーナー TEST").primary.id == "shoes"
     assert classify(m, [], "HEAVY TRAINER").primary.id == "sweat"
+
+
+def test_brand_rule_makes_shoe_brand_items_shoes():
+    """服を作らないブランド（brand_rules）は、服のカテゴリになっても靴にする。バッグはそのまま。"""
+    from types import SimpleNamespace
+
+    m = CategoryMaster(
+        {
+            **MINI,
+            "categories": [*MINI["categories"], {"id": "shoes", "name": "シューズ"},
+                           {"id": "bags", "name": "バッグ"}],
+            "brand_rules": [{"brands": ["Test Shoemaker"], "category": "shoes"}],
+        }
+    )  # fmt: skip
+    pants = classify(m, ["メンズパンツ"], "CITIZEN TRAINER")
+    p = SimpleNamespace(own_category=pants.primary, own_category_ids=pants.ids,
+                        master_brand="TEST SHOEMAKER", brand=None)  # fmt: skip
+    assert (
+        m.apply_brand_rules(p) and p.own_category.id == "shoes" and p.own_category_ids == ["shoes"]
+    )
+    bag = classify(m, [], "X")
+    bag.primary.id = "bags"
+    q = SimpleNamespace(own_category=bag.primary, own_category_ids=["bags"],
+                        master_brand="Test Shoemaker", brand=None)  # fmt: skip
+    assert not m.apply_brand_rules(q) and q.own_category.id == "bags"
