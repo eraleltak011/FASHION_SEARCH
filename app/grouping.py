@@ -16,6 +16,11 @@
                                            → 候補（自動ではまとめない）
   同じ店の中で名前が似ているだけの組（プリント違いなど）は候補にしない
   カテゴリが違う組は比べない。ただし「その他」（未分類）はどのカテゴリとも比べる
+- 色違い: 商品名から色の語（config/color_families.yaml）を除くと同じで、同じブランド・
+  新品どうし・同じカテゴリ・同じ価格 → 自動（method=color_variant）。色が違う組（別の店なら
+  同じ色でも）だけを結ぶ。価格が違う組（PRICE_RATIO 以上）は候補（color_variant）。
+  色の位置（「BLACK COMOLI SHIRTS (BLACK)」と「COMOLI SHIRTS (NAVY)」）や色以外の語
+  （丈・別注・生地の略号）が違うもの、型番の欄が両方あって明確に違うものはまとめない
 - 型番らしき語のうち、一般語（TYPE1・6PANEL・9THIRTY・SALE30 等）や、3ブランド以上の
   商品名に出る語は型番として使わない
 - 判断記録で「別」とされた組は候補に出さない。ほかの商品を介した推移的な結合でも同じグループにしない
@@ -31,6 +36,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from app.colors import load_colors
 from app.masters import NO_BRAND, NameMatcher, brand_key
 
 # 候補にする商品名の類似度（文字3-gram の Jaccard 係数）と、価格の比の下限
@@ -49,6 +55,9 @@ UNRELIABLE_MODEL = {
     "zozo": re.compile(r"^(?:\d{9}|\d{3}-\d{7}|\d{11,14})$"),
 }
 PRICE_RATIO = 0.6
+# 色違いとしてまとめるときの、色の語とブランド名を除いた商品名の最低の長さ
+# （「KOREMO | BLACK」のようなブランド名と色だけの商品名を除く）
+MIN_COLOR_VARIANT_LEN = 5
 MAX_PAIRS_PER_BRAND = (
     3_000_000  # 1ブランドの比較回数の上限（極端に大きいブランドで止まらないように）
 )
@@ -188,6 +197,73 @@ def name_model_tokens(name: str | None) -> frozenset[str]:
 
 # 片方にだけあれば別の商品のことがある語（別注は型番が同じでも色・仕様が違う）
 _SPECIAL_RE = re.compile(r"別注|エクスクルーシブ|exclusive", flags=re.IGNORECASE)
+
+
+# 色の前に付く修飾語（「DARK OLIVE」「Lt. Gray」「H.GRAY」「杢グレー」）。色といっしょに除く
+_COLOR_MOD = (
+    r"(?:DARK|LIGHT|LT\.?|DK\.?|PALE|DEEP|BRIGHT|DUSTY|SMOKY|MID|WASHED|FADED|MIX|HEATHER|"
+    r"ダーク|ライト|ペール|ディープ|スモーキー|くすみ|ミックス|ヘザー|杢|モク|[MH]\.)"
+)
+_COLOR_SEG_RE = re.compile(r"\[([^\[\]]*)\]|\(([^()]*)\)|【([^【】]*)】|「([^「」]*)」|<([^<>]*)>")
+_COLOR_SEP_RE = re.compile(r"\s(?:\||/|-|–|—|:)\s|\|")
+_COLOR_REST_RE = re.compile(r"[\s/×*&・,、.\-+_#]|(?<![A-Z])X(?![A-Z])|" + _COLOR_MOD)
+_MARK = "\x01"  # 色のあった位置
+
+
+def _strip_colors(text: str, *, name_only: bool, found: list[str]) -> str:
+    """色の語（修飾語ごと）を印に置き換える。name_only なら商品名でも使ってよい表記だけ。"""
+    for _w, _fam, in_name, pat in load_colors().entries:
+        if name_only and not in_name:
+            continue
+        while m := pat.search(text):
+            start, end = m.start(), m.end()
+            if pre := re.search(_COLOR_MOD + r"[\s\-]*$", text[:start]):
+                start = pre.start()
+            if name_only and (code := re.match(r"\s*\([A-Z0-9]{1,3}\)", text[end:])):
+                end += code.end()  # 「Khaki(KK)」の色コード
+            found.append(re.sub(r"\s+", "", text[start:end]))
+            text = text[:start] + _MARK + text[end:]
+    return text
+
+
+def _only_colors(text: str, found: list[str]) -> bool:
+    """カッコ・区切りの中身が色（と修飾語・区切り記号）だけなら True（色を found に足す）。"""
+    f: list[str] = []
+    rest = _strip_colors(text, name_only=False, found=f).replace(_MARK, "")
+    if f and not _COLOR_REST_RE.sub("", rest.replace("COLOR", "").replace("カラー", "")):
+        found.append(re.sub(r"\s+", "", text))
+        return True
+    return False
+
+
+def color_variant_key(name: str | None) -> tuple[str, frozenset[str]] | None:
+    """色違いの比較用キー: (色の位置を印にした商品名, 色の表記)。商品名に色がなければ None。
+
+    - カッコ（[BLACK]・(NAVY)）や区切り（| BLACK・/ KHAKI）の中が色だけなら、その区間を色とみなす
+      （ここでは「SAND」「STONE」など色だと分かっている文字列用の表記も使う）
+    - 残りの商品名の中では、商品名でも使ってよい表記（words）だけを色とみなす
+    - 「BLACK LABEL」などの色ではない語句は先に除く。数字を含む【】（【JP73102】）は残す
+    """
+    cd = load_colors()
+    t = unicodedata.normalize("NFKC", name or "").upper()
+    for phrase in cd.ignore:
+        t = t.replace(phrase, " ")
+    found: list[str] = []
+
+    def seg(m: re.Match[str]) -> str:
+        inner = next(g for g in m.groups() if g is not None)
+        return f" {_MARK} " if _only_colors(inner, found) else m.group(0)
+
+    t = _COLOR_SEG_RE.sub(seg, t)
+    parts = _COLOR_SEP_RE.split(t)
+    t = " ".join([parts[0], *(f" {_MARK} " if _only_colors(p, found) else p for p in parts[1:])])
+    t = _strip_colors(t, name_only=True, found=found)
+    if not found:
+        return None
+    t = re.sub(r"【[^】0-9]*】|★|☆|◆|■", " ", t)
+    t = _NOISE_RE.sub(" ", t)
+    t = re.sub(r"[^0-9A-Z぀-ヿ一-鿿" + _MARK + "]", "", t)
+    return re.sub(_MARK + "+", _MARK, t), frozenset(found)
 
 
 def field_model(item: Item) -> str | None:
@@ -359,6 +435,49 @@ def build_groups(
             pa, pb = _pair(a, b)
             candidates[gp] = Candidate(pa, pb, round(score, 3), reason)
 
+    # 3b. 色違い（色の語を除いた商品名が同じ・同じブランド・新品どうし・同じカテゴリ・同じ価格）
+    by_color: dict[tuple[str, str, str], list[tuple[Item, frozenset[str]]]] = defaultdict(list)
+    brand_words_of: dict[str, list[str]] = defaultdict(list)
+    for w, canon in resolver.by_name.items():
+        if len(w) >= 2:
+            brand_words_of[canon].append(w.upper())
+    for it in items:
+        b = brand_of[it.key]
+        if not b or b.startswith("other:") or it.condition == "used":
+            continue  # 中古は「スウェット/XS/コットン/ブラック」のような一般的な商品名が多い
+        if (cv := color_variant_key(it.product_name)) is None:
+            continue
+        core = cv[0].replace(_MARK, "")
+        for w in sorted(brand_words_of[b], key=len, reverse=True):
+            core = core.replace(w, "")
+        if len(core) >= MIN_COLOR_VARIANT_LEN:
+            by_color[(b, it.condition or "", cv[0])].append((it, cv[1]))
+    for vs in by_color.values():
+        for i, (x, cx) in enumerate(vs):
+            for y, cy in vs[i + 1 :]:
+                if cx == cy and x.shop == y.shop:
+                    continue  # 同じ店・同じ色・同じ名前は別の商品（柄違い等）のことがある
+                if (
+                    x.category
+                    and y.category
+                    and x.category != y.category
+                    and not {x.category, y.category} & WILDCARD_CATEGORIES
+                ):
+                    continue
+                mx, my = fmodel[x.key], fmodel[y.key]
+                if mx and my and mx != my:
+                    short, long_ = sorted((mx, my), key=len)
+                    if not (long_.startswith(short) and len(long_) - len(short) <= 4):
+                        continue  # 型番が明確に違う
+                if decisions.get(_pair(x.key, y.key)) == "different":
+                    continue
+                if not (x.price and y.price):
+                    continue
+                if x.price == y.price:
+                    link([x.key, y.key], "color_variant", f"item:{min(x.key, y.key)}")
+                elif min(x.price, y.price) / max(x.price, y.price) >= PRICE_RATIO:
+                    offer(x.key, y.key, 0.85, "color_variant")  # セール・生地違いのことがある
+
     by_brand: dict[tuple[str, str], list[Item]] = defaultdict(list)
     for it in items:
         b = brand_of[it.key]
@@ -451,7 +570,14 @@ def build_groups(
         used_keys.add(gkey)
         how = "jan" if jan else "model" if model else None
         if how is None:
-            how = "name_model" if any(method.get(k) == "name_model" for k in keys) else "decision"
+            how = next(
+                (
+                    m
+                    for m in ("name_model", "color_variant")
+                    if any(method.get(k) == m for k in keys)
+                ),
+                "decision",
+            )
         if any(method.get(k) == "decision" for k in keys) and (jan or model):
             how = f"{how}+decision"
         groups.append(Group(key=gkey, method=how, members=keys))
