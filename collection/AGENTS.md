@@ -22,6 +22,8 @@ docker compose run --rm app python -m collection plan     # API を呼ばずに�
 docker compose run --rm app python -m collection run      # 収集 → 機械加工 → 重複まとめ
 ```
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
+- 一覧は在庫ありだけを取る（`in_stock_only`、2026-12-11 ユーザー判断）。完了した店で一覧に出なかった商品は
+  在庫切れになる（`stock_out`）。`stock_out_skipped` の `too_many` は一覧の異常の疑い → 件数と例を確かめる
 
 ## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
 ```bash

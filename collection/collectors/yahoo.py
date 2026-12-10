@@ -8,6 +8,9 @@
 - 400・不正なレスポンス: その条件だけ failed にして次へ進む
 - 保存しない商品: 服以外のカテゴリ、店舗の brand_policy で除く商品、商品コードのない商品
   （マスタにないブランドの商品は RAW に保存する。画面に載せるかは加工で決める）
+- 在庫ありだけを取る（in_stock_only。2026-12-11 ユーザー判断）。店の条件がすべて正常に終わり、
+  未収集範囲がないときだけ、対象カテゴリ内で今回の一覧に出なかった在庫ありの商品を在庫切れにする
+  （理由 not_listed_in_stock。件数が在庫ありの stock_out_max_ratio を超えたら更新せず警告）
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ from app.storage.repository import cache_key
 from collection.collectors.planner import (
     FETCHABLE,
     Partition,
+    category_scope,
     initial_partitions,
     split,
     targets_signature,
@@ -77,6 +81,12 @@ class CollectStats:
     excluded: Counter = field(default_factory=Counter)
     errors: Counter = field(default_factory=Counter)
     uncollected: list[dict[str, Any]] = field(default_factory=list)
+    # 店ごとの在庫切れ更新: {店舗ID: 件数}、更新しなかった店 [{shop, reason, count}]
+    stock_out: dict[str, int] = field(default_factory=dict)
+    stock_out_skipped: list[dict[str, Any]] = field(default_factory=list)
+    started_at: str | None = (
+        None  # 実行の開始（収集側の時計。一覧に出たかは last_seen_at と比べる）
+    )
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +103,9 @@ class CollectStats:
             "excluded": dict(self.excluded),
             "errors": dict(self.errors),
             "uncollected": self.uncollected,
+            "stock_out": self.stock_out,
+            "stock_out_skipped": self.stock_out_skipped,
+            "started_at": self.started_at,
         }
 
     @classmethod
@@ -129,6 +142,7 @@ class Collector:
         self.cfg = cfg
         self.now = now
         self.stats = CollectStats()
+        self._inherited_gap: dict[str, int] = {}
 
     # ------------------------------------------------------------ 1ページ
     def fetch(
@@ -217,6 +231,7 @@ class Collector:
     def collect(self, shops: list[ShopPolicy], run_id: int | None = None) -> dict[str, Any]:
         """店舗ごとに条件をたどって収集する。run_id を渡すと、その実行の続きから再開する。"""
         if run_id is None:
+            self.stats.started_at = self.now().isoformat()
             run_id = self.db.start_run([s.seller_id for s in shops])
             self.stats.shops = [s.seller_id for s in shops]
         else:
@@ -255,6 +270,10 @@ class Collector:
             sig = targets_signature(shop, self.cfg)
             if saved and saved.get("signature") == sig and saved.get("leaves"):
                 parts = [Partition.from_dict(d) for d in saved["leaves"]]  # 前回の分割を使い回す
+                # 分割を作ったときに未収集範囲があった（子カテゴリのない商品など）なら、使い回す
+                # 分割でもその範囲は取らない → 在庫切れの更新をしない
+                if saved.get("uncollected"):
+                    self._inherited_gap[sid] = int(saved["uncollected"])
             for p in parts:
                 self.db.add_task(run_id, sid, p.key, p.to_dict(), None)
             tasks = self.db.tasks(run_id, sid)
@@ -296,7 +315,9 @@ class Collector:
             size = min(self.cfg.page_size, MAX_POSITION - start)
             if size <= 0:
                 break
-            q = p.query(shop.seller_id, start, size, self.cfg.image_size)
+            q = p.query(
+                shop.seller_id, start, size, self.cfg.image_size, self.cfg.in_stock_only or None
+            )
             try:
                 page = self.fetch(q, shop=shop)
             except (AuthenticationError, RateLimitError, TransientError):
@@ -320,6 +341,7 @@ class Collector:
     def _finish_shop(self, run_id: int, shop: ShopPolicy) -> None:
         sid = shop.seller_id
         tasks = self.db.tasks(run_id, sid)
+        unc_before = sum(1 for u in self.stats.uncollected if u["shop"] == sid)
         for t in tasks:
             p = Partition.from_dict(t["partition"])
             if t["status"] == "truncated":
@@ -339,12 +361,43 @@ class Collector:
             for t in tasks
             if t["status"] in ("done", "truncated")
         ]
+        unc = sum(1 for u in self.stats.uncollected if u["shop"] == sid) - unc_before
+        unc += self._inherited_gap.get(sid, 0)
         self.db.set_meta(
             f"partitions:{sid}",
-            {"signature": targets_signature(shop, self.cfg), "leaves": leaves},
+            {"signature": targets_signature(shop, self.cfg), "leaves": leaves, "uncollected": unc},
         )
         self.db.set_meta(f"shop_completed:{sid}", self.now().isoformat())
         self.stats.shops_done.append(sid)
+        self._stock_out(run_id, sid, unc)
+
+    def _stock_out(self, run_id: int, sid: str, uncollected: int) -> None:
+        """今回の一覧に出なかった在庫ありの商品を在庫切れにする（安全条件を満たすときだけ）。"""
+        if not self.cfg.in_stock_only:
+            return
+        if uncollected:
+            self.stats.stock_out_skipped.append({"shop": sid, "reason": "uncollected", "count": 0})
+            return
+        if not self.stats.started_at:
+            return  # 開始時刻が分からない（古い実行の再開など）→ 更新しない
+        started = datetime.fromisoformat(self.stats.started_at)
+        scope = category_scope(self.cfg)
+        rows = [r for r in self.db.in_stock_rows(PROVIDER_NAME, sid) if scope & set(r[1])]
+        gone = [pid for pid, _, seen in rows if seen is not None and seen < started]
+        if not gone:
+            self.stats.stock_out[sid] = 0
+            return
+        if len(gone) > len(rows) * self.cfg.stock_out_max_ratio:
+            logger.warning(
+                "在庫切れの候補が多すぎるため更新しません: %s %d/%d", sid, len(gone), len(rows)
+            )
+            self.stats.stock_out_skipped.append(
+                {"shop": sid, "reason": "too_many", "count": len(gone), "in_stock": len(rows)}
+            )
+            return
+        self.stats.stock_out[sid] = self.db.mark_out_of_stock(
+            PROVIDER_NAME, gone, started, self.now()
+        )
 
     def _uncollected(self, sid: str, p: Partition, missing: int | None, reason: str) -> None:
         self.stats.uncollected.append(

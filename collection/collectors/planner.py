@@ -51,14 +51,23 @@ class Partition:
             price_to=d.get("price_to"),
         )
 
-    def query(self, seller_id: str, start: int, results: int, image_size: int) -> SearchQuery:
+    def query(
+        self,
+        seller_id: str,
+        start: int,
+        results: int,
+        image_size: int,
+        in_stock: bool | None = None,
+    ) -> SearchQuery:
+        """in_stock=True で在庫ありだけ（2026-12-11 ユーザー判断。None なら在庫を指定しない）。"""
         return SearchQuery(
             shop_id=seller_id,
             category_ids=self.categories,
             brand_ids=self.brands,
             price_from=self.price_from,
             price_to=self.price_to,
-            condition="new",  # 在庫は指定しない（在庫なしも取り、在庫の状態を更新する）
+            condition="new",
+            in_stock=in_stock,
             image_size=image_size,
             results=results,
             start=start,
@@ -88,8 +97,29 @@ def initial_partitions(shop: ShopPolicy, cfg: CollectionConfig) -> list[Partitio
 
 
 def targets_signature(shop: ShopPolicy, cfg: CollectionConfig) -> str:
-    """前回の分割を使い回してよいか（店舗の条件・対象カテゴリが同じか）。"""
-    return stable_hash({"shop": shop.signature(), "targets": list(cfg.target_categories)})
+    """前回の分割を使い回してよいか（店舗の条件・対象カテゴリ・在庫の指定が同じか）。
+
+    在庫ありだけを取るかどうかで件数が変わるので、変えたら分割をやり直す
+    （古い分割を使っても各条件で 999 件を超えれば分け直すので取りこぼしはないが、
+    リクエストが多くなる）。
+    """
+    sig: dict = {"shop": shop.signature(), "targets": list(cfg.target_categories)}
+    if cfg.in_stock_only:
+        sig["in_stock"] = True
+    return stable_hash(sig)
+
+
+def category_scope(cfg: CollectionConfig) -> frozenset[int]:
+    """収集の対象カテゴリと、その子孫のカテゴリID（在庫切れの更新はこの範囲の商品だけ）。"""
+    out: set[int] = set()
+    stack = list(cfg.target_categories)
+    while stack:
+        c = stack.pop()
+        if c in out:
+            continue
+        out.add(c)
+        stack.extend(cfg.category_children.get(c, ()))
+    return frozenset(out)
 
 
 def split(p: Partition, cfg: CollectionConfig) -> Split | None:

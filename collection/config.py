@@ -140,6 +140,11 @@ class CollectionConfig:
     detail_categories: tuple[str, ...] = ("pants",)
     detail_max_items: int = 2000
     detail_refetch_days: float = 5.0
+    # 一覧で在庫ありだけを取る（2026-12-11 ユーザー判断）。
+    # 完了した店で一覧に出なかった商品は在庫切れにする
+    in_stock_only: bool = True
+    # 在庫切れにする件数が、その店の在庫あり（対象カテゴリ内）のこの割合を超えたら更新しない
+    stock_out_max_ratio: float = 0.5
 
     def shop(self, seller_id: str) -> ShopPolicy | None:
         return next((s for s in self.shops if s.seller_id == seller_id), None)
@@ -305,4 +310,6 @@ def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
         detail_categories=tuple(str(c) for c in details.get("categories") or ()),
         detail_max_items=max(1, int(details.get("max_items", 2000))),
         detail_refetch_days=float(details.get("refetch_days", 5)),
+        in_stock_only=bool(doc.get("in_stock_only", True)),
+        stock_out_max_ratio=float((doc.get("stock_out") or {}).get("max_ratio", 0.5)),
     )

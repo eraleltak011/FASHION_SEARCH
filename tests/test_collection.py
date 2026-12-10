@@ -78,6 +78,8 @@ class FakeProvider:
             return False
         if q.price_from is not None and h["price"] < q.price_from:
             return False
+        if q.in_stock is not None and h["inStock"] != q.in_stock:
+            return False
         return q.price_to is None or h["price"] <= q.price_to
 
     def search_with_json(self, q):
@@ -502,6 +504,89 @@ def test_split_is_reused_next_time(db, cdb, raw):
     prov = FakeProvider(hits)
     collector(cdb, raw, prov, now=T0 + timedelta(days=1)).collect([SHOP])
     assert {q.category_ids for q in prov.queries} == {(101,), (102,), (200,)}  # 分割を最初から使う
+
+
+# ---------------------------------------------------------------------------
+# 在庫ありだけを取る・一覧に出なかった商品を在庫切れにする（2026-12-11）
+# ---------------------------------------------------------------------------
+def _stock(db, code):
+    row = one(
+        db, "SELECT in_stock FROM raw_products WHERE product_id = %s", f"shop-a_shop-a_{code}"
+    )
+    return row[0]
+
+
+def test_listing_requests_only_in_stock_items(db, cdb, raw):
+    prov = FakeProvider([hit("p1"), hit("p2", stock=False)])
+    collector(cdb, raw, prov).collect([SHOP])
+    assert prov.queries and all(q.in_stock is True for q in prov.queries)
+    assert one(db, "SELECT count(*) FROM raw_products")[0] == 1
+
+
+def test_unlisted_items_become_out_of_stock_after_complete_run(db, cdb, raw):
+    collector(cdb, raw, FakeProvider([hit(f"p{i}") for i in range(4)])).collect([SHOP])
+    later = T0 + timedelta(days=1)
+    hits = [hit(f"p{i}") for i in range(3)]  # p3 が一覧から消えた（売り切れ）
+    col = collector(cdb, raw, FakeProvider(hits), now=later)
+    col.collect([SHOP])
+    assert col.stats.stock_out == {"shop-a": 1}
+    assert _stock(db, "p3") is False and _stock(db, "p0") is True
+    note = one(db, "SELECT raw_json->'_stock_update'->>'reason', raw_json->>'inStock' "
+               "FROM raw_products WHERE product_id = 'shop-a_shop-a_p3'")  # fmt: skip
+    assert note == ("not_listed_in_stock", "false")
+    # 価格・在庫の同期で products にも反映される
+    processor(cdb).run()
+    assert (
+        one(db, "SELECT in_stock FROM products WHERE source_product_id = 'shop-a_shop-a_p3'")[0]
+        is False
+    )
+
+
+def test_failed_condition_keeps_stock(db, cdb, raw):
+    collector(cdb, raw, FakeProvider([hit("p1"), hit("p2")])).collect([SHOP])
+    prov = FakeProvider([hit("p1")], errors={1: BadRequestError("400", 400)})
+    col = collector(cdb, raw, prov, now=T0 + timedelta(days=1))
+    col.collect([SHOP])
+    assert col.stats.stock_out == {} and _stock(db, "p2") is True
+
+
+def test_uncollected_range_keeps_stock(db, cdb, raw):
+    base = [hit(f"j{i}", cat=101) for i in range(700)] + [hit(f"c{i}", cat=102) for i in range(500)]
+    gap = [hit(f"x{i}", cat=100, parent=100) for i in range(30)]  # 子カテゴリのない商品は取れない
+    first = collector(cdb, raw, FakeProvider(base + gap))
+    first.collect([SHOP])
+    assert first.stats.stock_out_skipped[0]["reason"] == "uncollected"
+    # 次の回は分割を使い回すので未収集範囲は報告されないが、引き継いで更新しない
+    col = collector(cdb, raw, FakeProvider(base[:-1] + gap), now=T0 + timedelta(days=1))
+    col.collect([SHOP])
+    assert col.stats.uncollected == []
+    assert col.stats.stock_out_skipped == [{"shop": "shop-a", "reason": "uncollected", "count": 0}]
+    assert _stock(db, "c499") is True
+
+
+def test_too_many_missing_items_are_not_marked(db, cdb, raw):
+    collector(cdb, raw, FakeProvider([hit(f"p{i}") for i in range(4)])).collect([SHOP])
+    col = collector(cdb, raw, FakeProvider([hit("p0")]), now=T0 + timedelta(days=1))
+    col.collect([SHOP])  # 4件中3件が消えた → 一覧の異常かもしれないので更新しない
+    assert col.stats.stock_out_skipped[0]["reason"] == "too_many"
+    assert _stock(db, "p3") is True
+
+
+def test_items_outside_target_categories_are_not_touched(db, cdb, raw):
+    collector(cdb, raw, FakeProvider([hit("p1"), hit("p2")])).collect([SHOP])
+    upsert(cdb, [hit("bag", cat=900, parent=900)], T0)  # 対象カテゴリの外（別の経路で入った）
+    col = collector(cdb, raw, FakeProvider([hit("p1"), hit("p2")]), now=T0 + timedelta(days=1))
+    col.collect([SHOP])
+    assert col.stats.stock_out == {"shop-a": 0} and _stock(db, "bag") is True
+
+
+def test_in_stock_only_off_keeps_old_behaviour(db, cdb, raw):
+    cfg = CollectionConfig(**{**make_cfg().__dict__, "in_stock_only": False})
+    prov = FakeProvider([hit("p1"), hit("p2", stock=False)])
+    col = collector(cdb, raw, prov, cfg)
+    col.collect([SHOP])
+    assert all(q.in_stock is None for q in prov.queries) and col.stats.stock_out == {}
+    assert one(db, "SELECT count(*) FROM raw_products")[0] == 2
 
 
 # ---------------------------------------------------------------------------
