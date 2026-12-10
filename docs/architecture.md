@@ -94,6 +94,10 @@ app/
 - 商品名・キャッチコピー・説明文（商品詳細を含む）の「生産国：日本」「MADE IN JAPAN」「日本製」を `app/origin.py` で読み、product JSON の `origin: {country, label, evidence}` と `origin_status` に入れる（国の辞書・検索に出す国は `config/origin.yaml`、RULE_FILES に入っている）。生地・付属の産地（「生地: 日本製」）やブランドの国からは決めない。国が2つ以上に分かれたら決めない
 - 検索: `/api/search?origin=japan,other`（どれかに当たる。other は選択肢にない国）。生産国が読めない商品は判定不可
 
+## 色×サイズの在庫（2026-12-11 追加）
+- `app/variants.py` で、カラーミーのオプション別在庫（`_colorme.variants`。SOLD OUT・末尾の×・[SOLD] 表記は在庫なし）と Yahoo! の商品詳細の `Inventories`（instock / outofstock）を読み、product JSON の `variants: [{color, size, size_alias, in_stock}]`・`stock_sizes`・`stock_colors`・`variants_status`・`variants_as_of`（Yahoo! は商品詳細の取得日時で古いことがある）に入れる。サイズは「Size 1」「１」「40サイズ(L)」などを正規化。商品全体の在庫からは推測しない（データがなければ unknown）。カラーミーのオプション別在庫が変わったら価格・在庫の同期で更新する
+- 検索: `/api/search?stock_size=S,M`（どれかに在庫があれば一致）。色×サイズの在庫がない・サイズの区別がない商品は判定不可。候補は `/api/options` の `stock_sizes`（最上位カテゴリごとに多いサイズ）。カードに「在庫 S・M・L」、商品ページに色×サイズの在庫表
+
 ## 独自カテゴリ（2026-12-10 追加）
 - 定義: `config/category_master.yaml`（カテゴリ階層・変換ルール）。取得元のカテゴリ体系には準拠しない
 - 変換: 取り込み時（`app/normalize.py` → `app/category_master.py`）

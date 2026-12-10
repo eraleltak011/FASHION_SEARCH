@@ -363,6 +363,32 @@ export function brandName(p) {
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
  * opts.onTag: 素材・生地のタグを押したときの処理（{label, kind, value} を受け取る。なければただの文字）
  */
+// ---------------------------------------------------------------- 色×サイズの在庫
+// サイズの表示名（「40サイズ(L)」は size=40, size_alias=L →「40(L)」）
+export const variantSizeLabel = (v) => (v.size_alias ? `${v.size}(${v.size_alias})` : v.size);
+// 在庫の取得日（「12/8」）
+export const monthDay = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
+
+// 在庫のあるサイズ（取得元のサイズ別在庫があるときだけ。商品全体の在庫からは推測しない）
+export function stockSizeLabels(p) {
+  if (p.variants_status !== "found") return [];
+  const order = p.stock_sizes || [];
+  const rank = (v) => { const i = order.indexOf(v.size); return i < 0 ? order.length : i; };
+  const live = (p.variants || []).filter((v) => v.in_stock === true && v.size).sort((a, b) => rank(a) - rank(b));
+  return [...new Set(live.map(variantSizeLabel))];
+}
+
+// カードの「在庫 S・M・L」。Yahoo! の在庫（商品詳細）は取り直さないので、1日以上前なら取得日を添える
+function cardStock(p) {
+  const sizes = stockSizeLabels(p);
+  if (!sizes.length) return null;
+  const shown = sizes.length > 8 ? [...sizes.slice(0, 8), "…"] : sizes;
+  const at = p.variants_as_of ? new Date(p.variants_as_of) : null;
+  const old = at && p.source === "yahoo" && Date.now() - at.getTime() > 24 * 3600 * 1000;
+  return el("p", { class: "card-stock", title: "在庫のあるサイズ（ショップの在庫は変わります）" },
+    `在庫 ${shown.join("・")}`, old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
+}
+
 export function productCard(p, opts = {}) {
   const id = productKey(p);
   const href = productHref(p, opts.fitSizes);
@@ -405,6 +431,7 @@ export function productCard(p, opts = {}) {
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
+    cardStock(p),
     tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", {}, opts.onTag
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,

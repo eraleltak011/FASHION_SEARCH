@@ -122,6 +122,18 @@ class Origin(BaseModel):
     evidence: Evidence
 
 
+class Variant(BaseModel):
+    """色×サイズごとの在庫（app/variants.py）。取得元の在庫の値だけを使う。
+
+    商品全体の在庫からサイズ別の在庫を推測しない。在庫が分からない組み合わせは in_stock=None。
+    """
+
+    color: str | None = None  # 色の表記（NFKC・大文字。区切り・SOLD OUT 等の表記は除く）
+    size: str | None = None  # 正規化したサイズ（「Size 1」「サイズ:M」「１」→「1」「M」）
+    size_alias: str | None = None  # 併記の英字サイズ（「40サイズ(L)」の L）。なければ None
+    in_stock: bool | None = None
+
+
 class Product(BaseModel):
     source: str
     source_product_id: str | None = None
@@ -151,6 +163,17 @@ class Product(BaseModel):
     # 生産国（app/origin.py。商品名・キャッチコピー・説明文の記載から）
     origin: Origin | None = None
     origin_status: ExtractionStatus = "unknown"
+    # 色×サイズごとの在庫（app/variants.py。カラーミーはオプション別在庫、Yahoo! は商品詳細の
+    # Inventories）。variants_as_of はその在庫を取得した日時
+    # （Yahoo! は商品詳細の取得日時。取り直さないので古いことがある）
+    variants: list[Variant] = Field(default_factory=list)
+    variants_status: ExtractionStatus = "unknown"
+    variants_as_of: datetime | None = None
+    stock_sizes: list[str] = Field(
+        default_factory=list
+    )  # 在庫のあるサイズ（併記の英字サイズを含む）
+    stock_colors: list[str] = Field(default_factory=list)  # 在庫のある色
+    stock_color_families: list[str] = Field(default_factory=list)  # 在庫のある色の系統
     # パンツのシルエット（実寸・カテゴリの確定後に app/silhouette.py で付ける）
     silhouette: Silhouette | None = None
     shop: Shop | None = None

@@ -17,6 +17,7 @@ from app.normalize_extra import (
 from app.origin import apply_origin
 from app.providers.yahoo import YHit, to_product
 from app.silhouette import apply_silhouette
+from app.variants import apply_variants
 
 
 def classify_hit(
@@ -77,9 +78,11 @@ def build_product(
     master: CategoryMaster | None = None,
     shop_category: str | None = None,
     raw: dict[str, Any] | None = None,
+    inventories: tuple[Any, datetime] | None = None,
 ) -> Product:
     """shop_category: 店のカテゴリ名（カラーミー。性別の根拠に使う）。
-    raw: 元の hit（dict）。カラーミーのバリエーション（_colorme）から色を読むときに使う。"""
+    raw: 元の hit（dict）。カラーミーのバリエーション（_colorme）から色・在庫を読むときに使う。
+    inventories: Yahoo! の商品詳細の (Inventories, 取得日時)。色×サイズの在庫に使う。"""
     p = to_product(hit, fetched_at)
     ex = extract_all(hit.name, hit.head_line, hit.description)
     p.materials, p.materials_status = ex.materials, ex.materials_status
@@ -98,6 +101,7 @@ def build_product(
         colorme_option_colors(raw or {}),
     )
     p.color_families = color_families(p.colors)
+    apply_variants(p, raw or {}, fetched_at=fetched_at, inventories=inventories)
     if p.model_number:
         p.model_number_source = "text"
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):

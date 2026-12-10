@@ -356,3 +356,10 @@ a.chip:hover, button.chip:hover { border-color: var(--c-accent); }
 @media (hover: none) {
   .card-hide-btn { min-height: 36px; padding: 4px 10px; margin: -4px -6px -4px 0; }
 }
+
+/* 在庫のあるサイズ（カード）と色×サイズの在庫表（商品ページ） */
+.card-stock { font-size: var(--fs-xs); color: var(--c-muted); margin-top: 2px; overflow-wrap: anywhere; }
+.card-stock-asof { margin-left: .5em; opacity: .75; }
+.grid[data-density="3"] .card-stock { display: none; }
+.stock-table td { text-align: center; color: var(--c-muted); }
+.stock-table td.is-stock { color: var(--c-ink); font-weight: 700; }

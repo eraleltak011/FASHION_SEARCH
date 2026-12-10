@@ -43,6 +43,7 @@ from app.normalize import apply_measure_scope, build_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
 from app.silhouette import apply_silhouette
+from app.variants import apply_variants
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
 from collection.repository import CollectionRepository, RawRow, with_details
@@ -108,6 +109,7 @@ RULE_FILES = (
     "config/silhouette.yaml",
     "app/origin.py",
     "config/origin.yaml",
+    "app/variants.py",
 )
 
 
@@ -120,8 +122,23 @@ def content_hash(hit: dict[str, Any]) -> str:
     return stable_hash({**_pick(hit, CONTENT_KEYS), "seller": seller.get("sellerId")}, n=32)
 
 
+def colorme_stock(hit: dict[str, Any]) -> list[list[Any]] | None:
+    """カラーミーのオプション別在庫（変わったら価格・在庫の同期で色×サイズの在庫も更新する）。"""
+    cm = hit.get("_colorme")
+    if not isinstance(cm, dict):
+        return None
+    return [
+        [v.get("id"), v.get("stock_num"), v.get("option1_value"), v.get("option2_value")]
+        for v in cm.get("variants") or []
+        if isinstance(v, dict)
+    ]
+
+
 def market_hash(hit: dict[str, Any]) -> str:
-    return stable_hash(_pick(hit, MARKET_KEYS), n=32)
+    market = _pick(hit, MARKET_KEYS)
+    if (stock := colorme_stock(hit)) is not None:  # Yahoo! の hit はこれまでと同じハッシュ
+        market["_colorme_stock"] = stock
+    return stable_hash(market, n=32)
 
 
 def unit_hash(hit: dict[str, Any], unit: str) -> str:
@@ -412,13 +429,23 @@ class Processor:
         return False, "not_master_brand"
 
     def build(
-        self, raw: RawRow, overrides: dict[str, dict], detail: str | None = None
+        self,
+        raw: RawRow,
+        overrides: dict[str, dict],
+        detail: str | None = None,
+        inventories: tuple[Any, datetime] | None = None,
     ) -> tuple[Product, dict, Counter]:
         # 商品詳細（itemLookup）の文章があれば説明文に足して加工する（実寸・素材の入力が変わる）
+        # inventories: 商品詳細の (Inventories, 取得日時)。色×サイズの在庫に使う
         hit = with_details(raw.raw_json, detail)
         shop_category = (hit.get("_colorme") or {}).get("category_name")
         p = build_product(
-            YHit.model_validate(hit), raw.fetched_at, self.master, shop_category, raw=hit
+            YHit.model_validate(hit),
+            raw.fetched_at,
+            self.master,
+            shop_category,
+            raw=hit,
+            inventories=inventories,
         )
         p.source, p.source_product_id = raw.provider, raw.product_id
         units = machine_units(p, hit)
@@ -491,11 +518,14 @@ class Processor:
         overrides = self.db.overrides_for(keys)
         existing = self.db.raw_states(rows[0].provider, [r.product_id for r in rows])
         details = self.db.detail_texts(rows[0].provider, [r.product_id for r in rows])
+        inventories = self.db.detail_inventories(rows[0].provider, [r.product_id for r in rows])
         items = []
         for raw in rows:
             ovs = overrides.get((raw.provider, raw.product_id), {})
             try:
-                p, units, events = self.build(raw, ovs, details.get(raw.product_id))
+                p, units, events = self.build(
+                    raw, ovs, details.get(raw.product_id), inventories.get(raw.product_id)
+                )
                 publish, reason = self.publish(raw.raw_json)
             except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない（再試行できる）
                 logger.warning("process failed %s: %s", raw.product_id, type(e).__name__)
@@ -559,6 +589,9 @@ class Processor:
                     p.price = y.price
                     p.sale = sale_info(y.price, y.price_label, y.name)
                     p.availability.item_in_stock = y.in_stock
+                    if colorme_stock(hit) is not None:
+                        # カラーミーのオプション別在庫は商品ページを取るたびに変わる
+                        apply_variants(p, hit, fetched_at=fetched)
                     p.product_url, p.image_url, p.fetched_at = (
                         base.product_url,
                         base.image_url,

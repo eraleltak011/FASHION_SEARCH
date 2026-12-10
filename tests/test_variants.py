@@ -1,0 +1,298 @@
+"""色×サイズごとの在庫（app/variants.py）と「在庫のあるサイズ」の検索。例はすべて架空のデータ。"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.models.product import Product
+from app.variants import (
+    apply_variants,
+    colorme_variants,
+    normalize_size,
+    sort_sizes,
+    split_value,
+    yahoo_variants,
+)
+from tests.test_storage import _insert
+
+T0 = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def _cm(variants, control="option"):
+    return {"_colorme": {"inventory_control": control, "variants": variants}}
+
+
+def _v(o1, o2="", stock=1, title=None):
+    return {"id": 1, "title": title or o1, "option1_value": o1, "option2_value": o2,
+            "stock_num": stock}  # fmt: skip
+
+
+def _rows(vs):
+    return [(v.color, v.size, v.size_alias, v.in_stock) for v in vs]
+
+
+# ------------------------------------------------------------------ サイズの正規化
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("M", ("M", None)),
+        ("ｍ", ("M", None)),
+        ("１", ("1", None)),
+        ("Size 1", ("1", None)),
+        ("サイズ:M", ("M", None)),
+        ("Lサイズ", ("L", None)),
+        ("02", ("2", None)),
+        ("00", ("00", None)),
+        ("3.", ("3", None)),
+        ("2XL", ("XXL", None)),
+        ("SMALL", ("S", None)),
+        ("FREE", ("FREE", None)),
+        ("F", ("FREE", None)),
+        ("ONE SIZE", ("FREE", None)),
+        ("ワンサイズ", ("FREE", None)),
+        ("one(レンズ幅45mm ブリッジ幅22mm)", ("FREE", None)),
+        ("40サイズ(L)", ("40", "L")),
+        ("3(L)", ("3", "L")),
+        ("M (25cm～27cm)", ("M", None)),
+        ("[M](メンズ:Mサイズ相当)", ("M", None)),
+        ("L-SIZE", ("L", None)),
+        ("三(M)", ("3", "M")),
+        ("W32", ("32", None)),
+        ("32インチ", ("32", None)),
+        ("6 1/2(24.5cm)", ("6.5", None)),
+        ("26.0cm", ("26cm", None)),
+        ("US9.5", ("US9.5", None)),
+        ("M SOLD OUT!!!", ("M", None)),
+    ],
+)
+def test_normalize_size(raw, want):
+    assert normalize_size(raw) == want
+
+
+@pytest.mark.parametrize("raw", ["BLACK", "ネイビー", "925 SILVER", "ONE WASH", "-----", ""])
+def test_not_a_size(raw):
+    assert normalize_size(raw) is None
+
+
+def test_size_order():
+    assert sort_sizes(["XL", "S", "FREE", "M", "XS", "L", "XXL"]) == [
+        "XS", "S", "M", "L", "XL", "XXL", "FREE",
+    ]  # fmt: skip
+    assert sort_sizes(["3", "0", "2", "1"]) == ["0", "1", "2", "3"]
+    assert sort_sizes(["32", "30", "28", "34"]) == ["28", "30", "32", "34"]
+    # 英字 → 数字 → FREE
+    assert sort_sizes(["FREE", "2", "M"]) == ["M", "2", "FREE"]
+
+
+def test_split_value():
+    assert split_value("Rice / Size 1") == (("1", None), "RICE")
+    assert split_value("ブラック／Size M") == (("M", None), "ブラック")
+    assert split_value("BLACK/BROWN") == (None, "BLACK/BROWN")  # 2色の組み合わせは分けない
+    assert split_value("18K / SILVER") == (None, "18K / SILVER")
+    assert split_value("2/M") == (("2", "M"), None)
+    assert split_value("3 ／ 着丈76cm 胸囲112cm") == (("3", None), None)  # 寸法は色にしない
+
+
+# ------------------------------------------------------------------ カラーミー
+def test_colorme_option_order_differs_by_shop():
+    # 店A: option1 = 色、option2 = サイズ
+    a, st = colorme_variants(_cm([_v("Black", "S", 0), _v("Black", "M", 2), _v("Navy", "M", 1)]))
+    assert st == "found"
+    assert _rows(a) == [
+        ("BLACK", "S", None, False),
+        ("BLACK", "M", None, True),
+        ("NAVY", "M", None, True),
+    ]
+    # 店B: option1 = サイズ、option2 = 色
+    b, _ = colorme_variants(_cm([_v("M", "Black", 2), _v("S", "Black", 0)]))
+    assert _rows(b) == [("BLACK", "S", None, False), ("BLACK", "M", None, True)]
+
+
+def test_colorme_sold_out_marks_and_separators():
+    vs, st = colorme_variants(
+        _cm(
+            [
+                _v("Rice / Size 1(SOLD OUT)", stock=0),
+                _v("Rice / Size 2", stock=3),
+                _v("-------------", stock=0),  # 区切りの行
+                _v(
+                    "Rice / Size 3(SOLD OUT)", stock=2
+                ),  # 在庫数が残っていても SOLD OUT 表記は在庫なし
+                _v("Ink", "L×", stock=1),  # 末尾の × は在庫なし
+                _v("Ink", "M 残り1", stock=1),
+                _v("Ink", "S[SOLD]", stock=0),
+            ]
+        )
+    )
+    assert st == "found"
+    assert _rows(vs) == [
+        ("RICE", "1", None, False),
+        ("RICE", "2", None, True),
+        ("RICE", "3", None, False),
+        ("INK", "S", None, False),
+        ("INK", "M", None, True),
+        ("INK", "L", None, False),
+    ]
+
+
+def test_colorme_without_option_stock_is_not_guessed():
+    # 在庫を商品単位で管理: オプションごとの在庫は分からない（商品全体の在庫から推測しない）
+    vs, st = colorme_variants(_cm([_v("S", stock=None), _v("M", stock=None)], control="product"))
+    assert (vs, st) == ([], "unknown")
+    assert colorme_variants(_cm([], control="product")) == ([], "not_found")
+    assert colorme_variants({"name": "Yahoo! の hit"}) == ([], "unknown")
+
+
+# ------------------------------------------------------------------ Yahoo!
+def _inv(rows):
+    out = {}
+    for i, (color, size, avail) in enumerate(rows):
+        order = {}
+        if color is not None:
+            order[str(len(order))] = {"Name": "カラー", "Value": color}
+        if size is not None:
+            order[str(len(order))] = {"Name": "サイズ", "Value": size}
+        out[str(i)] = {"SubCode": f"x{i}", "Order": {**order, "_container": "Option"},
+                       "Quantity": "0" if avail == "outofstock" else "", "Availability": avail}  # fmt: skip
+    return {**out, "_container": "Inventory"}
+
+
+def test_yahoo_inventories():
+    inv = _inv(
+        [
+            ("ブラック", "１", "outofstock"),
+            ("ブラック", "２", "instock"),
+            ("ネイビー", "１", "instock"),
+            ("ネイビー", "２", "outofstock"),
+        ]
+    )
+    vs, st = yahoo_variants(inv)
+    assert st == "found"
+    assert _rows(vs) == [
+        ("ブラック", "1", None, False),
+        ("ブラック", "2", None, True),
+        ("ネイビー", "1", None, True),
+        ("ネイビー", "2", None, False),
+    ]
+    # 10件以上でも数字キーの順に読む
+    many = _inv([(None, str(i), "instock") for i in range(12)])
+    assert [v.size for v in yahoo_variants(many)[0]] == [str(i) for i in range(12)]
+    assert yahoo_variants(None) == ([], "not_found")  # バリエーションのない商品
+
+
+def test_apply_variants_as_of():
+    p = Product(source="yahoo")
+    at = T0 - timedelta(days=5)
+    apply_variants(p, {}, fetched_at=T0, inventories=(_inv([("黒", "M", "instock"),
+                                                           ("黒", "L", "outofstock"),
+                                                           ("白", "S", "instock")]), at))  # fmt: skip
+    assert p.variants_status == "found"
+    assert p.variants_as_of == at  # Yahoo! は商品詳細の取得日時
+    assert p.stock_sizes == ["S", "M"]
+    assert p.stock_colors == ["黒", "白"]
+    assert p.stock_color_families == ["黒", "白"]
+
+    q = Product(source="yahoo")
+    apply_variants(q, {}, fetched_at=T0)  # 商品詳細がない
+    assert (q.variants, q.variants_status, q.variants_as_of, q.stock_sizes) == ([], "unknown",
+                                                                                None, [])  # fmt: skip
+
+    c = Product(source="colorme")
+    apply_variants(c, _cm([_v("BLACK", "40サイズ(L)", 1)]), fetched_at=T0)
+    assert c.variants_as_of == T0  # カラーミーは商品ページの取得日時
+    assert c.stock_sizes == ["L", "40"]  # 併記の英字サイズでも当たる
+
+
+# ------------------------------------------------------------------ 加工（Processor）
+def test_processor_uses_detail_inventories_and_colorme_stock_updates(db):
+    from collection.config import load_config
+    from collection.processors.common import Processor, raw_row_from_hit
+    from collection.repository import CollectionRepository
+    from tests.test_collection import MASTERS, hit, make_cfg, upsert
+
+    cdb = CollectionRepository(db)
+    upsert(cdb, [hit("p1", name="ALPHA テストパンツ")], T0)
+    at = T0 - timedelta(days=3)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO item_details (provider, product_id, status, raw_json, fetched_at) "
+            "VALUES ('yahoo', 'shop-a_shop-a_p1', 'found', %s, %s)",
+            (__import__("psycopg").types.json.Jsonb(
+                {"Inventories": _inv([("BLACK", "M", "instock"), ("BLACK", "L", "outofstock")])}
+            ), at),
+        )  # fmt: skip
+    Processor(cdb, make_cfg(), masters=MASTERS).run()
+    with db.connect() as conn:
+        p = conn.execute(
+            "SELECT product FROM products WHERE source_product_id = 'shop-a_shop-a_p1'"
+        ).fetchone()[0]
+    assert p["variants_status"] == "found" and p["stock_sizes"] == ["M"]
+    assert datetime.fromisoformat(p["variants_as_of"]) == at
+
+    # カラーミー: オプション別在庫だけが変わっても（商品全体は在庫ありのまま）色×サイズの在庫を更新する
+    from app.masters import Masters
+
+    cm_hit = {"code": "9", "name": "TOY / CUPRO SHIRT", "brand": {"name": "TOY"},
+              "genreCategory": None, "seller": {"sellerId": "cm-test"}, "inStock": True,
+              **_cm([_v("BLACK", "M", 1), _v("BLACK", "L", 0)])}  # fmt: skip
+    cdb.upsert_raw("colorme", [raw_row_from_hit(cm_hit, T0)])
+    m = Masters(
+        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
+    )
+    Processor(cdb, load_config(), masters=m).run()
+    changed = {**cm_hit, **_cm([_v("BLACK", "M", 0), _v("BLACK", "L", 2)])}
+    cdb.upsert_raw("colorme", [raw_row_from_hit(changed, T0 + timedelta(hours=1))])
+    stats = Processor(cdb, load_config(), masters=m).run()
+    assert stats.market_synced == 1
+    with db.connect() as conn:
+        p = conn.execute(
+            "SELECT product FROM products WHERE source = 'colorme' AND source_product_id = %s",
+            (raw_row_from_hit(cm_hit, T0)["product_id"],),
+        ).fetchone()[0]
+    assert p["stock_sizes"] == ["L"]
+
+
+# ------------------------------------------------------------------ 検索
+def _variants(*rows):
+    return [{"color": c, "size": s, "size_alias": None, "in_stock": st} for c, s, st in rows]
+
+
+def test_search_stock_size(monkeypatch, db):
+    import app.main as m
+
+    _insert(db, "ml", variants=_variants(("黒", "M", True), ("黒", "L", True), ("黒", "S", False)),
+            variants_status="found", stock_sizes=["M", "L"])  # fmt: skip
+    _insert(db, "s_only", variants=_variants(("黒", "S", True), ("黒", "M", False)),
+            variants_status="found", stock_sizes=["S"])  # fmt: skip
+    # 色だけのバリエーション（サイズの区別がない）→ 判定不可
+    _insert(db, "color_only", variants=_variants(("黒", None, True)), variants_status="found",
+            stock_sizes=[], stock_colors=["黒"])  # fmt: skip
+    _insert(db, "no_data")  # 色×サイズの在庫が取れていない（商品全体は在庫あり）→ 判定不可
+    ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
+
+    r = db.search_products(stock_sizes=["M"], grouped=False)
+    assert ids(r) == ["ml"]
+    assert r.counts == {"match": 1, "unknown": 2}  # s_only は不一致（M は在庫なし）
+    assert ids(db.search_products(stock_sizes=["M"], grouped=False, verdict="unknown")) == [
+        "color_only",
+        "no_data",
+    ]
+    assert ids(db.search_products(stock_sizes=["S", "L"], grouped=False)) == ["ml", "s_only"]
+
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    m.clear_summary_cache()
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET condition = 'new'")
+    with TestClient(m.app) as c:
+        # 正規化してから当てる（「ｍ」→ M、「Size S」→ S）
+        res = c.get("/api/search", params={"stock_size": "ｍ,Size S", "grouped": "false"})
+        assert res.status_code == 200
+        assert {p["source_product_id"] for p in res.json()["products"]} == {"ml", "s_only"}
+        assert c.get("/api/search", params={"stock_size": "X" * 21}).status_code == 400
+        opts = c.get("/api/options").json()["stock_sizes"]
+        assert opts[""] == ["S", "M", "L"] and opts["pants"] == ["S", "M", "L"]
+        assert c.get("/api/products/test/ml").json()["product"]["stock_sizes"] == ["M", "L"]

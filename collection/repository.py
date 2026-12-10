@@ -587,6 +587,18 @@ class CollectionRepository:
             ).fetchall()
         return {pid: t for pid, *parts in rows if (t := detail_text(*parts))}
 
+    def detail_inventories(self, provider: str, ids: list[str]) -> dict[str, tuple[Any, datetime]]:
+        """{product_id: (商品詳細の Inventories, 詳細の取得日時)}（商品詳細があるものだけ）。"""
+        if not ids:
+            return {}
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT product_id, raw_json->'Inventories', fetched_at FROM item_details "
+                "WHERE provider = %s AND product_id = ANY(%s) AND status = 'found'",
+                (provider, ids),
+            ).fetchall()
+        return {pid: (inv, at) for pid, inv, at in rows}
+
     def raw_json(self, source: str, pid: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute(

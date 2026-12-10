@@ -94,6 +94,10 @@ def detail_row(hit: dict[str, Any]) -> dict[str, Any]:
     texts = {f: _text(hit.get(f)) for f in TEXT_FIELDS}
     extra = ("Additional1", "Additional2", "Additional3")
     additional = "\n".join(t for f in extra if (t := texts[f]))
+    sizes = inventory_rows(hit)
+    # 色×サイズの在庫も加工に使う（変わったら加工し直す）。
+    # 在庫の表がない商品はこれまでと同じハッシュ
+    stock = [[z["sub_code"], z["options"], z["availability"]] for z in sizes]
     return {
         "status": "found",
         "caption": texts["Caption"],
@@ -101,8 +105,8 @@ def detail_row(hit: dict[str, Any]) -> dict[str, Any]:
         "additional": additional or None,
         "abstract": texts["Abstract"],
         "raw_json": hit,
-        "detail_hash": stable_hash(texts, n=32),
-        "sizes": inventory_rows(hit),
+        "detail_hash": stable_hash({**texts, "_stock": stock} if stock else texts, n=32),
+        "sizes": sizes,
     }
 
 

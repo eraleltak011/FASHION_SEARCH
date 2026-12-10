@@ -31,6 +31,7 @@ const S = {
   categories: [], categoryById: new Map(),
   colors: [], colorById: new Map(),  // 色の系統（/api/options。config/color_families.yaml）
   origins: [], originById: new Map(),  // 生産国（/api/options。config/origin.yaml ＋ その他）
+  stockSizes: {},  // 在庫のあるサイズの候補（/api/options。{最上位カテゴリ: [サイズ]}、"" は全体）
   query: null,  // 適用済みの検索条件
   draftBrands: new Set(),  // 検索条件フォームで編集中のブランド
   seq: 0,
@@ -51,12 +52,13 @@ function defaultQuery() {
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
     color_families: [],  // 色の系統の id（複数可。どれかに当たる商品）
     origins: [],  // 生産国の id（複数可。どれかに当たる商品。other = 選択肢にない国）
+    stock_sizes: [],  // 在庫のあるサイズ（正規化したサイズ名。複数可。どれかに在庫がある商品）
     silhouettes: [], silhouette_estimated: true,  // パンツのシルエット（複数可）と推定を含めるか
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
 }
 
-function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families], silhouettes: [...q.silhouettes], origins: [...q.origins] }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families], silhouettes: [...q.silhouettes], origins: [...q.origins], stock_sizes: [...q.stock_sizes] }; }
 
 // 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
 const queryTop = (q) => topCategory(q.categories[0]);
@@ -96,6 +98,7 @@ function queryToParams(q, { forApi = false } = {}) {
   for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
   q.color_families.forEach((c) => p.append("color_family", c));
   if (q.origins.length) p.set("origin", q.origins.join(","));
+  if (q.stock_sizes.length) p.set("stock_size", q.stock_sizes.join(","));
   if (forApi) { if (q.condition) p.set("condition", q.condition); } else if (q.condition !== "new") p.set("condition", q.condition || "any");
   if (forApi) p.set("in_stock", "true");  // 売り切れは載せない（常に在庫ありだけ）
   if (!q.grouped) p.set("grouped", "false");
@@ -129,6 +132,9 @@ function paramsToQuery(p) {
   // 生産国（カンマ区切り・複数指定のどちらも読む）。選択肢を読めていれば知っている id だけ
   q.origins = [...new Set(p.getAll("origin").flatMap((v) => v.split(",")))]
     .filter((c) => /^[a-z_]{1,20}$/.test(c) && (!S.originById.size || S.originById.has(c)));
+  // 在庫のあるサイズ（カンマ区切り・複数指定のどちらも読む。候補にないサイズも URL どおりに使う）
+  q.stock_sizes = [...new Set(p.getAll("stock_size").flatMap((v) => v.split(",")).map((v) => v.trim()))]
+    .filter((v) => v && v.length <= 20).slice(0, 30);
   for (const key of measureKeys(top)) {
     for (const suffix of ["_min", "_max"]) {
       const v = p.get(key + suffix);
@@ -145,7 +151,7 @@ function paramsToQuery(p) {
 }
 
 const queryKey = (q) => queryToParams(q).toString();
-const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || Object.keys(q.measures).length);
+const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || q.stock_sizes.length || Object.keys(q.measures).length);
 
 // ================================================================= カテゴリ・実寸
 function topCategory(id) {
@@ -223,6 +229,17 @@ function renderOriginChips(origins) {
   $("#origin-field").hidden = !origins.length;
 }
 
+// ================================================================= 在庫のあるサイズ（チップ）
+// 候補は選んでいるカテゴリ（最上位）で在庫の多いサイズ。選択中のサイズは候補になくても残す
+function renderStockSizeChips(top, selected = []) {
+  const sizes = S.stockSizes[top || ""] || S.stockSizes[""] || [];
+  const list = [...sizes, ...selected.filter((v) => !sizes.includes(v))];
+  $("#stock-size-chips").replaceChildren(...list.map((v) => el("label", { class: "check-item" },
+    el("input", { type: "checkbox", name: "stock_size", value: v, checked: selected.includes(v) }),
+    el("span", {}, v))));
+  $("#stock-size-field").hidden = !list.length;
+}
+
 // ================================================================= フォーム ⇔ 状態
 function writeForm(q) {
   const f = $("#filter-form");
@@ -232,6 +249,7 @@ function writeForm(q) {
   fillCategoryDetail(top, q.categories.filter((c) => c !== top));
   syncLengthField(top, q.length);
   renderMeasureFields(top, q.measures);
+  renderStockSizeChips(top, q.stock_sizes);
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
@@ -261,6 +279,7 @@ function readForm() {
   // 自由入力のカラー（q.color）はフォームにない。URL で来たものは条件チップから外せる
   q.color_families = $$('input[name="color_family"]', f).filter((b) => b.checked).map((b) => b.value);
   q.origins = $$('input[name="origin"]', f).filter((b) => b.checked).map((b) => b.value);
+  q.stock_sizes = $$('input[name="stock_size"]', f).filter((b) => b.checked).map((b) => b.value);
   const src = $$('input[name="source"]', f).filter((b) => b.checked).map((b) => b.value);
   q.sources = new Set(src.length ? src : SOURCES);  // 両方外したときは両方（0件にしない）
   q.grouped = f.elements.grouped.checked;
@@ -307,6 +326,9 @@ function activeConditions(q) {
   }
   for (const o of q.origins) {
     add(`生産国: ${S.originById.get(o)?.label || o}`, (x) => { x.origins = x.origins.filter((y) => y !== o); });
+  }
+  for (const z of q.stock_sizes) {
+    add(`在庫サイズ: ${z}`, (x) => { x.stock_sizes = x.stock_sizes.filter((y) => y !== z); });
   }
   if (q.price_from || q.price_to) add(`${q.price_from ? yen(Number(q.price_from)) : ""}〜${q.price_to ? yen(Number(q.price_to)) : ""}`, (x) => { x.price_from = ""; x.price_to = ""; });
   if (q.sale) add(q.sale === "price" ? "値引きあり" : "SALE表記を含む", (x) => { x.sale = ""; });
@@ -920,6 +942,7 @@ async function loadOptions() {
     S.shops = data.shops;
     renderColorChips(data.colors || []);
     renderOriginChips(data.origins || []);
+    S.stockSizes = data.stock_sizes || {};
     S.hiddenBrands = await hiddenBrands.list();
     const shopSel = $("#shop-select");
     for (const s of data.shops) shopSel.append(el("option", { value: s.seller_id }, s.name));
@@ -988,6 +1011,7 @@ function bindEvents() {
       fillCategoryDetail(e.target.value);
       syncLengthField(e.target.value, $("#filter-form").elements.pants_length.value);
       renderMeasureFields(e.target.value, readForm().measures);
+      renderStockSizeChips(e.target.value, readForm().stock_sizes);
     }
     if (!e.target.matches("input[type=number], input[type=text]")) onFormChange(true);
   });

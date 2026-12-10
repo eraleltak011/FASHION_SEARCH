@@ -43,6 +43,7 @@ from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository, product_key
 from app.storage.service import SearchService
+from app.variants import normalize_size, sort_sizes
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -270,6 +271,21 @@ class Options(BaseModel):
     shops: list[ShopOption]
     colors: list[ColorOption] = []  # 色の系統（config/color_families.yaml）
     origins: list[OriginOption] = []  # 生産国（config/origin.yaml の facet の国 ＋ その他）
+    # 在庫のあるサイズの候補（掲載中の商品で多いもの。サイズ順）
+    # {最上位カテゴリ: [サイズ]}、"" は全体
+    stock_sizes: dict[str, list[str]] = {}
+
+
+# 在庫のあるサイズの候補の数（カテゴリごと。多い順に取ってからサイズ順に並べる）
+STOCK_SIZE_OPTIONS = 24
+
+
+def stock_size_options() -> dict[str, list[str]]:
+    tops = [d["id"] for d in get_master().tree()]
+    counts = _cached("stock_size_counts", lambda: get_service().repo.stock_size_counts(tops))
+    return {
+        c: sort_sizes(size for size, _ in rows[:STOCK_SIZE_OPTIONS]) for c, rows in counts.items()
+    }
 
 
 def origin_options() -> list[OriginOption]:
@@ -287,9 +303,11 @@ def options() -> Options:
         repo.seed_brand_tags(brands_doc["brands"])
         tags = repo.brand_tags()
         counts = repo.master_brand_counts()
+        stock_sizes = stock_size_options()
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
         tags = {}
+        stock_sizes = {}
     return Options(
         groups=brand_master()["groups"],  # タグID → 表示名（HOME の tags と同じ）
         brands=[
@@ -317,6 +335,7 @@ def options() -> Options:
             for f in load_colors().families
         ],
         origins=origin_options(),
+        stock_sizes=stock_sizes,
     )
 
 
@@ -494,6 +513,16 @@ def api_search(
             ),
         ),
     ] = None,
+    stock_size: Annotated[
+        list[str] | None,
+        Query(
+            max_length=200,
+            description=(
+                "在庫のあるサイズ（正規化したサイズ名: S / M / 2 / 32 / FREE ...。カンマ区切り・"
+                "複数指定可。どれかに在庫があれば一致。色×サイズの在庫が取れていない商品は判定不可）"
+            ),
+        ),
+    ] = None,
     verdict: Literal["match", "unknown"] = Query(
         default="match", description="match=条件に一致 / unknown=情報がなく判定できない商品"
     ),
@@ -537,6 +566,17 @@ def api_search(
     for v in origins:
         if v not in allowed_origins:
             raise HTTPException(400, f"不明な生産国です: {v[:20]}")
+    # サイズ名は保存のときと同じ正規化をする（「ｍ」「Size 1」→「M」「1」）
+    stock_sizes = list(
+        dict.fromkeys(
+            (n[0] if (n := normalize_size(v)) else v.strip())
+            for raw in stock_size or []
+            for v in raw.split(",")
+            if v.strip()
+        )
+    )
+    if len(stock_sizes) > 30 or any(len(v) > 20 for v in stock_sizes):
+        raise HTTPException(400, "stock_size は20文字以内・30個までです")
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
@@ -557,6 +597,7 @@ def api_search(
             silhouettes=silhouettes,
             silhouette_estimated=silhouette_estimated,
             origins=origins,
+            stock_sizes=stock_sizes,
             measures=measures,
             verdict=verdict,
             shop_id=seller_id,

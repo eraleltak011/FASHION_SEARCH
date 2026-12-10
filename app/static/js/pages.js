@@ -6,7 +6,7 @@ import {
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
   notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
-  SALE_BASIS, platformOf, shopPlatform,
+  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay,
 } from "./core.js";
 
 const root = $("#main");
@@ -560,6 +560,28 @@ function measureTable(p, highlight) {
     highlight.length ? el("p", { class: "hint" }, "色の付いた行は、検索した実寸の条件に合ったサイズです。") : null);
 }
 
+// 色×サイズの在庫表（取得元のサイズ別在庫があるときだけ。在庫あり=● / なし=— / 不明=?）
+function stockTable(p) {
+  const rows = p.variants || [];
+  if (p.variants_status !== "found" || !rows.length) return null;
+  const colors = [...new Set(rows.map((v) => v.color || ""))];
+  const sizes = [...new Set(rows.map((v) => (v.size ? variantSizeLabel(v) : "")))];
+  const cell = new Map(rows.map((v) => [`${v.color || ""}\u0000${v.size ? variantSizeLabel(v) : ""}`, v.in_stock]));
+  const mark = (st) => (st === true ? ["●", "在庫あり"] : st === false ? ["—", "在庫なし"] : st === null ? ["?", "不明"] : ["", "取扱なし"]);
+  const body = el("tbody", {}, ...colors.map((c) => el("tr", {},
+    el("th", { scope: "row" }, c || "—"),
+    ...sizes.map((z) => {
+      const [m, label] = mark(cell.get(`${c}\u0000${z}`));
+      return el("td", { class: m === "●" ? "is-stock" : null, title: label }, el("span", { "aria-hidden": "true" }, m), el("span", { class: "visually-hidden" }, label));
+    }))));
+  const asOf = p.variants_as_of ? `${monthDay(p.variants_as_of)}時点` : "取得時点";
+  return el("div", {},
+    el("div", { class: "table-scroll" }, el("table", { class: "measure-table stock-table" },
+      el("caption", {}, "色×サイズの在庫（●=在庫あり／—=在庫なし）"),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "カラー"), ...sizes.map((z) => el("th", { scope: "col" }, z || "—")))), body)),
+    el("p", { class: "hint" }, `${asOf}の在庫です（ショップの在庫は変わります）。購入前にショップのページでご確認ください。`));
+}
+
 // パンツのシルエット。実寸（真ん中のサイズの裾幅）で決めたものと、推定（商品名・わたり幅）を分けて出す
 const SILHOUETTE_NAMES = { wide: "ワイド", straight: "ストレート", slim: "スリム", tapered: "テーパード" };
 const SILHOUETTE_SOURCES = { measured: "実寸（真ん中のサイズの裾幅）から", name: "推定・商品名から", thigh: "推定・わたり幅から" };
@@ -650,6 +672,7 @@ async function renderProduct(source, id) {
   });
 
   const related = el("section", { class: "page-section" });
+  const stockBox = stockTable(p);
   root.replaceChildren(el("div", { class: "page-wrap" },
     el("div", { class: "product-nav" }, back,
       breadcrumb(["ホーム", "/"], ...(p.master_brand ? [[p.master_brand, `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`]] : []), ["商品"])),
@@ -665,9 +688,13 @@ async function renderProduct(source, id) {
         el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${platformOf(p.source)}）`),
         el("div", { class: "product-actions" }, shopLink, favBtn),
         el("div", { class: "caution" },
-          el("p", {}, "サイズ別の在庫は取得できません。表示の在庫は商品全体のもので、すべてのサイズを購入できるとは限りません。"),
+          p.variants_status === "found"
+            ? el("p", {}, `サイズ・色ごとの在庫は ${p.variants_as_of ? fmtDate(p.variants_as_of) : "取得"} 時点のものです（ショップの在庫は変わります）。`)
+            : el("p", {}, "サイズ別の在庫は取得できません。表示の在庫は商品全体のもので、すべてのサイズを購入できるとは限りません。"),
           el("p", {}, `価格・在庫は ${fmtDate(data.fetched_at)} 取得時点の情報です。送料は取得していません。`)),
         el("h2", { class: "product-h" }, "商品情報"), attrs,
+        stockBox ? el("h2", { class: "product-h" }, "在庫（色×サイズ）") : null,
+        stockBox,
         // 服以外（バッグ・靴・帽子・小物）は実寸を扱わない（measurements_status = not_applicable）
         p.measurements_status === "not_applicable" ? null : el("h2", { class: "product-h" }, "サイズ別実寸"),
         p.measurements_status === "not_applicable" ? null : measureTable(p, highlight),

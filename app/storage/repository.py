@@ -73,6 +73,7 @@ def _refinement_checks(
     color_families: list[str] | None = None,
     silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
     origins: list[str] | None = None,
+    stock_sizes: list[str] | None = None,
     measures: dict[str, tuple[float | None, float | None]],
 ) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
     """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
@@ -141,6 +142,21 @@ def _refinement_checks(
             "AND jsonb_typeof(p.product->'origin') = 'object'"
         )
         checks.append((f"({known}) AND (" + " OR ".join(ors) + ")", known))
+    if stock_sizes:
+        # 在庫のあるサイズ（複数はどれかに在庫があれば一致）。色×サイズの在庫が取れていて、
+        # サイズの区別がある商品だけ判定できる（取れていない・サイズのない商品は判定不可。
+        # 商品全体の在庫からサイズ別の在庫を推測しない）
+        known = (
+            "coalesce(p.product->>'variants_status', 'unknown') = 'found' "
+            "AND jsonb_path_exists(p.product, '$.variants[*] ? (@.size != null)')"
+        )
+        checks.append(
+            (
+                f"({known}) AND coalesce(p.product->'stock_sizes', '[]'::jsonb) ?| %s::text[]",
+                known,
+            )
+        )
+        args.append(list(stock_sizes))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
         return checks, args, "NULL::text[]", []
@@ -291,6 +307,7 @@ class Repository:
         silhouettes: list[str] | None = None,
         silhouette_estimated: bool = True,
         origins: list[str] | None = None,
+        stock_sizes: list[str] | None = None,
         measures: dict[str, tuple[float | None, float | None]] | None = None,
         verdict: str = "match",
         shop_id: str | None = None,
@@ -310,8 +327,8 @@ class Repository:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
         - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
-        - 抽出情報の条件（素材・生地・カラー・シルエット・生産国・実寸）は出品ごとに
-          一致 / 判定不可 / 不一致 を全件に対して判定する。
+        - 抽出情報の条件（素材・生地・カラー・シルエット・生産国・在庫のあるサイズ・実寸）は
+          出品ごとに一致 / 判定不可 / 不一致 を全件に対して判定する。
           不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
         - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
         - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
@@ -429,6 +446,7 @@ class Repository:
             silhouettes=silhouettes,
             silhouette_estimated=silhouette_estimated,
             origins=origins,
+            stock_sizes=stock_sizes,
             measures=measures or {},
         )
         if silhouettes:
@@ -628,6 +646,25 @@ class Repository:
                 "fetched_at DESC"
             ).fetchall()
         return dict(rows)
+
+    def stock_size_counts(self, tops: list[str]) -> dict[str, list[tuple[str, int]]]:
+        """在庫のあるサイズの件数（掲載中の商品）。
+
+        {最上位カテゴリ: [(サイズ, 件数)]}（件数の多い順）。"" は全体。
+        """
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"SELECT c, s, count(*) FROM products, "  # noqa: S608
+                "jsonb_array_elements_text(coalesce(product->'stock_sizes', '[]'::jsonb)) s, "
+                "unnest(array_append(own_category_ids, '')) c "
+                f"WHERE {LISTED} AND product->>'variants_status' = 'found' "
+                "AND (c = '' OR c = ANY(%s)) GROUP BY 1, 2 ORDER BY 1, 3 DESC",
+                (tops,),
+            ).fetchall()
+        out: dict[str, list[tuple[str, int]]] = {}
+        for c, size, n in rows:
+            out.setdefault(c, []).append((size, n))
+        return out
 
     def master_brand_counts(self) -> dict[str, int]:
         with self.connect() as conn:
