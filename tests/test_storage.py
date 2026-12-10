@@ -147,7 +147,7 @@ def test_api_search_filters(monkeypatch, service, ok_payload):
 
     respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
     service.search(Q)
-    p = service.repo.search_products()[1][0]
+    p = service.repo.search_products().products[0]
     monkeypatch.setattr(m, "_service", service)
     with TestClient(m.app) as c:
 
@@ -201,41 +201,116 @@ def test_hit_filter_drops_hits_from_raw_and_db(service, ok_payload):
     assert [h.get("index") for h in doc["response"]["hits"]] == [2]
 
 
-def test_refinements_search_all_products_before_pagination(db):
+def _insert(db, sid, *, categories=("pants",), price=1000, group_id=None, shop="s", **fields):
     from psycopg.types.json import Jsonb
 
     from app.models.product import Product
 
-    with db.connect() as conn:
-        for idx, hem in enumerate((25, 18, None)):
-            product = Product(source="test", source_product_id=str(idx))
-            data = product.model_dump(mode="json")
-            if hem is not None:
-                data["measurements"] = [{"size": "M", "hem_width_cm": hem}]
-            conn.execute(
-                "INSERT INTO products "
-                "(source, source_product_id, product, raw_hit, first_seen_at, fetched_at, own_category_ids) "
-                "VALUES (%s, %s, %s, %s, now(), now(), ARRAY['pants'])",
-                ("test", str(idx), Jsonb(data), Jsonb({})),
-            )
-
+    data = Product(source="test", source_product_id=sid, price=price).model_dump(mode="json")
+    data.update(fields)
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO products "
-            "(source, source_product_id, product, raw_hit, first_seen_at, fetched_at) "
-            "VALUES (%s, %s, %s, %s, now(), now())",
-            (
-                "test",
-                "top",
-                Jsonb(Product(source="test", source_product_id="top").model_dump(mode="json")),
-                Jsonb({}),
-            ),
+            "INSERT INTO products (source, source_product_id, product, raw_hit, price, shop_id, "
+            "group_id, first_seen_at, fetched_at, own_category_ids) "
+            "VALUES ('test', %s, %s, %s, %s, %s, %s, now(), now(), %s)",
+            (sid, Jsonb(data), Jsonb({}), price, shop, group_id, list(categories)),
         )
 
-    total, first, _, _ = db.search_products(hem=20, include_unknown=False, limit=1)
-    assert total == 1
-    assert first[0].source_product_id == "1"
-    total, _, _, _ = db.search_products(hem=20, include_unknown=True, limit=1)
-    assert total == 2
-    total, _, _, _ = db.search_products(hem=20, thigh=20, include_unknown=False)
-    assert total == 0
+
+def test_refinements_search_all_products_before_pagination(db):
+    for idx, hem in enumerate((25, 18, None)):
+        ms = [{"size": "M", "hem_width_cm": hem}] if hem is not None else []
+        _insert(db, str(idx), measurements=ms)
+    _insert(db, "top", categories=("tops",))
+
+    r = db.search_products(measures={"hem_width_cm": (None, 20)}, limit=1)
+    assert r.total == 1 and r.products[0].source_product_id == "1"
+    assert r.counts == {"match": 1, "unknown": 1}  # 25cm は不一致で除く。上着は対象外
+    assert r.matched_sizes == {"1": ["M"]}
+    unknown = db.search_products(measures={"hem_width_cm": (None, 20)}, verdict="unknown")
+    assert [p.source_product_id for p in unknown.products] == ["2"]  # 一致と混ぜない
+
+
+def test_multiple_measures_must_match_the_same_size(db):
+    # S は裾幅だけ、L はわたりだけ条件に合う → 同じサイズでは満たさないので不一致
+    _insert(db, "split", measurements=[
+        {"size": "S", "hem_width_cm": 18, "thigh_width_cm": 35},
+        {"size": "L", "hem_width_cm": 24, "thigh_width_cm": 30},
+    ])  # fmt: skip
+    _insert(db, "same", measurements=[
+        {"size": "S", "hem_width_cm": 25, "thigh_width_cm": 35},
+        {"size": "M", "hem_width_cm": 19, "thigh_width_cm": 29},
+    ])  # fmt: skip
+    # わたりが1サイズだけ欠けている → 判定不可（欠けたサイズが合うかもしれない）
+    _insert(db, "partial", measurements=[
+        {"size": "S", "hem_width_cm": 25, "thigh_width_cm": 35},
+        {"size": "M", "hem_width_cm": 19},
+    ])  # fmt: skip
+    r = db.search_products(measures={"hem_width_cm": (None, 20), "thigh_width_cm": (None, 31)})
+    assert [p.source_product_id for p in r.products] == ["same"]
+    assert r.matched_sizes == {"same": ["M"]}
+    assert r.counts == {"match": 1, "unknown": 1}
+    # 範囲（下限と上限）
+    r = db.search_products(measures={"hem_width_cm": (24, 26)})
+    assert {p.source_product_id for p in r.products} == {"split", "same", "partial"}
+    assert r.matched_sizes["split"] == ["L"]
+
+
+def test_material_unknown_is_separated_and_grouping_picks_matching_offer(db):
+    cotton = {"material": "cotton", "evidence": {"source_field": "description", "snippet": "綿"}}
+    nylon = {
+        "material": "nylon",
+        "evidence": {"source_field": "description", "snippet": "ナイロン"},
+    }
+    # 同じグループ: 安い出品は素材不明、高い出品は綿と確認できる → 代表は高い方（一致）
+    _insert(db, "cheap", price=1000, group_id=1, materials_status="unknown")
+    _insert(
+        db, "known", price=2000, group_id=1, shop="t", materials=[cotton], materials_status="found"
+    )
+    _insert(db, "other", price=500, materials=[nylon], materials_status="found")
+    _insert(db, "unk", price=700, materials_status="unknown")
+    r = db.search_products(material="cotton", grouped=True)
+    assert [p.source_product_id for p in r.products] == ["known"]
+    assert r.groups["known"]["offers"] == 2
+    assert r.counts == {"match": 1, "unknown": 1}  # グループ1は一致側だけに出る。nylon は不一致
+    u = db.search_products(material="cotton", grouped=True, verdict="unknown")
+    assert [p.source_product_id for p in u.products] == ["unk"]
+    # まとめないときは出品ごとに判定する
+    r = db.search_products(material="cotton", grouped=False, verdict="unknown")
+    assert {p.source_product_id for p in r.products} == {"cheap", "unk"}
+
+
+def test_brand_tag_filter_uses_brand_tags(db):
+    with db.connect() as conn:
+        conn.execute("TRUNCATE brand_tags")
+        conn.execute("INSERT INTO brand_tags VALUES ('A', 'work'), ('A', 'tech'), ('B', 'tech')")
+    for sid, brand in (("a", "A"), ("b", "B"), ("c", "C")):
+        _insert(db, sid)
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE products SET master_brand = %s WHERE source_product_id = %s", (brand, sid)
+            )
+    ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
+    assert ids(db.search_products(brand_tags=["work"])) == ["a"]
+    assert ids(db.search_products(brand_tags=["tech"])) == ["a", "b"]
+    assert ids(db.search_products(brand_tags=["work"], brands=["C"])) == ["a", "c"]
+
+
+def test_api_measure_params_and_product_endpoints(monkeypatch, db):
+    import app.main as m
+
+    _insert(db, "p1", measurements=[{"size": "M", "waist_cm": 40, "hem_width_cm": 19}])
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    with TestClient(m.app) as c:
+        ok = c.get("/api/search", params={"waist_min": 38, "waist_max": 42, "hem_max": 20}).json()
+        assert ok["total"] == 1 and ok["matched_sizes"] == {"p1": ["M"]}
+        assert ok["counts"] == {"match": 1, "unknown": 0} and ok["verdict"] == "match"
+        assert c.get("/api/search", params={"waist_min": 41}).json()["total"] == 0
+        assert c.get("/api/search", params={"waist_min": "x"}).status_code == 400
+        detail = c.get("/api/products/p1").json()
+        assert detail["product"]["source_product_id"] == "p1" and detail["fetched_at"]
+        assert c.get("/api/products/none").status_code == 404
+        favs = c.get("/api/products", params={"ids": "none,p1"}).json()
+        assert [f["product"]["source_product_id"] for f in favs] == ["p1"]
+        assert c.get("/api/products", params={"ids": "a b"}).status_code == 422

@@ -1,15 +1,16 @@
-# アーキテクチャ（Phase 0）
+# アーキテクチャ
 
 ## 構成
 
 ```
 compose.yaml ── app（python:3.12-slim、非root uid 10001）
-             │   ├─ FastAPI（/ 検索画面, /api/search, /api/options, /api/storage, /health）127.0.0.1:8000 のみに公開
+             │   ├─ FastAPI（/ 検索画面, /api/search, /api/products, /api/groups, /api/options, /api/categories, /api/storage, /health）127.0.0.1:8000 のみに公開
              │   └─ scripts/*.py（docker compose run --rm app python ...）
              └── db（postgres:18.7-alpine。ポート非公開、volume pgdata）
 
-検索の流れ: DBに24時間以内の同じ条件の結果がある → それを返す
-            ない／「最新を取得」 → Yahoo! API → data/raw/ に生JSONを書き出す → そのファイルから DB に保存 → 返す
+収集の流れ（裏側のスクリプト）: Yahoo! API → data/raw/ に生JSONを書き出す → そのファイルから DB に保存
+                               （24時間以内に取得済みの条件はスキップ）
+画面の流れ: ブラウザ → /api/*（DBだけを検索。Yahoo! API は呼ばない）
 app/
 ├─ config.py          環境変数 → Settings（Client ID は SecretStr）
 ├─ logging_setup.py   ログ設定と Client ID の伏せ字フィルタ
@@ -24,7 +25,12 @@ app/
 │   ├─ raw_store.py   生JSONの書き出し・読み込み・期限切れ削除
 │   ├─ repository.py  PostgreSQL（psycopg 3、ORMなし）
 │   └─ service.py     DB → なければ API → 生JSON → DB
-└─ static/            検索画面（index.html / app.js / style.css。ビルド不要の素のJS）
+├─ grouping.py        同じ商品のまとめ（JAN・型番・商品名。純粋なロジック）
+├─ masters.py / normalize_extra.py  ブランドマスタ・色の系統・型番補完・セール情報
+└─ static/            検索画面（ビルド不要の素のJS）
+    ├─ index.html     画面の骨組み（検索・ブランド発見・お気に入り、ダイアログ）
+    ├─ app.js         状態管理・URL同期・描画
+    └─ css/           tokens（色・余白）/ base / components / layout / responsive
 ```
 
 ## 設計判断と理由
@@ -69,3 +75,29 @@ app/
 - 保存: `products.own_category_id` / `own_category_ids`（GIN索引）/ `gender`。product JSON にも `own_category.matched_by`（根拠）を持つ
 - 検索: 独自カテゴリ → Yahoo! カテゴリID（配下がすべて該当する場合は親IDにまとめる。60件まで）で API を絞り、結果を `own_category_ids` で再度絞る
 - マスタ変更後は `scripts/reclassify.py`（DB の raw_hit から再変換。API は呼ばない）
+
+## 検索（2026-12-10 リニューアル）
+
+### 抽出情報の条件（素材・生地・カラー・実寸）
+- `Repository.search_products` が出品ごとに **一致(0) / 判定不可(1) / 不一致(2)** を SQL で判定する。不一致は除き、`verdict` で一致か判定不可のどちらかを返す（混ぜない）
+  - 素材・生地: `*_status = found` なら判定できる。found でなければ判定不可
+  - カラー: 抽出した色・色の系統・商品名に含まれれば一致。色が1つも取れていなければ判定不可
+  - 実寸: **同じサイズの行（measurements の1要素）がすべての範囲を満たせば一致**。どのサイズも満たさず、全サイズに指定項目がそろっていれば不一致。項目が欠けたサイズがあれば判定不可
+  - 実寸の項目でカテゴリを限定する（パンツの項目 → パンツ、上半身の項目 → トップス・アウター）
+- まとめる（grouped）ときは、判定のあとで `group_id` ごとにまとめる。グループの判定は出品の最良（一致があれば一致）、代表は「最良の判定の中で最安」の出品。件数はグループ数
+- 条件に合ったサイズ名を `matched_sizes` で返す
+
+### 画面の状態管理
+- 検索条件は1つの状態（`S.query`）に持ち、URL のクエリと相互に変換する（`queryToParams` / `paramsToQuery`）。`history.pushState` と `popstate` で戻る・進むに対応
+- ブランドの選択はマスタの正式名をキーにした1つの `Set`。タグをまたいで同じブランドが出ても選択はそろう。URL・API へは、タグのブランドがすべて選ばれていれば `brand_tag` にまとめる（個別は100ブランドまで）
+- 商品詳細はダイアログ（`<dialog>`）で開き、URL に `item=` を足す。閉じると `history.back()` で一覧に戻るので、一覧の DOM・読み込み済みページ・スクロール位置はそのまま
+- 検索条件パネルは PC（1024px〜）では非モーダルで常設、スマホではモーダルのドロワー。モーダルは `showModal()` でフォーカスを閉じ込め、ESC で閉じ、背景のスクロールを止める
+- 通信は `AbortController` と検索ごとの番号で、古い結果を捨てる
+- お気に入りは localStorage に ID だけを持ち、表示時に `/api/products?ids=` で DB から読む（API の商品データを端末に長く残さない）
+
+| 判断 | 理由 |
+|---|---|
+| 判定不可を一致と別の一覧にした | 情報がないだけの商品を「条件に合う」と誤解させないため。かといって隠すと探せる商品が減るので、別枠で見られるようにした |
+| 実寸の複数条件を同じサイズで判定する | 「裾幅はSで合うがわたりはLで合う」商品を一致にしないため |
+| 素の JS と CSS のまま、CSS を役割ごとのファイルに分けた | ビルドを増やさずに、上書きの重なりをなくすため |
+| 列数の切り替えはスマホだけ | タブレット以上は画面幅で3〜5列に決めるため、ボタンの「n列」と実際がずれないように |

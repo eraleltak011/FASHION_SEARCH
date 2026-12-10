@@ -1,12 +1,12 @@
-# fashion-search（Phase 0: Yahoo!ショッピングAPI検証）
+# fashion-search
 
-国内ファッションブランドとセレクトショップの商品を横断検索する、個人向けアプリの技術検証です。
-Phase 0 ではローカルの Docker 上で Yahoo!ショッピング 商品検索API v3 との疎通を確認し、どんなデータが取れるかを調べます。
+国内デザイナーズブランドとセレクトショップの商品を、素材・生地・実寸で横断検索する個人向けアプリです。
+商品データは裏側の収集スクリプトが Yahoo!ショッピング 商品検索API v3 から取得してローカルに保存し、画面はその保存データだけを検索します（画面から Yahoo! API は呼びません）。
 
-- 検証結果: [docs/api-investigation.md](docs/api-investigation.md)
+- 設計: [docs/architecture.md](docs/architecture.md)
 - API仕様メモ: [docs/api-specification.md](docs/api-specification.md)
 - 規約の確認: [docs/terms-of-use.md](docs/terms-of-use.md)
-- 設計: [docs/architecture.md](docs/architecture.md)
+- 初期の検証結果: [docs/api-investigation.md](docs/api-investigation.md)
 
 ## 前提
 
@@ -28,63 +28,68 @@ docker compose build
 # Webアプリ（127.0.0.1:8000 のみ）
 docker compose up -d
 open http://127.0.0.1:8000/          # 検索画面
-docker compose ps            # STATUS が healthy になること
-curl -s http://127.0.0.1:8000/health
-curl -s 'http://127.0.0.1:8000/search?q=STILL%20BY%20HAND%20パンツ&condition=new&in_stock=true&results=5'
-docker compose logs
-docker compose restart
-docker compose down
-
-# 疎通確認（1リクエスト）
-docker compose run --rm app python scripts/check_connection.py
-
-# ブランド・店舗・品質・シナリオの調査（約28リクエスト、間隔1.5秒、直列。約1分）
-# ※同じURLを短時間に再送すると 429 で一定時間ロックされる。再実行は10分以上空けること
-docker compose run --rm app python scripts/investigate_products.py
-#   --samples 5 を付けると、説明文の抜粋を標準出力に表示する（保存はしない）
+docker compose ps                    # STATUS が healthy になること
+docker compose logs app
 
 # テスト（実APIは呼ばない）と Lint
-docker compose run --rm app pytest        # DBテストはテスト用DB（fashion_search_test）を使う
+docker compose run --rm app pytest   # DBテストはテスト用DB（fashion_search_test）を使う
 docker compose run --rm --no-deps app ruff check .
 docker compose run --rm --no-deps app ruff format --check .
 ```
 
+## 商品の収集（裏側の処理）
+
+収集の方針（対象・間隔・保存ルール）はローカル専用のメモ `docs/local/collection-policy.md`（Git 管理外）にあります。収集する前に必ず読んでください。
+
+```bash
+docker compose run --rm app python scripts/collect.py            # マスタの店舗 × ブランド
+docker compose run --rm app python scripts/collect_keywords.py   # Yahoo! にブランドIDがないブランドを名前で
+docker compose run --rm app python scripts/reclassify.py         # 保存データからカテゴリ・寸法・色・セール等を作り直す（API は呼ばない）
+docker compose run --rm app python scripts/group_products.py     # 同じ商品のまとめを作り直す（API は呼ばない）
+```
+
+- API は1件ずつ直列、間隔は最低3秒。24時間以内に取得済みの条件はスキップ
+- 未確定の「同じ商品かもしれない」組は `/resolve-groups` スキル（`scripts/group_review.py`）、寸法の読み取り改善は `/improve-extraction` スキル
+
 ## 検索画面
 
-http://127.0.0.1:8000/ を開く。
+http://127.0.0.1:8000/ を開く。PC は左に検索条件を常設、スマホは「絞り込み」から左のドロワーで開く。
 
-- **検索条件**（Yahoo! API で絞り込む）: キーワード、ブランド（API で確認できた brand_id のみ選べる。複数選ぶと OR 検索）、**性別・独自カテゴリ（カテゴリ → 詳細カテゴリ）**、店舗、新品/中古、並び順、価格、在庫ありのみ
-  - カテゴリは **独自カテゴリマスタ `config/category_master.yaml`** で定義する（Yahoo! のカテゴリ体系には準拠しない。メンズ/レディースは1つにまとめ、性別は別項目）
-  - 取り込み時に、取得元のカテゴリ名と商品名から独自カテゴリへ変換する（`app/category_master.py`）。各商品に、どのルールで決めたか（`matched_by`）を残す
-  - 検索時は独自カテゴリを Yahoo! のカテゴリIDに変換して API で絞り込み、さらに結果を独自カテゴリで絞る（当てはまらず除外した件数を画面に表示）
-  - マスタを編集したら、API を呼ばずに保存済みデータを再変換し、アプリを再起動する:
-    ```bash
-    docker compose run --rm app python scripts/reclassify.py
-    docker compose restart app
-    ```
-  - Yahoo! のカテゴリ一覧（変換用）は `config/yahoo_categories.yaml`。更新するには（約46リクエスト。再実行は10分以上あける）:
-    ```bash
-    docker compose run --rm app python scripts/fetch_categories.py --out data/categories.yaml
-    mv data/categories.yaml config/yahoo_categories.yaml
-    ```
-- **取得後の絞り込み**（説明文から抽出した値で、取得済みの結果を絞り込む）: 素材、生地、カラー、裾幅、わたり幅。情報が取れなかった商品は「条件判定不可」の印を付けて表示する（チェックを外すと非表示）
-- 商品画像は API が返す画像URL（300px）を直接表示する。画像もURLも保存しない。チェックを外すと非表示
-- 同じ条件の検索は30秒あける（Yahoo! API の一時ロックを防ぐため、Yahoo! に送らずに止める）
+- **検索条件**（すべてサーバー側で、保存済みの全商品に適用）
+  - キーワード、性別、独自カテゴリ（`config/category_master.yaml`）、ブランド、ブランド未登録のみ、価格、セール、ショップ、新品/中古、在庫あり、同じ商品をまとめる
+  - **素材・生地・カラー・実寸** は商品説明文からの抽出値で判定する。結果は「一致」と「判定不可（情報が読み取れない）」に分け、判定不可は一覧の下に別枠で表示する。不一致は出さない
+  - **実寸** はカテゴリで項目が変わる（パンツ: ウエスト・股上・股下・わたり幅・裾幅 / トップス・アウター: 着丈・身幅・肩幅・袖丈）。下限・上限・範囲を指定でき、**複数の項目は同じサイズがすべて満たすときだけ一致**。カードに一致したサイズと実寸を出す
+  - 同じ商品をまとめるときは、条件で判定したあとでまとめ、一致した出品の最安を代表にする
+- 選択中の条件は一覧の上にチップで表示（個別解除・すべて解除）。条件は URL に入るので、再読み込み・戻る・URL の共有で同じ結果になる
+- **ブランド選択**: 英語名・日本語名・別名で検索（ひらがな/カタカナ・全角半角の違いは無視）、タグで絞り込み、表示中をまとめて選択/解除、☆でお気に入り、件数表示。タグのブランドをすべて選ぶと URL・API には `brand_tag` 1つで送る
+- **商品詳細**（カードを押すとパネルで開く。戻ると一覧の条件・スクロール位置・読み込み済みのページはそのまま）: 型番、素材・混率、生地、カラー、サイズ別実寸（条件に一致したサイズを強調）、抽出の根拠、取得日時、同じ商品の取扱ショップと価格、ショップのページへのリンク
+- **ブランド発見**（下部ナビ・ヘッダーの「ブランド」）と **お気に入り**（商品・ブランド）。お気に入りはこの端末のブラウザ（localStorage）にだけ保存し、商品データは保存期間（7日）を過ぎると表示できない
+- サイズ別の在庫は取得できないため、在庫は「商品全体」として表示し、購入できるサイズとは断定しない
 - 画面下部に Yahoo! のクレジットを表示している
 
-API: `GET /api/search`（検索。`category`=独自カテゴリID、`gender`=men/women）、`GET /api/categories`（独自カテゴリ階層と保存済み件数）、`GET /api/options`（ブランド・店舗の選択肢）、`GET /api/storage`、`GET /health`。詳しくは http://127.0.0.1:8000/docs
+API（すべて保存データのみ。Yahoo! API は呼ばない）:
+
+| エンドポイント | 内容 |
+|---|---|
+| `GET /api/search` | 検索。`verdict`=match/unknown、実寸は `waist_min` / `hem_max` のように `<項目>_min` / `<項目>_max`、ブランドは `brand`（正式名・複数可）/ `brand_tag` |
+| `GET /api/products/{id}` | 商品詳細と同じ商品の出品一覧 |
+| `GET /api/products?ids=a,b` | ID の商品（お気に入り表示用、最大100件） |
+| `GET /api/groups/{id}` | 同じ商品の出品一覧 |
+| `GET /api/options` / `GET /api/categories` | ブランド（別名・タグ・件数）・ショップ / 独自カテゴリと件数 |
+| `GET /api/storage` / `GET /health` | 保存件数 / 稼働確認 |
+
+詳しくは http://127.0.0.1:8000/docs
 
 ## データの保存（ローカルDB）
 
-- 検索結果は API から取得すると、まず生JSONを `data/raw/yahoo/<日付>/` に書き出し、そこから PostgreSQL のレコードを作る
-- 同じ条件の検索は、保存から24時間以内ならDBから返す（API を呼ばない）。画面の「最新を取得」で取り直せる
-- 7日を過ぎたDBレコードと生JSONは自動で削除する（起動中は1時間ごと）
+- 収集した API のレスポンスは、まず生JSONを `data/raw/yahoo/<日付>/` に書き出し、そこから PostgreSQL のレコードを作る
+- 7日を過ぎたDBレコードと生JSONは自動で削除する（起動中は1時間ごと）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
 - 設定: `.env` の `POSTGRES_PASSWORD`（必須）、`CACHE_TTL_HOURS`（既定24）、`RETENTION_DAYS`（既定7）
+- 一時的に外部へ共有するときは `.env` に `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` を入れると Basic 認証がかかる（`/health` は除く）
 
 ```bash
-docker compose run --rm app python scripts/ingest_raw.py   # 生JSONからDBを作り直す（API は呼ばない。抽出ルールの改良後に）
+docker compose run --rm app python scripts/ingest_raw.py   # 生JSONからDBを作り直す（API は呼ばない）
 docker compose run --rm app python scripts/purge.py        # 期限切れデータを今すぐ削除
-curl -s http://127.0.0.1:8000/api/storage                  # 保存件数
 docker compose down -v                                     # DBのデータも含めてすべて削除（data/raw は手動で削除）
 ```
 

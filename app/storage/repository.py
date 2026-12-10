@@ -14,6 +14,90 @@ from psycopg.types.json import Jsonb
 
 from app.models.product import Product
 
+MEASURE_FIELDS = (
+    "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
+    "length_cm", "chest_width_cm", "shoulder_cm", "sleeve_cm",
+)  # fmt: skip
+# 実寸で絞り込むときの対象カテゴリ（パンツの項目があればパンツ、上半身の項目ならトップス・アウター）
+PANTS_MEASURES = {"waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm"}
+TOPS_MEASURES = {"chest_width_cm", "shoulder_cm", "sleeve_cm"}
+
+
+@dataclass
+class SearchResult:
+    total: int  # verdict で選んだ一覧の件数（grouped のときはグループ数）
+    products: list[Product]
+    latest: datetime | None
+    groups: dict[str, dict]  # source_product_id → 同じ商品のまとめ
+    counts: dict[str, int]  # {"match": 一致, "unknown": 判定不可}
+    matched_sizes: dict[str, list[str]]  # source_product_id → 実寸条件に合ったサイズ
+
+
+def _refinement_checks(
+    *, material: str | None, fabric: str | None, color: str | None,
+    measures: dict[str, tuple[float | None, float | None]],
+) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
+    """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
+
+    一致しない かつ 判定できる → 不一致。一致しない かつ 判定できない → 判定不可。
+    戻り値の3・4番目は「条件に合ったサイズ」を返す列のSQLと引数（実寸条件がなければ NULL）。
+    """
+    checks: list[tuple[str, str]] = []
+    args: list = []
+    for value, field, status, key in (
+        (material, "materials", "materials_status", "material"),
+        (fabric, "fabric_structure", "fabric_structure_status", "name"),
+    ):
+        if value:
+            checks.append(
+                (
+                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(p.product->'{field}') x "  # noqa: S608
+                    f"WHERE x->>'{key}' = %s)",
+                    f"coalesce(p.product->>'{status}', 'unknown') = 'found'",
+                )
+            )
+            args.append(value)
+    if color:
+        checks.append(
+            (
+                "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
+                "coalesce(p.product->'colors', '[]'::jsonb) || "
+                "coalesce(p.product->'color_families', '[]'::jsonb) || "
+                "jsonb_build_array(coalesce(p.product->>'product_name', ''))) x "
+                "WHERE position(lower(%s) in lower(x)) > 0)",
+                "jsonb_array_length(coalesce(p.product->'colors', '[]'::jsonb)) > 0",
+            )
+        )
+        args.append(color)
+    ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
+    if not ranges:
+        return checks, args, "NULL::text[]", []
+    for f, _, _ in ranges:
+        if f not in MEASURE_FIELDS:
+            raise ValueError(f"unknown measure: {f}")
+    # キーがない要素でも NULL にならないよう coalesce する（NOT(NULL) で判定がすり抜けないように）
+    has_all = " AND ".join(f"coalesce(jsonb_typeof(m->'{f}'), '') = 'number'" for f, _, _ in ranges)
+    in_range, range_args = [], []
+    for f, lo, hi in ranges:
+        if lo is not None:
+            in_range.append(f"(m->>'{f}')::numeric >= %s")
+            range_args.append(lo)
+        if hi is not None:
+            in_range.append(f"(m->>'{f}')::numeric <= %s")
+            range_args.append(hi)
+    size_ok = f"{has_all} AND " + " AND ".join(in_range)
+    sizes = "jsonb_array_elements(coalesce(p.product->'measurements', '[]'::jsonb)) m"
+    match_sql = f"EXISTS (SELECT 1 FROM {sizes} WHERE {size_ok})"  # noqa: S608
+    # すべてのサイズに指定の項目がそろっていれば判定できる（1つでも欠けたら判定不可）
+    missing = f"EXISTS (SELECT 1 FROM {sizes} WHERE NOT ({has_all}))"  # noqa: S608
+    nonempty = "jsonb_array_length(coalesce(p.product->'measurements', '[]'::jsonb)) > 0"
+    checks.append((match_sql, f"{nonempty} AND NOT {missing}"))
+    args += range_args
+    # 返すときは r.product を使う（同じ条件。引数も同じ順）
+    sizes_r = sizes.replace("p.product", "r.product")
+    sizes_sql = f"ARRAY(SELECT m->>'size' FROM {sizes_r} WHERE {size_ok})"  # noqa: S608
+    return checks, args, sizes_sql, range_args
+
 
 def _sale_columns(product: Product) -> tuple:
     s = product.sale
@@ -284,14 +368,14 @@ class Repository:
         terms: list[str] | None = None,
         brand_ids: list[int] | None = None,
         brands: list[str] | None = None,
+        brand_tags: list[str] | None = None,
         brand_unknown: bool = False,
         sale: str | None = None,
         material: str | None = None,
         fabric: str | None = None,
         color: str | None = None,
-        hem: float | None = None,
-        thigh: float | None = None,
-        include_unknown: bool = True,
+        measures: dict[str, tuple[float | None, float | None]] | None = None,
+        verdict: str = "match",
         shop_id: str | None = None,
         category: str | None = None,
         gender: str | None = None,
@@ -303,22 +387,25 @@ class Repository:
         offset: int = 0,
         limit: int = 30,
         grouped: bool = False,
-    ) -> tuple[int, list[Product], datetime | None, dict[str, dict]]:
+    ) -> SearchResult:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
-        戻り値: (総件数, 商品, 最新の取得時刻, グループ情報 {source_product_id: {...}})
-        grouped=True のときは同じグループの出品を1件（条件内で最安）にまとめ、総件数もグループ数。
-        グループ情報は条件内の出品数・最安・最高価格（まとめない場合も付ける）。
+        - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
+        - 抽出情報の条件（素材・生地・カラー・実寸）は出品ごとに 一致 / 判定不可 / 不一致 を
+          全件に対して判定する。不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
+        - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
+        - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
+          グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
         """
         where, args = ["TRUE"], []
         for t in terms or []:
             where.append(
                 "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
-                " OR raw_hit->>'headLine' ILIKE %s)"
+                " OR master_brand ILIKE %s OR raw_hit->>'headLine' ILIKE %s)"
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            args += [like, like, like]
-        # ブランド: Yahoo! のID か マスタの正式名 のどちらかに当たれば対象
+            args += [like, like, like, like]
+        # ブランド: Yahoo! のID・マスタの正式名・ブランドタグのどれかに当たれば対象
         brand_or = []
         if brand_ids:
             brand_or.append("brand_id = ANY(%s)")
@@ -326,6 +413,11 @@ class Repository:
         if brands:
             brand_or.append("master_brand = ANY(%s)")
             args.append(list(brands))
+        if brand_tags:
+            brand_or.append(
+                "master_brand IN (SELECT brand_name FROM brand_tags WHERE tag = ANY(%s))"
+            )
+            args.append(list(brand_tags))
         if brand_or:
             where.append("(" + " OR ".join(brand_or) + ")")
         if brand_unknown:
@@ -337,47 +429,6 @@ class Repository:
             where.append(f"sale_kind IN ('sale', 'below_list') AND {active}")
         elif sale == "any":  # 商品名の「SALE」表記だけのものも含む
             where.append(f"sale_kind IS NOT NULL AND {active}")
-        # 抽出情報の一致・不明を全件検索で判定し、ページ分割より前に適用する。
-        for value, field, status, key in (
-            (material, "materials", "materials_status", "material"),
-            (fabric, "fabric_structure", "fabric_structure_status", "name"),
-        ):
-            if value:
-                match = (
-                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(product->'{field}') x "  # noqa: S608
-                    f"WHERE x->>'{key}' = %s)"
-                )
-                known = f"coalesce(product->>'{status}', 'unknown') = 'found'"
-                condition_sql = f"(({known} AND {match})"
-                where.append(condition_sql + (f" OR NOT ({known}))" if include_unknown else ")"))
-                args.append(value)
-        if color:
-            match = (
-                "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
-                "coalesce(product->'colors', '[]'::jsonb) || "
-                "coalesce(product->'color_families', '[]'::jsonb) || "
-                "jsonb_build_array(coalesce(product->>'product_name', ''))) x "
-                "WHERE position(lower(%s) in lower(x)) > 0)"
-            )
-            unknown = "jsonb_array_length(coalesce(product->'colors', '[]'::jsonb)) = 0"
-            where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))
-            args.append(color)
-        if hem is not None or thigh is not None:
-            where.append("own_category_ids @> ARRAY['pants']::text[]")
-        for field, limit in (("hem_width_cm", hem), ("thigh_width_cm", thigh)):
-            if limit is None:
-                continue
-            numeric = f"jsonb_typeof(m->'{field}') = 'number'"
-            match = (
-                "EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "  # noqa: S608
-                f"WHERE {numeric} AND (m->>'{field}')::numeric <= %s)"
-            )
-            unknown = (
-                "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "  # noqa: S608
-                f"WHERE {numeric})"
-            )
-            where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))
-            args.append(limit)
         if shop_id:
             where.append("shop_id = %s")
             args.append(shop_id)
@@ -399,6 +450,24 @@ class Repository:
         if price_to is not None:
             where.append("price <= %s")
             args.append(price_to)
+
+        checks, v_args, sizes_sql, sizes_args = _refinement_checks(
+            material=material, fabric=fabric, color=color, measures=measures or {}
+        )
+        if measures:
+            fields = {f for f, (lo, hi) in measures.items() if lo is not None or hi is not None}
+            if fields & PANTS_MEASURES:
+                where.append("own_category_ids @> ARRAY['pants']::text[]")
+            elif fields & TOPS_MEASURES:
+                where.append("own_category_ids && ARRAY['tops', 'outer']::text[]")
+        # v: 0=一致 1=判定不可 2=不一致
+        if checks:
+            no_any = " OR ".join(f"(({known}) AND NOT ({match}))" for match, known in checks)
+            all_match = " AND ".join(f"({match})" for match, _ in checks)
+            v_sql = f"CASE WHEN {no_any} THEN 2 WHEN {all_match} THEN 0 ELSE 1 END"
+            v_args = [*v_args, *v_args]  # 各条件の一致SQLを no_any と all_match で2回使う
+        else:
+            v_sql, v_args = "0", []
         order = {
             "new": "fetched_at DESC, source_product_id",
             "+price": "price ASC NULLS LAST, source_product_id",
@@ -410,41 +479,63 @@ class Repository:
         }[sort]
         cond = " AND ".join(where)
         gk = "coalesce('g' || group_id, 'p' || source_product_id)"
-        # 条件に合う出品を、グループごとに数える（最安の出品が代表）
-        ranked = (
-            f"SELECT product, price, fetched_at, source_product_id, group_id, discount_rate, "  # noqa: S608
-            "sale_kind, sale_period_end, "
-            f"{gk} AS gk, "
-            f"row_number() OVER (PARTITION BY {gk} ORDER BY price ASC NULLS LAST, "
-            "fetched_at DESC, source_product_id) AS rn, "
-            f"count(*) OVER (PARTITION BY {gk}) AS offers, "
-            f"min(price) OVER (PARTITION BY {gk}) AS minp, "
-            f"max(price) OVER (PARTITION BY {gk}) AS maxp "
-            f"FROM products WHERE {cond}"
+        judged = (
+            f"SELECT *, {gk} AS gk FROM (SELECT p.*, {v_sql} AS v FROM products p "  # noqa: S608
+            f"WHERE {cond}) x WHERE v < 2"
         )
+        ranked = (
+            "SELECT product, price, fetched_at, source_product_id, group_id, discount_rate, "  # noqa: S608
+            "sale_kind, sale_period_end, v, gk, "
+            "row_number() OVER (PARTITION BY gk ORDER BY v, price ASC NULLS LAST, "
+            "fetched_at DESC, source_product_id) AS rn, "
+            "min(v) OVER (PARTITION BY gk) AS gv, "
+            "count(*) OVER (PARTITION BY gk) AS offers, "
+            "min(price) OVER (PARTITION BY gk) AS minp, "
+            "max(price) OVER (PARTITION BY gk) AS maxp "
+            f"FROM ({judged}) j"
+        )
+        base_args = [*v_args, *args]
+        target = {"match": 0, "unknown": 1}[verdict]
+        pick = "rn = 1 AND gv = %s" if grouped else "v = %s"
+        count_by = "rn = 1 AND gv" if grouped else "v"
         with self.connect() as conn:
-            total, groups_total, latest = conn.execute(
-                f"SELECT count(*), count(DISTINCT {gk}), max(fetched_at) "  # noqa: S608
-                f"FROM products WHERE {cond}",
-                args,
+            n_match, n_unknown, latest = conn.execute(
+                f"SELECT count(*) FILTER (WHERE {count_by} = 0), "  # noqa: S608
+                f"count(*) FILTER (WHERE {count_by} = 1), max(fetched_at) FROM ({ranked}) r",
+                base_args,
             ).fetchone()
             rows = conn.execute(
-                f"SELECT product, source_product_id, group_id, offers, minp, maxp "  # noqa: S608
-                f"FROM ({ranked}) r WHERE {'rn = 1' if grouped else 'TRUE'} "
-                f"ORDER BY {order} OFFSET %s LIMIT %s",
-                [*args, offset, limit],
+                f"SELECT r.product, r.source_product_id, r.group_id, r.offers, r.minp, r.maxp, "  # noqa: S608
+                f"g.shop_count, {sizes_sql} "
+                f"FROM ({ranked}) r LEFT JOIN product_groups g ON g.id = r.group_id "
+                f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
+                [*sizes_args, *base_args, target, offset, limit],
             ).fetchall()
         info = {
-            sid: {"group_id": gid, "offers": n, "min_price": lo, "max_price": hi}
-            for _, sid, gid, n, lo, hi in rows
+            sid: {"group_id": gid, "offers": n, "min_price": lo, "max_price": hi, "shops": shops}
+            for _, sid, gid, n, lo, hi, shops, _ in rows
             if gid is not None
         }
-        return (
-            groups_total if grouped else total,
-            [Product.model_validate(r[0]) for r in rows],
-            latest,
-            info,
+        matched = {r[1]: r[7] for r in rows if r[7] is not None}
+        return SearchResult(
+            total=n_match if verdict == "match" else n_unknown,
+            products=[Product.model_validate(r[0]) for r in rows],
+            latest=latest,
+            groups=info,
+            counts={"match": n_match, "unknown": n_unknown},
+            matched_sizes=matched,
         )
+
+    def products_by_ids(self, ids: list[str]) -> list[tuple[Product, datetime]]:
+        """保存期間内の商品を ID で取り出す（お気に入り・詳細用）。見つからない ID は返さない。"""
+        if not ids:
+            return []
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT product, fetched_at FROM products WHERE source_product_id = ANY(%s)",
+                (list(ids),),
+            ).fetchall()
+        return [(Product.model_validate(p), f) for p, f in rows]
 
     def master_brand_counts(self) -> dict[str, int]:
         with self.connect() as conn:
@@ -612,6 +703,23 @@ class Repository:
                 }
                 out.append({"a": info.get(a), "b": info.get(b), "score": score, "reason": reason})
         return total, out
+
+    def group_id_of(self, source_product_id: str) -> int | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT group_id FROM products WHERE source_product_id = %s LIMIT 1",
+                (source_product_id,),
+            ).fetchone()
+        return row[0] if row else None
+
+    def group_offers_with_time(self, group_id: int, limit: int = 50) -> list[tuple]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT product, fetched_at FROM products WHERE group_id = %s "
+                "ORDER BY price ASC NULLS LAST, source_product_id LIMIT %s",
+                (group_id, limit),
+            ).fetchall()
+        return [(Product.model_validate(p), f) for p, f in rows]
 
     def group_offers(self, group_id: int, limit: int = 50) -> list[Product]:
         with self.connect() as conn:

@@ -175,7 +175,8 @@ def storage_stats() -> dict[str, object]:
 
 
 class BrandOption(BaseModel):
-    name: str
+    name: str  # マスタの正式名。画面ではこれをブランド共通IDとして使う
+    aliases: list[str] = []  # 英語・日本語の別名（ブランド検索用）
     brand_ids: list[int]
     group: str | None = None
     tags: list[str] = []
@@ -212,6 +213,7 @@ def options() -> Options:
         brands=[
             BrandOption(
                 name=b["name"],
+                aliases=[a for a in b.get("aliases") or [] if a != b["name"]],
                 brand_ids=b["yahoo_brand_ids"],
                 group=b.get("group"),
                 tags=tags.get(b["name"], [b["group"]] if b.get("group") else []),
@@ -261,15 +263,53 @@ class GroupSummary(BaseModel):
     offers: int  # 条件に合う同じ商品の出品数（この商品を含む）
     min_price: int | None
     max_price: int | None
+    shops: int | None = None  # 同じ商品を扱う店舗数（条件によらない）
+
+
+class VerdictCounts(BaseModel):
+    match: int  # 抽出情報の条件に一致した件数
+    unknown: int  # 情報がなく判定できなかった件数（不一致は数えない）
 
 
 class SearchResponse(BaseModel):
-    total: int  # 条件に合う保存済み商品の数（grouped のときはグループ数）
+    total: int  # verdict で選んだ一覧の件数（grouped のときはグループ数）
     start: int
     returned: int
+    verdict: Literal["match", "unknown"]
+    counts: VerdictCounts
     latest_fetched_at: datetime | None  # 条件に合う商品のうち、最も新しい取得時刻
     products: list[Product]
     groups: dict[str, GroupSummary] = {}  # source_product_id → 同じ商品のまとめ
+    matched_sizes: dict[str, list[str]] = {}  # source_product_id → 実寸条件に合ったサイズ
+
+
+# 実寸の検索パラメータ名 → Measurement の項目（<名前>_min / <名前>_max で範囲を指定）
+MEASURE_PARAMS = {
+    "waist": "waist_cm", "rise": "rise_cm", "inseam": "inseam_cm", "thigh": "thigh_width_cm",
+    "hem": "hem_width_cm", "length": "length_cm", "chest": "chest_width_cm",
+    "shoulder": "shoulder_cm", "sleeve": "sleeve_cm",
+}  # fmt: skip
+
+
+def _measure_ranges(request: Request) -> dict[str, tuple[float | None, float | None]]:
+    out: dict[str, tuple[float | None, float | None]] = {}
+    for name, field in MEASURE_PARAMS.items():
+        bounds: list[float | None] = []
+        for suffix in ("_min", "_max"):
+            raw = request.query_params.get(name + suffix)
+            if raw in (None, ""):
+                bounds.append(None)
+                continue
+            try:
+                value = float(raw)
+            except ValueError:
+                raise HTTPException(400, f"{name}{suffix} は数値で指定してください") from None
+            if not 0 <= value <= 1000:
+                raise HTTPException(400, f"{name}{suffix} は 0〜1000 で指定してください")
+            bounds.append(value)
+        if bounds[0] is not None or bounds[1] is not None:
+            out[field] = (bounds[0], bounds[1])
+    return out
 
 
 def _parse_ids(raw: str | None, name: str = "brand_ids", limit: int = 200) -> tuple[int, ...]:
@@ -286,6 +326,7 @@ def _parse_ids(raw: str | None, name: str = "brand_ids", limit: int = 200) -> tu
 
 @app.get("/api/search", response_model=SearchResponse)
 def api_search(
+    request: Request,
     q: str | None = Query(default=None, max_length=100),
     brand_ids: str | None = Query(default=None, max_length=2000, description="例: 12162,41846"),
     brand: Annotated[
@@ -301,32 +342,45 @@ def api_search(
     price_from: int | None = Query(default=None, ge=0),
     price_to: int | None = Query(default=None, ge=0),
     sort: Literal["new", "+price", "-price", "-discount", "+sale"] = "new",
+    brand_tag: Annotated[
+        list[str] | None, Query(max_length=40, description="ブランドタグ（そのタグの全ブランド）")
+    ] = None,
     brand_unknown: bool = False,
     sale: Literal["price", "any"] | None = None,
     material: str | None = Query(default=None, max_length=40),
     fabric: str | None = Query(default=None, max_length=40),
     color: str | None = Query(default=None, max_length=20),
-    hem: float | None = Query(default=None, ge=0, le=1000),
-    thigh: float | None = Query(default=None, ge=0, le=1000),
-    include_unknown: bool = True,
+    verdict: Literal["match", "unknown"] = Query(
+        default="match", description="match=条件に一致 / unknown=情報がなく判定できない商品"
+    ),
     start: int = Query(default=1, ge=1, le=100_000),
     results: int = Query(default=30, ge=1, le=100),
     grouped: bool = True,
 ) -> SearchResponse:
-    """保存済みの商品だけを検索する。Yahoo! API は呼ばない。"""
+    """保存済みの商品だけを検索する。Yahoo! API は呼ばない。
+
+    実寸は waist_min / waist_max のように <項目>_min / <項目>_max で指定する
+    （項目: waist, rise, inseam, thigh, hem, length, chest, shoulder, sleeve）。
+    複数指定したときは、同じサイズがすべての条件を満たす商品だけが一致になる。
+    """
+    measures = _measure_ranges(request)
     if category and category not in get_master().nodes:
         raise HTTPException(400, f"不明なカテゴリです: {category}")
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
-        total, products, latest, groups = get_service().repo.search_products(
+        result = get_service().repo.search_products(
             terms=terms,
             brand_ids=ids,
             brands=[b[:80] for b in brand or [] if b][:200],
+            brand_tags=[t[:40] for t in brand_tag or [] if t][:20],
             brand_unknown=brand_unknown,
             sale=sale,
-            material=material, fabric=fabric, color=color, hem=hem, thigh=thigh,
-            include_unknown=include_unknown,
+            material=material,
+            fabric=fabric,
+            color=color,
+            measures=measures,
+            verdict=verdict,
             shop_id=seller_id,
             category=category,
             gender=gender,
@@ -345,13 +399,67 @@ def api_search(
             503, "DBに接続できません（docker compose ps で db の状態を確認）"
         ) from None
     return SearchResponse(
-        total=total,
+        total=result.total,
         start=start,
-        returned=len(products),
-        latest_fetched_at=latest,
-        products=products,
-        groups={k: GroupSummary(**v) for k, v in groups.items()},
+        returned=len(result.products),
+        verdict=verdict,
+        counts=VerdictCounts(**result.counts),
+        latest_fetched_at=result.latest,
+        products=result.products,
+        groups={k: GroupSummary(**v) for k, v in result.groups.items()},
+        matched_sizes=result.matched_sizes,
     )
+
+
+class StoredProduct(BaseModel):
+    product: Product
+    fetched_at: datetime  # この商品情報を取得した日時
+
+
+class ProductDetail(StoredProduct):
+    offers: list[StoredProduct] = []  # 同じ商品の出品（この商品を含む。安い順）
+
+
+def _db_call(fn, *args):
+    try:
+        return fn(*args)
+    except (psycopg.Error, MissingCredentialsError) as e:
+        logger.warning("database error: %s", type(e).__name__)
+        raise HTTPException(503, "DBに接続できません") from None
+
+
+@app.get("/api/products", response_model=list[StoredProduct])
+def api_products(
+    ids: str = Query(max_length=4000, pattern=r"^[A-Za-z0-9_\-,]+$"),
+) -> list[StoredProduct]:
+    """ID の商品（お気に入りの表示用。最大100件）。保存期間（7日）を過ぎた商品は返らない。"""
+    wanted = list(dict.fromkeys(x for x in ids.split(",") if x))[:100]
+    found = {
+        p.source_product_id: (p, f) for p, f in _db_call(get_service().repo.products_by_ids, wanted)
+    }
+    return [
+        StoredProduct(product=found[i][0], fetched_at=found[i][1]) for i in wanted if i in found
+    ]
+
+
+@app.get("/api/products/{product_id}", response_model=ProductDetail)
+def api_product(
+    product_id: str = PathParam(max_length=200, pattern=r"^[A-Za-z0-9_\-]+$"),
+) -> ProductDetail:
+    """商品の詳細と、同じ商品の出品一覧。API は呼ばない。"""
+    repo = get_service().repo
+    rows = _db_call(repo.products_by_ids, [product_id])
+    if not rows:
+        raise HTTPException(404, "商品が見つかりません（保存期間を過ぎた可能性があります）")
+    product, fetched = rows[0]
+    offers: list[StoredProduct] = []
+    group_id = _db_call(repo.group_id_of, product_id)
+    if group_id is not None:
+        offers = [
+            StoredProduct(product=p, fetched_at=f)
+            for p, f in _db_call(repo.group_offers_with_time, group_id)
+        ]
+    return ProductDetail(product=product, fetched_at=fetched, offers=offers)
 
 
 @app.get("/api/groups/{group_id}", response_model=list[Product])

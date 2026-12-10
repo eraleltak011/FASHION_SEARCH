@@ -1,0 +1,68 @@
+/* デザイントークン（色・余白・角丸・文字）。色は深緑・生成り・白を基調にする */
+:root {
+  --c-bg: #f5f3ee;          /* 生成り */
+  --c-surface: #fffefa;     /* 白 */
+  --c-surface-2: #efece4;
+  --c-text: #232822;
+  --c-muted: #676d64;
+  --c-line: #dcdcd2;
+  --c-accent: #2f5444;      /* 深緑 */
+  --c-accent-strong: #234035;
+  --c-on-accent: #fffefa;
+  --c-accent-weak: #e4ece6;
+  --c-warn: #8a5a00;
+  --c-warn-weak: #fbf1dc;
+  --c-sale: #b42318;
+  --c-sale-weak: #fde8e6;
+  --c-overlay: rgba(20, 24, 20, .45);
+  --c-skeleton: #e8e5dc;
+
+  --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --fs-xs: .72rem;
+  --fs-sm: .82rem;
+  --fs-md: .94rem;
+  --fs-lg: 1.12rem;
+  --fs-xl: 1.5rem;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-pill: 999px;
+  --shadow: 0 4px 18px rgba(35, 45, 35, .06);
+  --shadow-lift: 0 12px 34px rgba(25, 35, 25, .18);
+  --tap: 44px;               /* モバイルの操作領域の目安 */
+  --header-h: 64px;
+  --sidebar-w: 300px;
+  --content-max: 1680px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-bg: #161815;
+    --c-surface: #1f221e;
+    --c-surface-2: #282c27;
+    --c-text: #ecebe6;
+    --c-muted: #aeb1a8;
+    --c-line: #383c35;
+    --c-accent: #a6cbb2;
+    --c-accent-strong: #c3dfcb;
+    --c-on-accent: #142019;
+    --c-accent-weak: #26362b;
+    --c-warn: #e8bd6d;
+    --c-warn-weak: #3a3020;
+    --c-sale: #ff8f84;
+    --c-sale-weak: #3e2321;
+    --c-overlay: rgba(0, 0, 0, .6);
+    --c-skeleton: #2a2d28;
+    --shadow: none;
+    --shadow-lift: 0 12px 34px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+}
