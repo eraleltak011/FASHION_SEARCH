@@ -470,7 +470,7 @@ def baseline(
                 raw = RawRow(source, sid, shop, hit, chash, mhash, first, seen, fetched)
                 try:
                     p, units, _ = proc.build(raw, {})
-                    publish, reason = proc.publish(hit, p.master_brand)
+                    publish, reason = proc.publish(hit)
                 except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない
                     result = f"stale:build_failed_{type(e).__name__}"
                     p, units, publish, reason = None, {}, False, None

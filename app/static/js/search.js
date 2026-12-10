@@ -523,9 +523,9 @@ function renderBrandDialog() {
 // ================================================================= 非表示ブランド
 // 追加した時点で検索から除く（API 側）。商品を外す処理はサーバーで非同期に進む（status: pending → done）
 function hiddenStatusText(h) {
-  if (h.status === "done") return `商品${h.removed.toLocaleString()}件を外しました`;
-  if (h.status === "failed") return "商品を外す処理に失敗しました（もう一度「非表示」で再実行）";
-  return "商品を外す処理を実行中…";
+  if (h.status === "done") return `${h.removed.toLocaleString()}件を一覧から外しています`;
+  if (h.status === "failed") return "件数の集計に失敗しました（検索からは外れています）";
+  return "件数を集計中…";
 }
 
 function renderHiddenBrands() {
@@ -539,6 +539,27 @@ function renderHiddenBrands() {
       onclick: () => unhideBrand(h.name),
     }, "表示に戻す"))));
   renderBrandDraft();
+}
+
+// 画面下のお知らせ（「元に戻す」などの操作を1つ付けられる）
+let toastTimer = 0;
+function showToast(message, action = null) {
+  const box = $("#toast");
+  box.replaceChildren(el("span", {}, message));
+  if (action) {
+    box.append(el("button", {
+      type: "button", class: "link-btn", onclick: () => { box.hidden = true; action.run(); },
+    }, action.label));
+  }
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 8000);
+}
+
+function refreshBrandDialog(message) {
+  if (!$("#brand-dialog").open) return;
+  brandUI.message = message;
+  renderBrandDialog();
 }
 
 function removeBrandEverywhere(name) {
@@ -560,8 +581,9 @@ async function hideBrand(name) {
   try {
     item = await sendJSON("POST", "/api/hidden-brands", { name });
   } catch (e) {
-    brandUI.message = `非表示にできませんでした（${e.message}）`;
-    renderBrandDialog();
+    const msg = `${name} を非表示にできませんでした（${e.message}）`;
+    showToast(msg);
+    refreshBrandDialog(msg);
     return;
   }
   const b = S.brandByName.get(name);
@@ -570,8 +592,8 @@ async function hideBrand(name) {
   if (b) b.hidden = true;
   removeBrandEverywhere(name);
   renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
-  brandUI.message = `${name} を非表示にしました。${hiddenStatusText(item)}`;
-  renderBrandDialog();
+  showToast(`${name} を非表示にしました`, { label: "元に戻す", run: () => unhideBrand(name) });
+  refreshBrandDialog(`${name} を非表示にしました`);
   applyQuery(S.query);  // 今の一覧からも外す（URL のブランドも消す）
   watchHidden();
 }
@@ -581,24 +603,25 @@ async function unhideBrand(name) {
     await sendJSON("DELETE", `/api/hidden-brands?name=${encodeURIComponent(name)}`);
   } catch (e) {
     if (e.status !== 404) {
-      brandUI.message = `表示に戻せませんでした（${e.message}）`;
-      renderBrandDialog();
+      const msg = `${name} を表示に戻せませんでした（${e.message}）`;
+      showToast(msg);
+      refreshBrandDialog(msg);
       return;
     }
   }
   S.hiddenBrands = S.hiddenBrands.filter((h) => h.name !== name);
   const b = S.brandByName.get(name);
-  if (b) {
+  if (b && b.hidden) {
     b.hidden = false;
     S.brands = [...S.brands, b].sort((x, y) => S.order.get(x.name) - S.order.get(y.name));
     b.tags.forEach((t) => { const names = S.tagBrands.get(t); if (names && !names.includes(name)) names.push(name); });
   }
-  brandUI.message = `${name} を表示に戻しました（外した商品は次の加工で一覧に戻ります）`;
-  renderBrandDialog();
-  applyQuery(S.query);
+  showToast(`${name} を表示に戻しました`);
+  refreshBrandDialog(`${name} を表示に戻しました`);
+  applyQuery(S.query);  // すぐ一覧に戻る（商品は消していない）
 }
 
-// 外す処理の進み具合（実行中のものがあるあいだだけ、数秒おきに読み直す）
+// 件数の集計（非同期）の進み具合。集計中のものがあるあいだだけ、数秒おきに読み直す
 let hiddenTimer = 0;
 function watchHidden() {
   clearTimeout(hiddenTimer);
@@ -655,6 +678,7 @@ function searchCard(p, bucket, verdict) {
     fit: fitText(p, sizes),
     fitSizes: sizes,
     flags: verdict === "unknown" ? ["判定不可"] : [],
+    onHideBrand: (name) => hideBrand(name),
     onBrand: (name) => {
       const q = cloneQuery(S.query);
       q.q = "";

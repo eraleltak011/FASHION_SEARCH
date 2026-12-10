@@ -41,7 +41,6 @@ from app.models.product import (
 from app.normalize import build_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
-from app.storage.repository import HIDDEN_REASON
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
 from collection.repository import CollectionRepository, RawRow
@@ -380,16 +379,9 @@ class Processor:
         self.master = master or get_master()
         self.masters = masters or load_masters(CONFIG_DIR)
         self.version = rules_version(cfg)
-        # 非表示ブランド（検索画面で追加）。ルールのバージョンには入れない
-        # （追加・解除のたびに全件を再加工しない。対象の商品だけ DB 側で切り替える）
-        self.hidden = db.repo.hidden_brand_names()
 
     # -- 1件 ---------------------------------------------------------------
-    def publish(
-        self, hit: dict[str, Any], master_brand: str | None = None
-    ) -> tuple[bool, str | None]:
-        if master_brand and master_brand in self.hidden:
-            return False, HIDDEN_REASON
+    def publish(self, hit: dict[str, Any]) -> tuple[bool, str | None]:
         seller = (hit.get("seller") or {}).get("sellerId")
         shop = self.cfg.shop(seller) if seller else None
         if shop is not None:
@@ -470,7 +462,7 @@ class Processor:
             ovs = overrides.get((raw.provider, raw.product_id), {})
             try:
                 p, units, events = self.build(raw, ovs)
-                publish, reason = self.publish(raw.raw_json, p.master_brand)
+                publish, reason = self.publish(raw.raw_json)
             except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない（再試行できる）
                 logger.warning("process failed %s: %s", raw.product_id, type(e).__name__)
                 stats.failed += 1

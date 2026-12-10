@@ -285,7 +285,12 @@ export function productCard(p, opts = {}) {
   if (g && g.total_offers && g.total_offers > g.offers) shopText += `（全${g.total_offers}出品）`;
   const tags = mainTags(p);
   card.append(media, el("div", { class: "card-body" },
-    el("p", { class: "card-brand" }, brandNode),
+    el("p", { class: "card-brand" }, brandNode, opts.onHideBrand && p.master_brand
+      ? el("button", {
+        type: "button", class: "card-hide-btn", "aria-label": `${p.master_brand} を非表示にする`,
+        title: "このブランドを非表示にする", onclick: () => opts.onHideBrand(p.master_brand),
+      }, "非表示")
+      : null),
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),

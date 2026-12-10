@@ -745,13 +745,13 @@ def api_home() -> HomeData:
 
 
 # ================================================================= 非表示ブランド
-# 2026-12-10 ユーザー要望: 検索画面から非表示ブランドを追加する。
-# 追加した時点で検索・一覧から除き（repository.NOT_HIDDEN）、商品を products から外す処理は
-# レスポンスを返したあとに非同期で行う（件数が多くても画面を待たせない）。
+# 2026-12-10 ユーザー要望: 検索画面から非表示ブランドを追加する。解除したらすぐ戻す。
+# 商品は products に残し、検索・一覧・グループの読み出しで除く（repository.NOT_HIDDEN）。
+# グループの出品数・価格帯の数え直しと候補の整理は、レスポンスのあとに非同期で行う。
 class HiddenBrand(BaseModel):
     name: str
-    status: str  # pending（外す処理の待ち・実行中）/ done / failed
-    removed: int = 0  # products から外した件数
+    status: str  # pending（数え直しの待ち・実行中）/ done / failed
+    removed: int = 0  # 一覧から外した商品の数
     hidden_at: datetime
     finished_at: datetime | None = None
 
@@ -767,18 +767,17 @@ def _master_brand_name(name: str) -> str:
     return name
 
 
-def _apply_hidden_brand(name: str) -> None:
-    """非表示ブランドの商品を products から外す（BackgroundTasks・起動時の再開から呼ぶ）。"""
+def _refresh_hidden_brand(name: str) -> None:
+    """グループの数え直し（BackgroundTasks・起動時の再開から呼ぶ）。"""
     repo = get_service().repo
     try:
-        removed = repo.apply_hidden_brand(name)
+        n = repo.refresh_hidden_brand(name)
     except psycopg.Error as e:
-        logger.warning("hidden brand apply failed: %s", type(e).__name__)
+        logger.warning("hidden brand refresh failed: %s", type(e).__name__)
         with suppress(psycopg.Error):
             repo.mark_hidden_brand_failed(name)
         return
-    if removed is not None:
-        logger.info("hidden brand applied: %s removed=%d", name, removed)
+    logger.info("hidden brand refreshed: %s products=%s", name, n)
 
 
 def _resume_hidden_brands() -> None:
@@ -788,7 +787,7 @@ def _resume_hidden_brands() -> None:
         logger.warning("hidden brand resume skipped: %s", type(e).__name__)
         return
     for name in names:
-        _apply_hidden_brand(name)
+        _refresh_hidden_brand(name)
 
 
 @app.get("/api/hidden-brands", response_model=list[HiddenBrand])
@@ -799,23 +798,21 @@ def api_hidden_brands() -> list[HiddenBrand]:
 
 @app.post("/api/hidden-brands", response_model=HiddenBrand, status_code=202)
 def api_hide_brand(body: HiddenBrandRequest, tasks: BackgroundTasks) -> HiddenBrand:
-    """ブランドを非表示にする。商品を外す処理は非同期（status は pending → done）。
-
-    すでに非表示で処理が失敗していたら、もう一度実行する。
-    """
+    """ブランドを非表示にする（検索からはすぐ消える）。グループの数え直しは非同期。"""
     name = _master_brand_name(body.name)
     repo = _db_call(lambda: get_service().repo)
     added = _db_call(repo.add_hidden_brand, name)
     item = next(h for h in _db_call(repo.hidden_brands) if h["name"] == name)
     if added or item["status"] != "done":
-        tasks.add_task(_apply_hidden_brand, name)
+        tasks.add_task(_refresh_hidden_brand, name)
     return HiddenBrand(**item)
 
 
 @app.delete("/api/hidden-brands", status_code=204)
-def api_unhide_brand(name: str = Query(max_length=200)) -> Response:
-    """非表示を解除する。外した商品は、次の加工（python -m collection process）で掲載に戻る。"""
+def api_unhide_brand(tasks: BackgroundTasks, name: str = Query(max_length=200)) -> Response:
+    """非表示を解除する（検索にはすぐ戻る）。グループの数え直しは非同期。"""
     repo = _db_call(lambda: get_service().repo)
     if not _db_call(repo.remove_hidden_brand, name):
         raise HTTPException(404, "非表示ブランドではありません")
+    tasks.add_task(_refresh_hidden_brand, name)
     return Response(status_code=204)

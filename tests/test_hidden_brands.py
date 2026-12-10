@@ -1,13 +1,9 @@
-"""非表示ブランド（検索画面から追加 → 非同期で商品を外す）のテスト。実APIは呼ばない。"""
+"""非表示ブランド（検索画面から追加。解除するとすぐ戻る）のテスト。実APIは呼ばない。"""
 
 from datetime import UTC, datetime
 
 import pytest
 
-from app.storage.repository import HIDDEN_REASON
-from collection.processors.common import Processor
-from collection.repository import CollectionRepository
-from tests.test_collection import MASTERS, hit, make_cfg
 from tests.test_pages_api import _set, client  # noqa: F401  （client は fixture）
 from tests.test_storage import _insert
 
@@ -69,40 +65,34 @@ def test_hidden_brand_is_excluded_from_search_before_the_async_job(db):
     assert db.pending_hidden_brands() == ["nanamica"]
 
 
-def test_apply_removes_products_and_fixes_groups(db):
+def test_refresh_recounts_groups_without_deleting_products(db):
     gid = _seed(db)
     db.add_hidden_brand("nanamica")
-    assert db.apply_hidden_brand("nanamica") == 2
-    assert _one(db, "SELECT count(*) FROM products WHERE master_brand = 'nanamica'")[0] == 0
-    publish, reason = _one(
-        db, "SELECT publish, publish_reason FROM product_processing WHERE source_product_id = 'n1'"
-    )
-    assert publish is False and reason == HIDDEN_REASON
+    assert db.refresh_hidden_brand("nanamica") == 2
+    assert _one(db, "SELECT count(*) FROM products")[0] == 3  # 商品は消さない
     # 残った出品（F/CE. の1件）で数え直す
     assert _one(
         db, "SELECT offer_count, shop_count, min_price, max_price FROM product_groups WHERE id = %s",
         gid,
     ) == (1, 1, 3000, 3000)  # fmt: skip
     assert _one(db, "SELECT count(*) FROM group_candidates")[0] == 0
+    assert [o.source_product_id for o in db.group_offers(gid)] == ["f1"]
+    assert len(db.grouping_rows()) == 1
     h = db.hidden_brands()[0]
     assert h["status"] == "done" and h["removed"] == 2 and db.pending_hidden_brands() == []
-    # 解除すると、外した商品は再加工の対象に戻る
+
+    # 解除したらすぐ検索に戻り、数え直すとグループも元に戻る
     assert db.remove_hidden_brand("nanamica") is True
-    assert _one(db, "SELECT needs_process FROM product_processing WHERE source_product_id = 'n1'")[
-        0
-    ]
+    assert {p.source_product_id for p in db.search_products().products} == {"n1", "n2", "f1"}
+    db.refresh_hidden_brand("nanamica")
+    assert _one(
+        db, "SELECT offer_count, shop_count, min_price, max_price FROM product_groups WHERE id = %s",
+        gid,
+    ) == (2, 2, 1000, 3000)  # fmt: skip
     assert db.remove_hidden_brand("nanamica") is False
 
 
-def test_apply_does_nothing_after_unhide(db):
-    _seed(db)
-    db.add_hidden_brand("nanamica")
-    db.remove_hidden_brand("nanamica")
-    assert db.apply_hidden_brand("nanamica") is None
-    assert _one(db, "SELECT count(*) FROM products")[0] == 3
-
-
-def test_empty_group_is_deleted(db):
+def test_group_with_only_hidden_offers_is_kept_for_unhide(db):
     with db.connect() as conn:
         (gid,) = conn.execute(
             "INSERT INTO product_groups (group_key, method, offer_count, shop_count, updated_at) "
@@ -111,15 +101,9 @@ def test_empty_group_is_deleted(db):
     _insert(db, "only", group_id=gid)
     _set(db, "only", master_brand="nanamica")
     db.add_hidden_brand("nanamica")
-    db.apply_hidden_brand("nanamica")
-    assert _one(db, "SELECT count(*) FROM product_groups")[0] == 0
-
-
-def test_processor_does_not_publish_hidden_brands(db):
-    db.add_hidden_brand("ALPHA MASTER")
-    proc = Processor(CollectionRepository(db), make_cfg(), masters=MASTERS)
-    assert proc.publish(hit("p1"), "ALPHA MASTER") == (False, HIDDEN_REASON)
-    assert proc.publish(hit("p1"), None) == (True, None)
+    db.refresh_hidden_brand("nanamica")
+    assert _one(db, "SELECT offer_count FROM product_groups WHERE id = %s", gid) == (0,)
+    assert db.search_products().total == 0
 
 
 def test_hidden_brand_api(client, db):  # noqa: F811
@@ -137,5 +121,9 @@ def test_hidden_brand_api(client, db):  # noqa: F811
     assert options["nanamica"]["hidden"] is True and options["F/CE."]["hidden"] is False
 
     assert client.delete("/api/hidden-brands", params={"name": "nanamica"}).status_code == 204
+    # 解除したらすぐ戻る（n1 と f1 は同じグループなので、代表の n1 が出る）
+    ids = {p["source_product_id"] for p in client.get("/api/search").json()["products"]}
+    assert ids == {"n1", "n2"}
+    assert client.get("/api/brands/nanamica").status_code == 200
     assert client.delete("/api/hidden-brands", params={"name": "nanamica"}).status_code == 404
     assert client.get("/api/hidden-brands").json() == []
