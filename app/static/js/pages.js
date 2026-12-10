@@ -6,7 +6,7 @@ import {
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
   notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
-  PLATFORM, SALE_BASIS,
+  SALE_BASIS, platformOf, shopPlatform,
 } from "./core.js";
 
 const root = $("#main");
@@ -368,7 +368,7 @@ async function renderShop(id) {
       s.description ? el("p", { class: "page-lead" }, s.description) : el("p", { class: "hint" }, "ショップの紹介文はまだ登録されていません。"),
       el("dl", { class: "attrs" },
         s.focus ? el("dt", {}, "登録メモ") : null, s.focus ? el("dd", {}, s.focus) : null,
-        el("dt", {}, "販売先"), el("dd", {}, PLATFORM),
+        el("dt", {}, "販売先"), el("dd", {}, shopPlatform(s.seller_id)),
         el("dt", {}, "ショップID"), el("dd", {}, s.seller_id)),
       el("dl", { class: "stats" },
         el("div", {}, el("dt", {}, "掲載商品"), el("dd", {}, `${s.count.toLocaleString()}点`)),
@@ -376,7 +376,7 @@ async function renderShop(id) {
         el("div", {}, el("dt", {}, "値引き中"), el("dd", {}, `${s.sale_count.toLocaleString()}点`))),
       el("div", { class: "hero-actions" },
         el("a", { class: "btn btn-primary", href: `/search?${q}` }, "このショップで探す", icon("arrow")),
-        s.url && isHttps(s.url) ? el("a", { class: "btn btn-outline", href: s.url, target: "_blank", rel: "noopener noreferrer" }, `${PLATFORM}のショップページ`, icon("external")) : null)),
+        s.url && isHttps(s.url) ? el("a", { class: "btn btn-outline", href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.seller_id.startsWith("cm-") ? "ショップのサイト" : `${shopPlatform(s.seller_id)}のショップページ`, icon("external")) : null)),
     el("section", { class: "page-section" }, sectionHead("Brands", "取扱ブランド"),
       s.brands.length ? el("ul", { class: "chip-list brand-chips" }, ...s.brands.map((b) => el("li", {},
         el("a", { class: "chip", href: `/brands/${encodeURIComponent(b.slug)}` }, b.name, el("span", { class: "chip-count" }, String(b.count))))))
@@ -551,7 +551,7 @@ async function renderProduct(source, id) {
   const offers = data.offers.length > 1 ? data.offers : [];
   const cheapest = offers.length ? Math.min(...offers.map((o) => o.product.price ?? Infinity)) : null;
   const shopLink = p.product_url && isHttps(p.product_url)
-    ? el("a", { class: "btn btn-primary btn-wide", href: p.product_url, target: "_blank", rel: "noopener noreferrer" }, `${PLATFORM}で見る`, icon("external")) : null;
+    ? el("a", { class: "btn btn-primary btn-wide", href: p.product_url, target: "_blank", rel: "noopener noreferrer" }, p.source === "colorme" ? "ショップのサイトで見る" : `${platformOf(p.source)}で見る`, icon("external")) : null;
   // 検索一覧から来たときは、その一覧（条件・読み込み件数・スクロール位置）へ「戻る」で戻す
   let came = null;
   try { came = JSON.parse(sessionStorage.getItem("fs:came-from")); } catch { /* なし */ }
@@ -573,7 +573,7 @@ async function renderProduct(source, id) {
         el("p", { class: "product-price" }, priceNodes(p, { basis: true })),
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,
         s && s.kind === "label_only" ? el("p", { class: "hint" }, "商品名に SALE 等の表記がありますが、値引き前の価格は分かりません。") : null,
-        el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${PLATFORM}）`),
+        el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${platformOf(p.source)}）`),
         el("div", { class: "product-actions" }, shopLink, favBtn),
         el("div", { class: "caution" },
           el("p", {}, "サイズ別の在庫は取得できません。表示の在庫は商品全体のもので、すべてのサイズを購入できるとは限りません。"),
@@ -595,7 +595,7 @@ async function renderProduct(source, id) {
             el("th", { scope: "row" }, el("a", { href: productHref(op) }, (op.shop && op.shop.name) || "ショップ不明"),
               op.condition === "used" ? el("span", { class: "flag" }, "中古") : null,
               op.price === cheapest ? el("span", { class: "flag flag-best" }, "最安") : null),
-            el("td", {}, PLATFORM), el("td", {}, priceNodes(op)),
+            el("td", {}, platformOf(op.source)), el("td", {}, priceNodes(op)),
             el("td", {}, st === true ? "あり" : st === false ? "なし" : "不明"),
             el("td", {}, (op.colors || []).slice(0, 3).join("・") || "—"), el("td", {}, fmtDate(o.fetched_at)),
             el("td", {}, op.product_url && isHttps(op.product_url) ? el("a", { href: op.product_url, target: "_blank", rel: "noopener noreferrer", "aria-label": `${(op.shop && op.shop.name) || "ショップ"}の商品ページ` }, icon("external")) : null));

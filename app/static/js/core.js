@@ -17,7 +17,12 @@ export const TABLE_COLUMNS = [
   ["hem_width_cm", "裾幅"], ["length_cm", "丈"], ["chest_width_cm", "身幅"], ["shoulder_cm", "肩幅"],
   ["sleeve_cm", "袖丈"],
 ];
-export const PLATFORM = "Yahoo!ショッピング";  // 現在の取得元（将来、楽天などが増えたら商品ごとに持つ）
+export const PLATFORM = "Yahoo!ショッピング";  // 既定の取得元（取得元が分からないとき）
+// 取得元ごとの販売先の名前。カラーミーは各ショップの自社通販（Yahoo!ショッピングではない）
+const PLATFORMS = { yahoo: "Yahoo!ショッピング", colorme: "ショップの公式通販" };
+export const platformOf = (source) => PLATFORMS[source] || PLATFORM;
+// ショップID からの取得元（カラーミーのショップは cm- で始まる）
+export const shopPlatform = (sellerId) => platformOf(String(sellerId || "").startsWith("cm-") ? "colorme" : "yahoo");
 const FAV_LIMIT = 200;
 
 export const $ = (sel, root = document) => root.querySelector(sel);
