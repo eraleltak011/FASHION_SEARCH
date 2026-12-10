@@ -334,3 +334,20 @@ def test_crew_neck_t_is_tshirt():
     m = get_master()
     assert classify(m, [], "STILL TEST CREW NECK T [AB01][BLACK]").primary.id == "tshirt"
     assert classify(m, [], "HEAVY CREW NECK TOPS").primary.id != "tshirt"
+
+
+def test_mohair_crew_neck_is_knit_and_women_label_sets_gender():
+    """モヘアのクルーネックはニット（CREW NECK だけでスウェットにしない）。店のカテゴリ WOMEN は女性。"""
+    m = get_master()
+    c = m.classify(
+        genre_names_leaf_to_root=[],
+        genre_ids=[],
+        product_name="TESTBRAND - WOMEN / PURE MOHAIR CREW NECK AB-01",
+        brand_names=["TESTBRAND"],
+        shop_category="TESTBRAND - WOMEN",
+    )
+    assert c.primary.id == "knit" and c.gender == "women"
+    assert classify(m, [], "MOHAIR STOLE").primary.id == "goods"
+    assert classify(m, [], "HEAVY CREW NECK").primary.id == "sweat"
+    w = m.classify(genre_names_leaf_to_root=[], genre_ids=[], product_name="TEST WOMAN TEE")
+    assert w.gender == "women"
