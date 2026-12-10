@@ -247,6 +247,22 @@ def test_no_genre_name_and_description_rules():
     assert m.is_non_wear_name("【TOY】3D LOGO ASH TRAY")
     assert not m.is_non_wear_name("TOY / LEATHER WALLET")
     assert not m.is_non_wear_name("TOY / CUPRO SHIRT")  # cups は語の区切りでだけ当たる
+    assert m.is_non_wear_name("TOY / FLOWER VASE")
+    assert m.is_non_wear_name("TOY / DESK LUMP")
+    assert not m.is_non_wear_name("TOY / CLAMP BELT")  # lamp は語の区切りでだけ当たる
+    assert cls("TOY / 5 POCKETS DENIM")[0] == "denim"
+    assert cls("TOY / 5PANEL")[0] == "hats"
+    assert cls("TOY / TRACK SUIT")[0] == "sweatpants"
+    assert cls("TOY / WOOL KNITWEAR")[0] == "knit"
+    assert cls("TOY / TURTLENECK")[0] == "knit"
+    assert cls("TOY / LINEN TUNIC")[0] == "tops_other"
+    assert cls("TOY / LINEN ROBE")[0] == "dress"
+    # ブランド名の ROBE de PEAU と wardrobe は dress にしない
+    assert cls("ROBE de PEAU / WARDROBE NO.1")[0] == "other"
+    assert cls("TOY | Sweet Shirts | Gray")[0] == "sweat"  # Sweat の綴り違い（shirt にしない）
+    assert cls("TOY / KINCHAKU")[0] == "bags_other"
+    assert cls("TOY / SILVER NECKLESS")[0] == "goods"
+    assert cls("TOY / ARM WARMERS")[0] == "goods"
     # 取得元のカテゴリがある商品には使わない
     c = m.classify(genre_names_leaf_to_root=["バッグ"], genre_ids=[], product_name="KNIT CAP")
     assert c.primary.id == "bags_other"

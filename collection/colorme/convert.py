@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from typing import Any
 
@@ -33,7 +34,7 @@ def _int(v: Any) -> int | None:
 def clean_name(name: Any) -> str | None:
     if not isinstance(name, str):
         return None
-    t = re.sub(r"\s+", " ", TAG_RE.sub("", name)).strip()
+    t = re.sub(r"\s+", " ", html.unescape(TAG_RE.sub("", name))).strip()
     return t or None
 
 
@@ -94,7 +95,7 @@ def to_hit(
     return {
         "code": page.pid,
         "name": name,
-        "description": page.description or "",
+        "description": html.unescape(page.description or ""),
         "headLine": "",
         "url": f"{base_url.rstrip('/')}/?pid={page.pid}",
         "condition": condition,

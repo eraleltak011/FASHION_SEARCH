@@ -14,9 +14,16 @@ from collection.colorme.collector import (
     ColormeStore,
     ShopCollector,
 )
-from collection.colorme.convert import in_stock, size_rows, to_hit
+from collection.colorme.convert import clean_name, in_stock, size_rows, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
-from collection.colorme.parser import decode, listing, parse_product, sitemap_pids
+from collection.colorme.parser import (
+    decode,
+    listing,
+    page_title,
+    parse_product,
+    sitemap_pids,
+    top_categories,
+)
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
 
@@ -194,6 +201,14 @@ def test_sitemap_fallback_stores_raw_and_sizes(db):
     assert store.due("cm-test", ["1", "2", "3"], 5, 10) == ["3"]
 
 
+def test_char_refs_are_unescaped():
+    """商品名・カテゴリ名の文字参照（&#352; など）は元の文字に戻す。"""
+    html = '<a href="/?mode=cate&amp;cbid=1&amp;csid=0">&#352;P &amp; CO</a>'
+    assert top_categories(html) == {"1": "ŠP & CO"}
+    assert page_title("<title>&#352;P - TOY SHOP</title>") == "ŠP"
+    assert clean_name("&#352;P | TEE &amp; CAP") == "ŠP | TEE & CAP"
+
+
 def test_listing_parser():
     html = listing_html((30, False), (20, True), (10, False))
     assert listing(html) == [("30", False), ("20", True), ("10", False)]
@@ -249,6 +264,13 @@ def test_brand_rules():
     assert extract(("name_pipe",), "YAECA | UNISEX | COTTON SOCKS | KHAKI", None) == "YAECA"
     assert extract(("name_square",), "[RINEN][リネン][MILAN RIB CREW][BLUE]", None) == "RINEN"
     assert extract(("category",), None, "BATONER - MEN") == "BATONER"
+    assert extract(("name_season",), "QUIITO（26FW）SCARF MULTI", None) == "QUIITO"
+    assert extract(("name_season",), "HARUNOBUMURATA (26ss) TROUSERS", None) == "HARUNOBUMURATA"
+    assert extract(("name_season",), "MARNI SWEAT", None) is None
+    # 文字参照は元の文字に戻す
+    assert extract(("name_pipe",), "&#352;P | TEE", None) == "ŠP"
+    assert extract(("category",), None, "IMPORT PRODCTS") is None
+    assert extract(("category",), None, "etc...") is None
     assert extract(("name_bracket",), "【USED】SILK JACKET", None) is None
     assert extract(("name_bracket",), "【S.F.C FW26】MILANO RIB CREW", None) == "S.F.C"
     assert extract(("name_paren",), "Mossir(モシール) PARENT(パーレント) Black", None) == "Mossir"
