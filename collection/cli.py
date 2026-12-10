@@ -6,7 +6,8 @@
   process [--all]           未加工・変更分の機械加工（--all は全件）
   group [--force]           重複まとめ
   run [--shop ID ...]       collect → process → group
-  colorme [--shop ID ...] [--limit N] [--dry-run]  カラーミーショップの店舗の商品ページを取る
+  colorme [--shop ID ...] [--limit N] [--dry-run] [--refetch-days N]
+                            カラーミーショップの店舗の商品ページを取る
                             （config/colorme_shops.yaml。店舗ごとに並列・同じ店舗へは1秒以上あける）
   details [--limit N] [--dry-run]  実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫）を取る
                             （商品コード検索 API。20件で1リクエスト。対象は config の details）
@@ -26,6 +27,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import logging
 import sys
@@ -87,6 +89,11 @@ def _parser() -> argparse.ArgumentParser:
     cm.add_argument("--shop", nargs="*", help="店舗ID（省略時は enabled の全店舗）")
     cm.add_argument("--limit", type=int, help="1店舗あたりの商品ページの上限")
     cm.add_argument("--dry-run", action="store_true", help="robots と sitemap だけで件数")
+    cm.add_argument(
+        "--refetch-days",
+        type=float,
+        help="この日数より前に取った商品も取り直す（読み取りを直したとき。0 で全件）",
+    )
     dt = sub.add_parser("details")
     dt.add_argument("--limit", type=int, help="最大件数（既定は config の details.max_items）")
     dt.add_argument("--dry-run", action="store_true", help="API を呼ばずに対象の件数だけ")
@@ -280,6 +287,7 @@ def do_colorme(
     shop_ids: list[str] | None,
     limit: int | None,
     dry_run: bool,
+    refetch_days: float | None = None,
 ) -> dict:
     """カラーミーの店舗を取り、取れた商品だけ加工する（重複まとめは group で）。"""
     from app import brand_master
@@ -293,6 +301,8 @@ def do_colorme(
     from collection.config import CONFIG_DIR
 
     cfg = load_colorme_config()
+    if refetch_days is not None:
+        cfg = dataclasses.replace(cfg, refetch_days=max(0.0, refetch_days))
     shops = cfg.select(shop_ids)
     results = colorme_collect(
         ctx.db, cfg, shops, load_masters(CONFIG_DIR), limit=limit, dry_run=dry_run
@@ -526,7 +536,7 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             out(do_process(ctx, force=args.all, limit=args.limit))
             return 0
         if cmd == "colorme":
-            out(do_colorme(ctx, args.shop, args.limit, args.dry_run))
+            out(do_colorme(ctx, args.shop, args.limit, args.dry_run, args.refetch_days))
             return 0
         if cmd == "details":
             code, result = do_details(ctx, args.limit)
