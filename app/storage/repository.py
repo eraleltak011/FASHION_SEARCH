@@ -232,6 +232,7 @@ class Repository:
         verdict: str = "match",
         shop_id: str | None = None,
         category: str | None = None,
+        length: str | None = None,
         gender: str | None = None,
         condition: str | None = None,
         in_stock: bool | None = None,
@@ -304,6 +305,14 @@ class Repository:
         if category:
             where.append("own_category_ids @> ARRAY[%s]::text[]")
             args.append(category)
+        # パンツの丈（ショーツ = shorts カテゴリ。商品名・取得元カテゴリ・股下の実寸で付く）
+        if length == "shorts":
+            where.append("own_category_ids @> ARRAY['shorts']::text[]")
+        elif length == "full":
+            where.append(
+                "own_category_ids @> ARRAY['pants']::text[] "
+                "AND NOT own_category_ids @> ARRAY['shorts']::text[]"
+            )
         if gender:
             # ユニセックスはメンズ・レディースどちらにも出す
             where.append("gender IN (%s, 'unisex')")

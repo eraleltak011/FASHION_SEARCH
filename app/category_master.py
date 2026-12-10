@@ -26,6 +26,16 @@ def norm(text: str | None) -> str:
     return unicodedata.normalize("NFKC", text or "").lower()
 
 
+@dataclass(frozen=True)
+class LengthRule:
+    """実寸（股下）で丈のカテゴリを決める（例: パンツで股下 30cm 以下 → ショーツ）。"""
+
+    category: str
+    within: str
+    max_inseam_cm: float
+    exclude_keywords: tuple[str, ...] = ()
+
+
 @dataclass
 class Node:
     id: str
@@ -117,6 +127,19 @@ class CategoryMaster:
         for r in self.keyword_rules:
             if r.within not in self.nodes or self.group(r.category) != r.within:
                 raise ValueError(f"keyword rule {r.category} is not inside group {r.within}")
+
+        self.length_rules = [
+            LengthRule(
+                r["category"],
+                r["within"],
+                float(r["max_inseam_cm"]),
+                tuple(norm(k) for k in r.get("exclude_keywords", [])),
+            )
+            for r in doc.get("length_rules", [])
+        ]
+        for r in self.length_rules:
+            if r.category not in self.nodes or self.group(r.category) != r.within:
+                raise ValueError(f"length rule {r.category} is not inside group {r.within}")
 
         g = doc.get("gender_rules", {})
         self.unisex_keywords = tuple(norm(k) for k in g.get("unisex_keywords", []))
@@ -227,6 +250,40 @@ class CategoryMaster:
             ids=ids,
             gender=self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name)),
         )
+
+    def apply_length_rules(self, product: Any) -> None:
+        """実寸（股下）で丈のカテゴリを付ける。主カテゴリもそれにし、元のカテゴリは残す。
+
+        product は Product（own_category / own_category_ids / measurements を使う）。
+        股下が1サイズもなければ何もしない（推測しない）。人の判断で決めたカテゴリは変えない。
+        """
+        cur = product.own_category
+        if cur is not None and cur.matched_by.startswith("user:"):
+            return
+        inseams = [m.inseam_cm for m in product.measurements if m.inseam_cm is not None]
+        if not inseams:
+            return
+        longest = max(inseams)
+        name = norm(product.product_name)
+        for rule in self.length_rules:
+            if rule.within not in product.own_category_ids:
+                continue
+            if any(k in name for k in rule.exclude_keywords):
+                continue
+            if rule.category in product.own_category_ids or longest > rule.max_inseam_cm:
+                continue
+            product.own_category = CategoryAssignment(
+                id=rule.category,
+                name=self.nodes[rule.category].name,
+                path=self.path(rule.category),
+                matched_by=f"inseam:{longest:g}cm<={rule.max_inseam_cm:g}cm",
+            )
+            ids = list(product.own_category_ids)
+            for a in self.ancestors_and_self(rule.category):
+                if a not in ids:
+                    ids.append(a)
+            product.own_category_ids = ids
+            return
 
     def _name_fallback(self, genre_names: list[str], name: str) -> tuple[str, str]:
         """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""

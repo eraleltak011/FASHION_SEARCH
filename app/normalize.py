@@ -53,4 +53,5 @@ def build_product(
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
         p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master)
+    (master or get_master()).apply_length_rules(p)
     return p

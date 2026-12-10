@@ -39,7 +39,7 @@ const S = {
 // ================================================================= 検索条件 ⇔ URL
 function defaultQuery() {
   return {
-    q: "", gender: "men", category: "", brands: new Set(), brand_unknown: false,
+    q: "", gender: "men", category: "", length: "", brands: new Set(), brand_unknown: false,
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
@@ -68,6 +68,7 @@ function queryToParams(q, { forApi = false } = {}) {
   names.forEach((n) => p.append("brand", n));
   if (q.brand_unknown) p.set("brand_unknown", "true");
   if (q.category) p.set("category", q.category);
+  if (q.length) p.set("length", q.length);
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
     if (q[k]) p.set(k, q[k]);
@@ -87,6 +88,8 @@ function paramsToQuery(p) {
   for (const name of p.getAll("brand")) if (name) q.brands.add(name);
   q.brand_unknown = p.get("brand_unknown") === "true";
   q.category = S.categoryById.has(p.get("category")) ? p.get("category") : "";
+  // 丈（フルレングス / ショーツ）はパンツを選んでいるときだけ
+  q.length = topCategory(q.category) === "pants" && ["full", "shorts"].includes(p.get("length")) ? p.get("length") : "";
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
@@ -130,6 +133,13 @@ function fillCategoryDetail(groupId, selected = "") {
   sel.value = selected;
 }
 
+// パンツを選んだときだけ「丈（すべて / フルレングス / ショーツ）」を出す
+function syncLengthField(top, value) {
+  const show = top === "pants";
+  $("#length-field").hidden = !show;
+  $("#filter-form").elements.pants_length.value = show ? (value || "") : "";
+}
+
 function renderMeasureFields(category, values) {
   const box = $("#measure-fields");
   const keys = measureKeys(category);
@@ -154,6 +164,7 @@ function writeForm(q) {
   const top = topCategory(q.category);
   $("#category-group").value = top;
   fillCategoryDetail(top, q.category !== top ? q.category : "");
+  syncLengthField(top, q.length);
   renderMeasureFields(q.category, q.measures);
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
@@ -172,6 +183,7 @@ function readForm() {
   const q = cloneQuery(S.query || defaultQuery());
   q.gender = f.elements.gender.value;
   q.category = $("#category-detail").value || $("#category-group").value || "";
+  q.length = topCategory(q.category) === "pants" ? f.elements.pants_length.value : "";
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   q.color = f.elements.color.value.trim();
   q.brand_unknown = f.elements.brand_unknown.checked;
@@ -194,7 +206,8 @@ function activeConditions(q) {
   for (const t of tags) add(`${S.tagNames[t] || t}（全ブランド）`, (x) => { S.tagBrands.get(t).forEach((n) => x.brands.delete(n)); });
   for (const n of names) add(n, (x) => { x.brands.delete(n); });
   if (q.brand_unknown) add("ブランド未登録", (x) => { x.brand_unknown = false; });
-  if (q.category) add(S.categoryById.get(q.category)?.name || q.category, (x) => { x.category = ""; x.measures = {}; });
+  if (q.category) add(S.categoryById.get(q.category)?.name || q.category, (x) => { x.category = ""; x.length = ""; x.measures = {}; });
+  if (q.length) add(q.length === "full" ? "フルレングス" : "ショーツ", (x) => { x.length = ""; });
   if (q.gender !== "men") add(q.gender === "women" ? "レディース" : "性別すべて", (x) => { x.gender = "men"; });
   for (const [key, [, label]] of Object.entries(MEASURES)) {
     const lo = q.measures[`${key}_min`], hi = q.measures[`${key}_max`];
@@ -794,6 +807,7 @@ function bindEvents() {
   form.addEventListener("change", (e) => {
     if (e.target.id === "category-group") {
       fillCategoryDetail(e.target.value);
+      syncLengthField(e.target.value, $("#filter-form").elements.pants_length.value);
       renderMeasureFields(e.target.value, readForm().measures);
     } else if (e.target.id === "category-detail") {
       renderMeasureFields(readForm().category, readForm().measures);

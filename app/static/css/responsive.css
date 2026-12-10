@@ -36,7 +36,8 @@
   .sort select { width: auto; min-width: 170px; }
   .layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
   .filters {
-    position: sticky; top: calc(var(--header-h) + var(--sp-3)); inset: auto; width: auto; height: auto;
+    /* inset は top より前に書く（後に書くと top が auto に戻り、追従しない） */
+    position: sticky; inset: auto; top: calc(var(--header-h) + var(--sp-3)); width: auto; height: auto;
     max-height: calc(100dvh - var(--header-h) - var(--sp-5)); margin-top: var(--sp-4);
     border: 1px solid var(--c-line); border-radius: var(--radius); box-shadow: none; overflow: hidden;
   }

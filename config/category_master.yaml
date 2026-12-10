@@ -168,6 +168,16 @@ name_fallback:
     - {category: pants_other, keywords: [パンツ, トラウザー, pants, trousers]}
     - {category: skirt, keywords: [スカート, skirt]}
 
+# 実寸による丈の判定（2026-12-10 ユーザー判断）
+# within のカテゴリで、股下（実寸）が載っている全サイズで max_inseam_cm 以下なら category にする。
+# 50cm だと股上の深いワイド・サルエル（46〜49cm）や 3/4 丈も入るため 30cm（実際のショーツは 18〜26cm）。
+# 人の判断（user:override）で決めたカテゴリは変えない。
+# exclude_keywords: 商品名が長いパンツを示すときは実寸で判定しない（サイズ表の列ずれ・股上と股下の
+# 取り違えで股下が短く読めるジーンズ・ロングパンツがあったため。2026-12-10 DB で確認）
+length_rules:
+  - {category: shorts, within: pants, max_inseam_cm: 30,
+     exclude_keywords: [ジーンズ, jeans, ロングパンツ, ロング丈, フルレングス, long pants, full length]}
+
 # 性別（カテゴリとは別項目）
 gender_rules:
   unisex_keywords: [ユニセックス, 男女兼用, unisex, メンズ/レディース, mens/womens]

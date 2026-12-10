@@ -417,6 +417,9 @@ class Processor:
                 apply_override(p, unit, ov, self.master)
                 units[unit] = _unit(ov["status"], "decided", ov["decided_by"])
                 events["applied"] += 1
+        if events["applied"]:
+            # 実寸・カテゴリの判断を反映したあとで、股下による丈（ショーツ）をもう一度判定する
+            self.master.apply_length_rules(p)
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
         return p, units, events

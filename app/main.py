@@ -384,6 +384,8 @@ def api_search(
         default=None, max_length=40, pattern=r"^[a-z0-9_]+$", description="独自カテゴリID"
     ),
     gender: Literal["men", "women"] | None = None,
+    # パンツの丈。shorts=ショーツ（ショートパンツ。股下30cm以下を含む）/ full=それ以外のパンツ
+    length: Literal["full", "shorts"] | None = None,
     seller_id: str | None = Query(default=None, max_length=64, pattern=r"^[a-z0-9\-]+$"),
     condition: Literal["new", "used"] | None = None,
     in_stock: bool | None = None,
@@ -442,6 +444,7 @@ def api_search(
             verdict=verdict,
             shop_id=seller_id,
             category=category,
+            length=length,
             gender=gender,
             condition=condition,
             in_stock=in_stock,
