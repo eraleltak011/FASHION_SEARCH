@@ -51,8 +51,13 @@ def sitemap_pids(xml: str) -> list[str]:
     return list(seen)
 
 
-# 一覧の在庫切れ表示（テンプレートで違う: prd-lst-soldout / product-list__soldout / 「SOLD OUT」）
-SOLDOUT_RE = re.compile(r"""class=["'][^"']*sold[-_ ]?out|SOLD\s*OUT|売り切れ|在庫切れ""", re.I)
+# 一覧の在庫切れ表示（テンプレートで違う: prd-lst-soldout / product-list__soldout / 「SOLD OUT」/
+# CHANTILLY-2F の <div class="p-sold"><img src=".../etc/sold.png">）
+SOLDOUT_RE = re.compile(
+    r"""class=["'][^"']*(?:sold[-_ ]?out|\bp-sold\b)|/sold(?:[-_]?out)?\.(?:png|gif|jpe?g|svg)"""
+    r"""|SOLD\s*OUT|売り切れ|在庫切れ""",
+    re.I,
+)
 
 
 def top_categories(html: str) -> dict[str, str]:

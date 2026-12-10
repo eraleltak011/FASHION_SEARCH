@@ -200,6 +200,12 @@ def test_listing_parser():
     # 在庫切れの印がリンクのタグ自体に付くテンプレート（前の商品の枠に入れない）
     tagged = '<li><a href="?pid=2">P2</a></li><li><a class="soldout" href="?pid=1">P1</a></li>'
     assert listing(tagged) == [("2", False), ("1", True)]
+    # 売り切れが画像だけのテンプレート（<div class="p-sold"><img src=".../sold.png">）
+    img = (
+        '<li><a href="?pid=5">P5</a><span>1,000円</span></li>'
+        '<li><a href="?pid=4">P4</a><div class="p-sold"><img src="/etc/sold.png?t=1"></div></li>'
+    )
+    assert listing(img) == [("5", False), ("4", True)]
 
 
 @respx.mock
