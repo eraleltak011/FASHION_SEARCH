@@ -53,6 +53,9 @@ const ICONS = {
   external: ["M14 4h6v6", "M20 4 10 14", "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"],
   star: ["m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"],
   filter: ["M4 6h16", "M7 12h10", "M10 18h4"],
+  eyeOff: ["M3 3l18 18", "M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.2 9.5 6-.4.8-1.3 2-2.5 3.2", "M6.6 7.6C4.6 8.9 3.2 10.8 2.5 12c1 1.8 4.5 6 9.5 6 1.6 0 3-.4 4.3-1.1", "M9.9 9.9a3 3 0 0 0 4.2 4.2"],
+  moon: ["M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"],
+  sun: ["M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"],
 };
 export function icon(name, cls = "icon") {
   const ns = "http://www.w3.org/2000/svg";
@@ -197,25 +200,66 @@ export function sendJSON(method, url, body) {
 }
 
 // ---------------------------------------------------------------- 非表示ブランド
-// お気に入りと同じように、どのページからも追加・解除できる。保存先はサーバー（hidden_brands）。
-// 追加した時点で検索・一覧から消え、解除するとすぐ戻る（商品は消していない）
+// 2026-12-11 ユーザー判断: 保存先はこのブラウザ（localStorage）。ほかの人・端末には影響しない。
+// 検索・HOME の API には exclude_brand で名前を送る（サーバーは保存しない。商品も消さない）。
+// 以前サーバーに保存していた非表示は、最初の1回だけこのブラウザに取り込む。
+const HIDDEN_KEY = "fs:hidden-brands";
+const HIDDEN_IMPORTED_KEY = "fs:hidden-brands-imported";
+export const HIDDEN_LIMIT = 500;  // サーバーの exclude_brand の上限と同じ
+const readHidden = () => {
+  const v = store.get(HIDDEN_KEY, []);
+  return Array.isArray(v) ? v.filter((h) => h && typeof h.name === "string" && h.name) : [];
+};
+let hiddenImport = null;
+function importOldHidden() {
+  if (store.get(HIDDEN_IMPORTED_KEY, false)) return Promise.resolve();
+  hiddenImport ||= getJSON("/api/hidden-brands").then((old) => {
+    const have = new Set(readHidden().map((h) => h.name));
+    const add = (Array.isArray(old) ? old : []).filter((h) => h && h.name && !have.has(h.name))
+      .map((h) => ({ name: h.name, hidden_at: h.hidden_at || new Date().toISOString() }));
+    store.set(HIDDEN_KEY, [...readHidden(), ...add].slice(0, HIDDEN_LIMIT));
+    store.set(HIDDEN_IMPORTED_KEY, true);
+  }).catch(() => { hiddenImport = null; });  // 取れなければ次の読み込みでもう一度
+  return hiddenImport;
+}
 export const hiddenBrands = {
-  list: () => getJSON("/api/hidden-brands"),
-  hide: (name) => sendJSON("POST", "/api/hidden-brands", { name }),
-  async unhide(name) {
-    try {
-      await sendJSON("DELETE", `/api/hidden-brands?name=${encodeURIComponent(name)}`);
-    } catch (e) {
-      if (e.status !== 404) throw e;  // すでに解除済みなら成功と同じ
-    }
+  /** 以前の非表示の取り込みを待つ（最初の検索の前に呼ぶ） */
+  ready: importOldHidden,
+  names: () => readHidden().map((h) => h.name),
+  has: (name) => readHidden().some((h) => h.name === name),
+  async list() { await importOldHidden(); return readHidden(); },
+  async hide(name) {
+    const rest = readHidden().filter((h) => h.name !== name);
+    if (rest.length >= HIDDEN_LIMIT) throw new Error(`非表示にできるのは${HIDDEN_LIMIT}ブランドまでです`);
+    const item = { name, hidden_at: new Date().toISOString() };
+    store.set(HIDDEN_KEY, [item, ...rest]);
+    return item;
+  },
+  async unhide(name) { store.set(HIDDEN_KEY, readHidden().filter((h) => h.name !== name)); },
+  /** API の URLSearchParams に exclude_brand を付ける */
+  apply(params) {
+    params.delete("exclude_brand");
+    for (const n of hiddenBrands.names()) params.append("exclude_brand", n);
+    return params;
   },
 };
 
 export function hideBrandButton(name, onClick, cls = "hide-brand-btn") {
   return el("button", {
-    type: "button", class: cls, "aria-label": `${name} をブランド非表示にする`,
+    type: "button", class: cls, "aria-label": `${name} をブランド非表示にする`, title: `${name} を非表示（このブラウザだけ）`,
     onclick: (e) => { e.preventDefault(); e.stopPropagation(); onClick(name); },
-  }, "ブランド非表示");
+  }, icon("eyeOff"), el("span", { class: "hide-label" }, "非表示"));
+}
+
+// 検索画面以外の商品カードの「非表示」。そのページのカードをすぐ隠し、元に戻すで戻す
+async function hideBrandOnPage(name) {
+  try { await hiddenBrands.hide(name); } catch (e) { showToast(`${name} を非表示にできませんでした（${e.message}）`); return; }
+  const cards = $$(".card[data-brand]").filter((c) => c.dataset.brand === name);
+  cards.forEach((c) => { c.hidden = true; });
+  showToast(`${name} を非表示にしました（${cards.length}件）`, {
+    label: "元に戻す",
+    run: async () => { await hiddenBrands.unhide(name); cards.forEach((c) => { c.hidden = false; }); },
+  });
 }
 
 // 画面下のお知らせ（「元に戻す」などの操作を1つ付けられる）
@@ -322,7 +366,7 @@ export function brandName(p) {
 export function productCard(p, opts = {}) {
   const id = productKey(p);
   const href = productHref(p, opts.fitSizes);
-  const card = el("article", { class: "card", "data-key": id });
+  const card = el("article", { class: "card", "data-key": id, "data-brand": p.master_brand || null });
   const media = el("div", { class: "card-media" },
     el("a", { class: "card-image", href, "aria-label": `${p.product_name || "商品"}の詳細` }, productImage(p.image_url, p.product_name || "")));
   const flags = [...(opts.flags || [])];
@@ -355,8 +399,8 @@ export function productCard(p, opts = {}) {
   if (g && g.total_offers && g.total_offers > g.offers) shopText += `（全${g.total_offers}出品）`;
   const tags = mainTags(p);
   card.append(media, el("div", { class: "card-body" },
-    el("p", { class: "card-brand" }, brandNode, opts.onHideBrand && p.master_brand
-      ? hideBrandButton(p.master_brand, opts.onHideBrand, "card-hide-btn")
+    el("p", { class: "card-brand" }, brandNode, p.master_brand && opts.hideBrand !== false
+      ? hideBrandButton(p.master_brand, opts.onHideBrand || hideBrandOnPage, "card-hide-btn")
       : null),
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
@@ -383,9 +427,9 @@ export function skeletonCards(n = 6) {
     el("div", { class: "sk-media" }), el("div", { class: "sk-line" }), el("div", { class: "sk-line short" })));
 }
 
-export function notice(message, retry) {
+export function notice(message, retry, label = "再試行") {
   return el("div", { class: "notice", role: "alert" }, el("span", {}, message),
-    retry ? el("button", { type: "button", class: "btn btn-outline", onclick: retry }, "再試行") : null);
+    retry ? el("button", { type: "button", class: "btn btn-outline", onclick: retry }, label) : null);
 }
 
 export function emptyState(title, text, ...actions) {
@@ -416,6 +460,28 @@ export function initChrome() {
   }
   updateFavCount();
   window.addEventListener("storage", updateFavCount);
+  initThemeToggle();
+}
+
+// 表示テーマ（既定はチャコール）。js/theme.js が読み込み時に html[data-theme] を付けている
+function initThemeToggle() {
+  const btn = $("[data-theme-toggle]");
+  if (!btn) return;
+  const meta = $('meta[name="theme-color"]');
+  const sync = () => {
+    const light = document.documentElement.dataset.theme === "light";
+    btn.setAttribute("aria-label", light ? "チャコール（暗い表示）にする" : "ライト（明るい表示）にする");
+    btn.setAttribute("aria-pressed", String(light));
+    btn.title = btn.getAttribute("aria-label");
+    if (meta) meta.setAttribute("content", light ? "#f4f1ea" : "#202224");
+  };
+  btn.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    store.set("fs:theme", next);
+    sync();
+  });
+  sync();
 }
 
 /**
@@ -453,6 +519,8 @@ export function productList({ rail = false, basis = false, more = false, empty =
     if (p.get("gender") === "all") p.delete("gender");  // 「すべて」は画面の URL 用。API では指定しない
     p.set("start", String(next));
     try {
+      await hiddenBrands.ready();
+      hiddenBrands.apply(p);
       const data = await getJSON(`/api/search?${p}`, c.signal);
       if (my !== gen) return;
       if (!append) grid.replaceChildren();

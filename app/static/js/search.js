@@ -408,6 +408,7 @@ async function runSearch(verdict, { append = false, target = 0, onDone = null } 
   // 一覧に戻ったときは、前に読み込んでいた件数まで続けて読む（最大100件ずつ）
   const want = target ? Math.min(100, Math.max(PAGE_SIZE, target - bucket.items.length)) : PAGE_SIZE;
   params.set("results", String(want));
+  hiddenBrands.apply(params);
   const grid = verdict === "match" ? $("#results") : $("#unknown-results");
   const more = verdict === "match" ? $("#more-button") : $("#unknown-more");
   more.disabled = true;
@@ -573,6 +574,7 @@ const previewCount = debounce(async () => {
   S.previewCtrl = ctrl;
   const params = queryToParams(readForm(), { forApi: true });
   params.set("results", "1");
+  hiddenBrands.apply(params);
   try {
     const data = await getJSON(`/api/search?${params}`, ctrl.signal);
     updateApplyLabel(data.counts.match);
@@ -656,15 +658,15 @@ function renderBrandDialog() {
 }
 
 // ================================================================= 非表示ブランド
-// 追加した時点で検索から除く（API 側）。商品を外す処理はサーバーで非同期に進む（status: pending → done）
+// 保存先はこのブラウザ（core.js の hiddenBrands）。検索の API に exclude_brand で送って除く
 function hiddenStatusText(h) {
-  if (h.status === "done") return `${h.removed.toLocaleString()}件を一覧から外しています`;
-  if (h.status === "failed") return "件数の集計に失敗しました（検索からは外れています）";
-  return "件数を集計中…";
+  const b = S.brandByName.get(h.name);
+  const n = b && b.count ? `${b.count.toLocaleString()}件を検索から外しています` : "検索から外しています";
+  return h.hidden_at ? `${n}（${new Date(h.hidden_at).toLocaleDateString("ja-JP")}〜）` : n;
 }
 
 function renderHiddenBrands() {
-  $("#brand-shown").textContent = brandUI.message || `非表示中 ${S.hiddenBrands.length}ブランド（検索・一覧に出しません）`;
+  $("#brand-shown").textContent = brandUI.message || `非表示中 ${S.hiddenBrands.length}ブランド（このブラウザだけ。検索・一覧に出しません）`;
   brandUI.message = "";
   $("#brand-options").replaceChildren(...S.hiddenBrands.map((h) => el("li", { class: "brand-option" },
     el("span", { class: "brand-option-name hidden-brand-name" }, h.name,
@@ -710,12 +712,47 @@ async function hideBrand(name) {
   S.brands = S.brands.filter((x) => x.name !== name);
   S.hiddenBrands = [item, ...S.hiddenBrands.filter((h) => h.name !== name)];
   if (b) b.hidden = true;
+  const wasSelected = !!S.query?.brands.has(name);
   removeBrandEverywhere(name);
   renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
   showToast(`${name} をブランド非表示にしました`, { label: "元に戻す", run: () => unhideBrand(name) });
   refreshBrandDialog(`${name} をブランド非表示にしました`);
-  applyQuery(S.query);  // 今の一覧からも外す（URL のブランドも消す）
-  watchHidden();
+  // 条件にそのブランドが入っていたら検索し直す（URL のブランドも消す）。
+  // そうでなければ、読み込み済みのカードをその場で外す（スクロール位置を動かさない）
+  if (wasSelected || !S.res) applyQuery(S.query);
+  else dropBrandFromResults(name);
+}
+
+// 読み込み済みの一覧から、そのブランドのカードを外す。続きの読み込み位置と件数も合わせる
+function dropBrandFromResults(name) {
+  for (const verdict of ["match", "unknown"]) {
+    const bucket = S.res[verdict];
+    const keep = bucket.items.filter((p) => p.master_brand !== name);
+    const n = bucket.items.length - keep.length;
+    if (!n) continue;
+    bucket.items = keep;
+    bucket.next = Math.max(1, bucket.next - n);  // サーバー側の並びも n 件前に詰まる
+    const grid = verdict === "match" ? $("#results") : $("#unknown-results");
+    for (const c of $$(".card[data-brand]", grid)) if (c.dataset.brand === name) c.remove();
+  }
+  refreshCounts();
+}
+
+// 件数だけ読み直す（1件だけ取る）。一覧は動かさない
+async function refreshCounts() {
+  const seq = S.seq;
+  const params = queryToParams(S.query, { forApi: true });
+  params.set("results", "1");
+  hiddenBrands.apply(params);
+  try {
+    const data = await getJSON(`/api/search?${params}`);
+    if (seq !== S.seq) return;
+    S.res.counts = data.counts;
+    S.res.match.total = data.counts.match;
+    S.res.unknown.total = data.counts.unknown;
+    $("#more-button").hidden = S.res.match.next > S.res.match.total;
+    renderSummary();
+  } catch { /* 件数は次の検索で直る */ }
 }
 
 async function unhideBrand(name) {
@@ -737,17 +774,6 @@ async function unhideBrand(name) {
   showToast(`${name} を表示に戻しました`);
   refreshBrandDialog(`${name} を表示に戻しました`);
   applyQuery(S.query);  // すぐ一覧に戻る（商品は消していない）
-}
-
-// 件数の集計（非同期）の進み具合。集計中のものがあるあいだだけ、数秒おきに読み直す
-let hiddenTimer = 0;
-function watchHidden() {
-  clearTimeout(hiddenTimer);
-  hiddenTimer = setTimeout(async () => {
-    try { S.hiddenBrands = await hiddenBrands.list(); } catch { return; }
-    if ($("#brand-dialog").open && brandUI.tag === "_hidden") renderHiddenBrands();
-    if (S.hiddenBrands.some((h) => h.status === "pending")) watchHidden();
-  }, 2000);
 }
 
 function renderBrandDraft() {
@@ -858,9 +884,10 @@ function route({ restore = null } = {}) {
 // ================================================================= 初期化
 async function loadOptions() {
   try {
-    const data = await getJSON("/api/options");
+    const [data] = await Promise.all([getJSON("/api/options"), hiddenBrands.ready()]);
+    const hiddenNames = new Set(hiddenBrands.names());
     S.tagNames = data.groups || {};
-    const all = data.brands.map((b) => ({ ...b, tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
+    const all = data.brands.map((b) => ({ ...b, hidden: hiddenNames.has(b.name), tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
     S.order = new Map(all.map((b, i) => [b.name, i]));
     S.brandByName = new Map(all.map((b) => [b.name, b]));
     S.brands = all.filter((b) => !b.hidden);
@@ -870,10 +897,7 @@ async function loadOptions() {
     S.tagBrands = new Map(S.tags.map((t) => [t, S.brands.filter((b) => b.tags.includes(t)).map((b) => b.name)]));
     S.shops = data.shops;
     renderColorChips(data.colors || []);
-    hiddenBrands.list().then((list) => {
-      S.hiddenBrands = list;
-      if (list.some((h) => h.status === "pending")) watchHidden();
-    }).catch(() => {});
+    S.hiddenBrands = await hiddenBrands.list();
     const shopSel = $("#shop-select");
     for (const s of data.shops) shopSel.append(el("option", { value: s.seller_id }, s.name));
   } catch (e) {

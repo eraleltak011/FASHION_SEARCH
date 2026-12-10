@@ -1,25 +1,33 @@
-/* デザイントークン（色・余白・角丸・文字）。色は深緑・生成り・白を基調にする */
+/* デザイントークン（色・余白・角丸・文字）。
+   既定はチャコール（KLEP のレイアウト案: 地 #202224・面 #292b2d・文字 #f2ede3・線 #454749・差し色 #e9d8b8）。
+   ライトはヘッダーの切り替えで選べる（js/theme.js が html[data-theme] を付ける。保存はこのブラウザだけ） */
 :root {
-  --c-bg: #f5f3ee;          /* 生成り */
-  --c-surface: #fffefa;     /* 白 */
-  --c-surface-2: #efece4;
-  --c-text: #1d211c;
-  --c-ink: #111412;         /* 黒（見出し・ナビ） */
-  --c-muted: #676d64;
-  --c-line: #dcdcd2;
-  --c-accent: #2f5444;      /* 深緑 */
-  --c-accent-strong: #234035;
-  --c-on-accent: #fffefa;
-  --c-accent-weak: #e4ece6;
-  --c-warn: #8a5a00;
-  --c-warn-weak: #fbf1dc;
-  --c-sale: #b42318;
-  --c-sale-weak: #fde8e6;
-  --c-overlay: rgba(20, 24, 20, .45);
-  --c-skeleton: #e8e5dc;
+  --c-bg: #202224;
+  --c-surface: #292b2d;
+  --c-surface-2: #323437;
+  --c-raise: #2e3033;        /* カード・入力の面 */
+  --c-text: #f2ede3;
+  --c-ink: #f7f3ea;
+  --c-muted: #aba69c;
+  --c-line: #454749;
+  --c-line-soft: #36383b;
+  --c-accent: #e9d8b8;       /* 生成りのベージュ */
+  --c-accent-strong: #f4e8cf;
+  --c-on-accent: #1d1f21;
+  --c-accent-weak: #3a362e;
+  --c-signal: #e5684b;       /* 看板の夕日（強調・セールの差し色） */
+  --c-warn: #e8bd6d;
+  --c-warn-weak: #3a3020;
+  --c-sale: #ff8f7a;
+  --c-sale-weak: #3e2520;
+  --c-overlay: rgba(8, 9, 10, .66);
+  --c-skeleton: #2f3134;
+  --c-photo: #ffffff;        /* 商品画像の地（画像そのものは加工しない） */
+  --c-glass: rgba(32, 34, 36, .78);
 
   --font-serif: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif;
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  --font-display: "Avenir Next Condensed", "Arial Narrow", "Helvetica Neue", -apple-system, "Hiragino Sans", sans-serif;
   --fs-xs: .72rem;
   --fs-sm: .82rem;
   --fs-md: .94rem;
@@ -33,39 +41,41 @@
   --sp-5: 24px;
   --sp-6: 32px;
 
-  --radius-sm: 3px;
-  --radius: 4px;
+  --radius-sm: 8px;
+  --radius: 12px;
   --radius-pill: 999px;
-  --shadow: 0 4px 18px rgba(35, 45, 35, .06);
-  --shadow-lift: 0 12px 34px rgba(25, 35, 25, .18);
+  --shadow: none;
+  --shadow-lift: 0 16px 40px rgba(0, 0, 0, .5);
   --tap: 44px;               /* モバイルの操作領域の目安 */
-  --header-h: 60px;
-  --sidebar-w: 300px;
+  --header-h: 64px;
+  --sidebar-w: 336px;
   --content-max: 1680px;
-  color-scheme: light;
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --c-bg: #161815;
-    --c-surface: #1f221e;
-    --c-surface-2: #282c27;
-    --c-text: #ecebe6;
-    --c-ink: #f4f2ec;
-    --c-muted: #aeb1a8;
-    --c-line: #383c35;
-    --c-accent: #a6cbb2;
-    --c-accent-strong: #c3dfcb;
-    --c-on-accent: #142019;
-    --c-accent-weak: #26362b;
-    --c-warn: #e8bd6d;
-    --c-warn-weak: #3a3020;
-    --c-sale: #ff8f84;
-    --c-sale-weak: #3e2321;
-    --c-overlay: rgba(0, 0, 0, .6);
-    --c-skeleton: #2a2d28;
-    --shadow: none;
-    --shadow-lift: 0 12px 34px rgba(0, 0, 0, .5);
-    color-scheme: dark;
-  }
+:root[data-theme="light"] {
+  --c-bg: #f4f1ea;
+  --c-surface: #fffdf8;
+  --c-surface-2: #ebe6dc;
+  --c-raise: #fffdf8;
+  --c-text: #26282a;
+  --c-ink: #1d1f21;
+  --c-muted: #67635b;
+  --c-line: #d8d2c6;
+  --c-line-soft: #e6e1d6;
+  --c-accent: #202224;       /* ライトでは文字色のチャコールを主ボタンに */
+  --c-accent-strong: #000000;
+  --c-on-accent: #f7f3ea;
+  --c-accent-weak: #ece4d3;
+  --c-signal: #c2462b;
+  --c-warn: #8a5a00;
+  --c-warn-weak: #fbf1dc;
+  --c-sale: #b42318;
+  --c-sale-weak: #fde8e6;
+  --c-overlay: rgba(20, 22, 24, .45);
+  --c-skeleton: #e6e1d7;
+  --c-glass: rgba(244, 241, 234, .86);
+  --shadow: 0 4px 18px rgba(30, 30, 30, .06);
+  --shadow-lift: 0 14px 34px rgba(25, 25, 25, .18);
+  color-scheme: light;
 }

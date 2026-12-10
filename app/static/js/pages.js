@@ -55,44 +55,85 @@ async function renderHome() {
   setTitle("");
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
   let data;
-  try { data = await getJSON("/api/home"); } catch (e) { loadingFailed(e, renderHome); return; }
+  try {
+    await hiddenBrands.ready();
+    const ex = hiddenBrands.apply(new URLSearchParams()).toString();
+    data = await getJSON(ex ? `/api/home?${ex}` : "/api/home");
+  } catch (e) { loadingFailed(e, renderHome); return; }
   const totalItems = data.brands.reduce((a, b) => a + b.count, 0);
-  const visuals = data.new_items.filter((p) => p.image_url).slice(0, 4);
+  const hiddenCount = hiddenBrands.names().length;
 
+  // ヒーロー: 見出し・検索・よく使う条件。イラストは装飾（文字を重ねない）
   const hero = el("section", { class: "hero", "aria-labelledby": "hero-title" },
     el("div", { class: "hero-copy" },
-      el("p", { class: "eyebrow" }, "Independent Japanese Fashion, Searched."),
-      el("h1", { id: "hero-title", class: "hero-title" }, el("span", { class: "en" }, "Find it by"), el("span", { class: "en em" }, "fabric, fit & detail.")),
-      el("p", { class: "hero-lead" }, "国内の独立系ブランドとセレクトショップの商品を、素材・生地・実寸で横断して探せます。"),
+      el("p", { class: "hero-kicker" }, "Clothing Search Platform"),
+      el("h1", { id: "hero-title", class: "hero-title" }, "好きな服に、", el("br", { class: "only-narrow" }), "もっと出会う。"),
+      el("p", { class: "hero-lead" }, "ブランド・素材・生地・実寸から横断検索。"),
       el("form", { class: "hero-search", action: "/search", method: "get", role: "search" },
+        icon("search", "icon hero-search-icon"),
         el("label", { class: "visually-hidden", for: "hero-q" }, "キーワード"),
-        el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "例: リップストップ イージーパンツ" }),
-        el("button", { type: "submit", class: "btn btn-primary" }, "探す")),
+        el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "ブランド・アイテム・素材で探す（例: リップストップ パンツ）" }),
+        el("input", { type: "hidden", name: "gender", value: "all" }),
+        el("button", { type: "submit", class: "btn btn-primary" }, "検索")),
       el("ul", { class: "quick-links", "aria-label": "よく使う条件" },
-        ...[["ウール", "/search?material=wool&gender=all"], ["リップストップ", "/search?fabric=ripstop&gender=all"],
-          ["カーゴパンツ", "/search?category=cargo&gender=all"], ["裾幅20cm以下のパンツ", "/search?category=pants&hem_max=20&gender=all"],
-          ["値引き中", "/sale"]].map(([t, h]) => el("li", {}, el("a", { class: "chip", href: h }, t)))),
-      el("p", { class: "hero-stats" },
-        `${data.brands.length}ブランド ・ ${data.shops.length}ショップ ・ ${totalItems.toLocaleString()}点を収録`,
-        data.latest_fetched_at ? `（最新の取得: ${ageText(data.latest_fetched_at)}）` : "")),
-    visuals.length ? el("div", { class: "hero-visual", "aria-label": "新着の掲載商品" },
-      ...visuals.map((p, i) => el("a", { class: `hero-tile t${i}`, href: productHref(p) },
-        productImage(p.image_url, p.product_name || "", { eager: i < 2 }),
-        el("span", { class: "hero-caption" }, el("span", { class: "hero-caption-brand" }, brandName(p) || ""), el("small", {}, yen(p.price)))))) : null);
+        ...[["ストレートのパンツ", "/search?category=pants&silhouette=straight&gender=all"], ["裾幅20cm以下", "/search?category=pants&hem_max=20&gender=all"],
+          ["ウール", "/search?material=wool&gender=all"], ["リップストップ", "/search?fabric=ripstop&gender=all"],
+          ["カーゴパンツ", "/search?category=cargo&gender=all"], ["値引き中", "/sale"]].map(([t, h]) => el("li", {}, el("a", { class: "chip", href: h }, t))))),
+    el("figure", { class: "hero-art" },
+      el("img", { src: "/static/img/klep/hero-night.webp", alt: "", width: "455", height: "238", decoding: "async", fetchpriority: "low" }),
+      el("figcaption", { class: "hero-stats" },
+        el("dl", {},
+          el("div", {}, el("dt", {}, "Brands"), el("dd", {}, data.brands.length.toLocaleString())),
+          el("div", {}, el("dt", {}, "Shops"), el("dd", {}, data.shops.length.toLocaleString())),
+          el("div", {}, el("dt", {}, "Items"), el("dd", {}, totalItems.toLocaleString()))),
+        el("p", {}, data.latest_fetched_at ? `最新の取得: ${ageText(data.latest_fetched_at)}` : "",
+          hiddenCount ? el("a", { href: "/favorites#hidden" }, ` ・ 非表示 ${hiddenCount}ブランド`) : null))));
 
-  const sections = [hero];
+  // 探し方のガイド（小バナー）。文字は HTML で描く
+  const guides = el("nav", { class: "guides", "aria-label": "探し方" },
+    ...[["/brands", "brand-record", "Brand Index", "ブランドから探す"],
+      ["#materials", "material-texture", "Material Guide", "素材・生地から探す"],
+      ["#fit", "size-blueprint", "Size Guide", "実寸から探す"]].map(([href, img, en, ja]) => el("a", { class: "guide", href },
+      el("img", { src: `/static/img/klep/${img}.webp`, alt: "", width: "180", height: "123", loading: "lazy", decoding: "async" }),
+      el("span", { class: "guide-text" }, el("strong", {}, en), el("small", {}, ja, icon("arrow"))))));
+
+  const sections = [hero, guides];
+
+  sections.push(el("section", { class: "home-section" },
+    sectionHead("New Arrivals", "新着アイテム", { href: "/search", text: "すべて見る" }),
+    data.new_items.length ? grid(data.new_items.slice(0, 12), { rail: true }) : emptyState("まだ商品がありません", "収集スクリプトで商品を取得すると表示されます。")));
 
   if (data.categories.length) {
-    sections.push(el("section", { class: "home-section" },
+    sections.push(el("section", { class: "home-section", id: "category" },
       sectionHead("Category", "カテゴリから探す", { href: "/search?gender=all", text: "すべての商品" }),
       el("div", { class: "category-grid" }, ...data.categories.map((c) => el("a", { class: "category-tile", href: `/search?category=${encodeURIComponent(c.id)}&gender=all` },
         el("span", { class: "category-media" }, productImage(c.cover, "")),
         el("span", { class: "category-name" }, c.name), el("span", { class: "category-count" }, `${c.count.toLocaleString()}点`))))));
   }
 
-  sections.push(el("section", { class: "home-section" },
-    sectionHead("New Arrivals", "新着アイテム", { href: "/search", text: "新着をすべて見る" }),
-    data.new_items.length ? grid(data.new_items.slice(0, 12), { rail: true }) : emptyState("まだ商品がありません", "収集スクリプトで商品を取得すると表示されます。")));
+  // 実寸から探す（サイズ表を読み取った商品だけが当たる）
+  const fits = [
+    ["Straight", "ストレートのパンツ", "裾幅とわたり幅から判定", "/search?category=pants&silhouette=straight&gender=all"],
+    ["Wide", "ワイドパンツ", "裾幅24cm以上が目安", "/search?category=pants&silhouette=wide&gender=all"],
+    ["Tapered", "テーパードパンツ", "裾に向かって細くなる", "/search?category=pants&silhouette=tapered&gender=all"],
+    ["Hem ≤ 20", "裾幅20cm以下", "すっきりした裾", "/search?category=pants&hem_max=20&gender=all"],
+    ["Chest ≥ 60", "身幅60cm以上のトップス", "ゆったりした身幅", "/search?category=tops&chest_min=60&gender=all"],
+    ["Length ≤ 68", "着丈68cm以下のトップス", "短めの着丈", "/search?category=tops&length_max=68&gender=all"],
+  ];
+  sections.push(el("section", { class: "home-section", id: "fit" },
+    sectionHead("Size Guide", "実寸から探す", { href: "/search?category=pants&gender=all", text: "実寸で絞り込む" }),
+    el("p", { class: "hint" }, "商品説明のサイズ表から読み取った実寸（真ん中のサイズ）で探します。読み取れなかった商品は検索画面の「判定できない商品」に分けて表示します。"),
+    el("ul", { class: "fit-grid" }, ...fits.map(([en, ja, note, href]) => el("li", {}, el("a", { class: "fit-card", href },
+      el("span", { class: "fit-en" }, en), el("strong", {}, ja), el("small", {}, note)))))));
+
+  // 素材・生地から探す
+  sections.push(el("section", { class: "home-section", id: "materials" },
+    sectionHead("Material Guide", "素材・生地から探す", { href: "/search?gender=all", text: "検索画面で組み合わせる" }),
+    el("div", { class: "material-board" },
+      el("div", {}, el("h3", { class: "material-h" }, "素材"),
+        el("ul", { class: "chip-list" }, ...Object.entries(MATERIALS).map(([id, name]) => el("li", {}, el("a", { class: "chip", href: `/search?material=${id}&gender=all` }, name))))),
+      el("div", {}, el("h3", { class: "material-h" }, "生地"),
+        el("ul", { class: "chip-list" }, ...Object.entries(FABRICS).map(([id, name]) => el("li", {}, el("a", { class: "chip", href: `/search?fabric=${id}&gender=all` }, name))))))));
 
   const tagEntries = Object.entries(data.tags);
   if (tagEntries.length) {
@@ -165,7 +206,7 @@ async function renderBrands() {
     const [list, home, hiddenList] = await Promise.all([
       getJSON("/api/brands"), getJSON("/api/options"), hiddenBrands.list().catch(() => []),
     ]);
-    brands = list;
+    brands = list.filter((b) => !hiddenBrands.has(b.name));
     tagNames = home.groups || {};
     hidden = hiddenList;
   } catch (e) { loadingFailed(e, renderBrands); return; }
@@ -173,6 +214,7 @@ async function renderBrands() {
   const reloadLists = async () => {
     try {
       [brands, hidden] = await Promise.all([getJSON("/api/brands"), hiddenBrands.list()]);
+      brands = brands.filter((b) => !hiddenBrands.has(b.name));
     } catch { /* 前の一覧のまま */ }
     draw();
   };
@@ -282,6 +324,12 @@ async function renderBrand(slug) {
     return;
   }
   setTitle(b.name);
+  const isHidden = hiddenBrands.has(b.name);
+  const hiddenNote = isHidden ? notice(`${b.name} は非表示にしています（このブラウザだけ）。検索・一覧には出ません。`, async () => {
+    await hiddenBrands.unhide(b.name);
+    showToast(`${b.name} を表示に戻しました`);
+    renderBrand(slug);
+  }, "表示に戻す") : null;
   const brandQuery = `brand=${encodeURIComponent(b.name)}&gender=all`;
   const items = el("section", { class: "page-section" }, sectionHead("Items", "このブランドの商品", { href: `/search?${brandQuery}`, text: `すべて見る（${b.count.toLocaleString()}点）` }));
   const sale = el("section", { class: "page-section sale-band" }, sectionHead("Sale", "値引き中の商品", b.sale_count ? { href: `/sale?brand=${encodeURIComponent(b.name)}&gender=all`, text: "セールで見る" } : null));
@@ -292,6 +340,7 @@ async function renderBrand(slug) {
 
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["ブランド", "/brands"], [b.name]),
+    hiddenNote,
     el("header", { class: "brand-hero" },
       el("div", { class: "brand-hero-media" }, productImage(b.cover, "")),
       el("div", { class: "brand-hero-copy" },
@@ -315,9 +364,10 @@ async function renderBrand(slug) {
     el("section", { class: "page-section" }, sectionHead("Similar", "近いブランド"),
       el("p", { class: "hint" }, "同じスタイルのタグ・同じショップでの取扱をもとに選んでいます。"),
       b.similar.length ? el("div", { class: "brand-feature-grid compact" }, ...b.similar.map((x) => brandTile(x, tagNames))) : el("p", { class: "hint" }, "近いブランドは見つかりませんでした。"))));
-  if (b.count) productSection(items, `${brandQuery}&in_stock=true&condition=new&grouped=true&results=12`, { more: true });
+  if (isHidden) items.append(el("p", { class: "hint" }, "非表示中のブランドの商品は表示しません。"));
+  else if (b.count) productSection(items, `${brandQuery}&in_stock=true&condition=new&grouped=true&results=12`, { more: true });
   else items.append(emptyState("掲載中の商品はありません", "収集の対象になると、ここに表示されます。"));
-  if (b.sale_count) productSection(sale, `${brandQuery}&in_stock=true&condition=new&grouped=true&sale=price&sort=-discount&results=12`, { rail: true, basis: true });
+  if (b.sale_count && !isHidden) productSection(sale, `${brandQuery}&in_stock=true&condition=new&grouped=true&sale=price&sort=-discount&results=12`, { rail: true, basis: true });
 }
 
 // ---------------------------------------------------------------- ショップ
@@ -705,7 +755,7 @@ async function renderFavorites() {
     if (!names.length) brandsBox.append(el("li", { class: "hint" }, "ブランド一覧の ☆ で登録できます"));
   };
   drawBrands();
-  // ブランド非表示（サーバーに保存。解除するとすぐ検索・一覧に戻る）
+  // ブランド非表示（このブラウザに保存。解除するとすぐ検索・一覧に戻る）
   const hiddenBox = el("ul", { class: "chip-list" });
   const drawHidden = async () => {
     let list;
@@ -746,8 +796,8 @@ async function renderFavorites() {
       el("p", { class: "page-lead" }, "お気に入りはこの端末のブラウザにだけ保存されます。")),
     el("section", { class: "page-section" }, sectionHead("Searches", "保存した検索条件"), savedBox),
     el("section", { class: "page-section" }, sectionHead("Brands", "ブランド"), brandsBox),
-    el("section", { class: "page-section" }, sectionHead("Hidden", "ブランド非表示"),
-      el("p", { class: "hint" }, "検索結果・ブランド一覧に出さないブランドです（全端末共通）。"), hiddenBox),
+    el("section", { class: "page-section", id: "hidden" }, sectionHead("Hidden", "ブランド非表示"),
+      el("p", { class: "hint" }, "検索結果・ブランド一覧に出さないブランドです（このブラウザだけに保存）。"), hiddenBox),
     el("section", { class: "page-section" }, sectionHead("Items", "商品"), expired, itemsBox)));
 
   const ids = fav.items();
