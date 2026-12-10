@@ -427,3 +427,15 @@ def test_og_description_is_used_when_desc_box_is_broken():
     )
     assert "架空のパンツです" in parse_product(good).description
     assert parse_product(broken).description == "架空のパンツ 【1】ウエスト:70cm 股下:60cm"
+
+
+@respx.mock
+def test_product_html_is_kept_locally(db, tmp_path):
+    """取った商品ページの HTML は gzip でローカルに残す（読み直し用）。"""
+    import gzip
+
+    site({"sitemap": httpx.Response(200, text=sitemap(1)), "pid1": page_resp(1)})
+    store = ColormeStore(CollectionRepository(db))
+    ShopCollector(SHOP, CFG, store, None, fetcher=fetcher(), html_dir=tmp_path).run()
+    kept = tmp_path / SHOP.id / "1.html.gz"
+    assert "var Colorme" in gzip.decompress(kept.read_bytes()).decode()

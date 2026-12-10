@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import gzip
 import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -263,7 +264,9 @@ class ShopCollector:
         store: ColormeStore,
         masters: Masters | None,
         fetcher: ShopFetcher | None = None,
+        html_dir: Path | None = None,
     ) -> None:
+        self.html_dir = html_dir  # 取った商品ページの HTML を残す場所（None なら残さない）
         self.shop = shop
         self.cfg = cfg
         self.store = store
@@ -373,12 +376,27 @@ class ShopCollector:
             self.categories[cbid] = page_title(r.text) if r.status == 200 else None
         return self.categories[cbid]
 
+    def _keep_html(self, pid: str, text: str) -> None:
+        """商品ページの HTML をローカルに残す（読み取りを直したとき、取り直さずに読み直すため）。
+
+        <raw_dir>/colorme/<店舗ID>/<pid>.html.gz（最新の1つだけ。Git・外部には出さない）。
+        """
+        if self.html_dir is None:
+            return
+        try:
+            d = self.html_dir / self.shop.id
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{pid}.html.gz").write_bytes(gzip.compress(text.encode("utf-8")))
+        except OSError as e:  # 残せなくても収集は続ける
+            logger.warning("colorme html not kept: %s", type(e).__name__)
+
     def _fetch(self, pid: str) -> tuple[str, str, dict | None, list]:
         r = self.fetcher.get(f"/?pid={pid}")
         self.result.fetched += 1
         if r.status != 200:
             self.result.pages["not_found" if r.status in (404, 410) else f"http_{r.status}"] += 1
             return pid, "not_found", None, []
+        self._keep_html(pid, r.text)
         page = parse_product(r.text)
         if page is None:
             self.result.pages["no_data"] += 1
@@ -413,9 +431,14 @@ def collect(
 ) -> list[ShopResult]:
     """店舗ごとに並列（max_parallel まで）。店舗の中は直列で min_interval_sec 以上あける。"""
     store = ColormeStore(db)
+    from app.config import get_settings
+
+    html_dir = Path(get_settings().raw_dir) / "colorme"
 
     def one(shop: ColormeShop) -> ShopResult:
-        return ShopCollector(shop, cfg, store, masters).run(limit, dry_run=dry_run)
+        return ShopCollector(shop, cfg, store, masters, html_dir=html_dir).run(
+            limit, dry_run=dry_run
+        )
 
     with ThreadPoolExecutor(max_workers=min(cfg.max_parallel, max(1, len(shops)))) as ex:
         return list(ex.map(one, shops))
