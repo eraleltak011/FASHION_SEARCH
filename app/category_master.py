@@ -105,7 +105,13 @@ class CategoryMaster:
             )
             for r in doc.get("keyword_rules", [])
         ]
-        for r in [*self.genre_rules, *self.keyword_rules]:
+        nf = doc.get("name_fallback") or {}
+        self.name_fallback_genres = tuple(norm(p) for p in nf.get("genres", []))
+        self.name_fallback_rules = [
+            GenreRule(r["category"], tuple(norm(k) for k in r["keywords"]))
+            for r in nf.get("rules", [])
+        ]
+        for r in [*self.genre_rules, *self.keyword_rules, *self.name_fallback_rules]:
             if r.category not in self.nodes:
                 raise ValueError(f"rule refers to unknown category: {r.category}")
         for r in self.keyword_rules:
@@ -185,7 +191,7 @@ class CategoryMaster:
                 name = re.sub(re.escape(norm(b)) + r"\s*(\([^)]*\))?", " ", name)
         genre = self.match_genre(genre_names_leaf_to_root)
         if genre is None:
-            primary_id, matched_by = FALLBACK_ID, "fallback"
+            primary_id, matched_by = self._name_fallback(genre_names_leaf_to_root, name)
             keyword_ids: list[tuple[str, str]] = []
         else:
             primary_id, raw = genre
@@ -221,6 +227,14 @@ class CategoryMaster:
             ids=ids,
             gender=self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name)),
         )
+
+    def _name_fallback(self, genre_names: list[str], name: str) -> tuple[str, str]:
+        """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""
+        if any(p in norm(g) for g in genre_names for p in self.name_fallback_genres):
+            for rule in self.name_fallback_rules:
+                if hit := next((k for k in rule.patterns if k in name), None):
+                    return rule.category, f"name_fallback:{hit}"
+        return FALLBACK_ID, "fallback"
 
     def gender(self, genre_names: list[str], genre_ids: list[int], name_norm: str) -> Gender | None:
         if any(k in name_norm for k in self.unisex_keywords):

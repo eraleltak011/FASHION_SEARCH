@@ -73,7 +73,9 @@ categories:
 
 # 取得元のカテゴリ（自身または親）がこれらを含むときは、genre_rules より先に other にする
 # （下着の「ボクサーパンツ」や「靴下」がパンツ・シューズに入らないように）
-exclude_genre: [下着, 靴下, 部屋着, 水着, 着物, 浴衣, 和装, 学生服, "ドレス、ブライダル", ネクタイ, フォーマル, コスチューム, レイングッズ]
+# 「フォーマル」「レイングッズ」は除外しない（ワイシャツ・カジュアルスーツ・レインジャケットが入るため）。
+# 礼服・喪服など式服だけを除外する
+exclude_genre: [下着, 靴下, 部屋着, 水着, 着物, 浴衣, 和装, 学生服, "ドレス、ブライダル", ネクタイ, 礼服, 喪服, タキシード, モーニング, コスチューム]
 
 # 取得元のカテゴリ名 → 独自カテゴリ（上から順に評価。具体的なものを先に書く）
 # 「パンツ」「トップス」「上下セット」のような汎用名のカテゴリは「親名 + 半角スペース + 名前」で照合する
@@ -83,15 +85,17 @@ genre_rules:
   - {category: goods, genre: [ファッション小物, 財布, 傘, ストール, マフラー, 手袋, ベルト]}
   - {category: hats, genre: [帽子, キャップ, ハット, ビーニー, キャスケット, ベレー]}
   - {category: down, genre: [ダウン, 中綿]}
-  - {category: tailored, genre: [テーラード, ブレザー]}
-  - {category: mountain, genre: [マウンテンパーカー]}
+  - {category: tailored, genre: [テーラード, ブレザー, ビジネスジャケット]}
+  - {category: mountain, genre: [マウンテンパーカー, レインジャケット]}
   - {category: vest, genre: [ベスト, ジレ]}
   - {category: jacket, genre: [アウトドア用ジャケット, Gジャン]}
   - {category: outer_other, genre: ["コート、ジャケット", ポンチョ, ケープ, ムートン, 毛皮]}
   - {category: coat, genre: [コート]}
   - {category: jacket, genre: [ジャケット, ブルゾン, ジャンバー, カバーオール, キルティング, ミリタリー, スタジャン, スカジャン, スイングトップ, ライダース, MA-1]}
+  # 「フリースジャケット」は上の jacket。アウトドアウェアの「フリース」だけここ（商品名でベスト等に詳細化）
+  - {category: outer_other, genre: [フリース]}
   - {category: sweatpants, genre: ["スウェット パンツ"]}
-  - {category: allinone, genre: [上下セット, セットアップ, オールインワン, サロペット, オーバーオール, つなぎ]}
+  - {category: allinone, genre: [上下セット, セットアップ, オールインワン, サロペット, オーバーオール, つなぎ, メンズカジュアルスーツ, レディースカジュアルスーツ, "スーツ、フォーマル"]}
   - {category: tshirt, genre: [Tシャツ, カットソー, タンクトップ]}
   - {category: polo, genre: [ポロシャツ]}
   - {category: shirt, genre: [シャツ]}
@@ -143,6 +147,26 @@ keyword_rules:
   - {category: backpack, within: bags, keywords: [リュック, バックパック, デイパック, backpack]}
   - {category: tote, within: bags, keywords: [トート, tote]}
   - {category: shoulder, within: bags, keywords: [ショルダー, サコッシュ, shoulder]}
+
+# 取得元のカテゴリが「〜その他」で genre_rules に当たらないときだけ、商品名の語で決める（上から順に評価）。
+# genres: この語を含む取得元カテゴリ（自身または親）だけが対象。当たらなければ other のまま
+name_fallback:
+  genres: [アウトドアウエアその他, アウトドアウェアその他, その他バイクウェア, スケボーウエア, レディースファッションその他, メンズファッションその他]
+  rules:
+    - {category: down, keywords: [ダウンジャケット, ダウンベスト, ダウンパーカー, ダウンコート, インナーダウン, 中綿, down jacket, down vest]}
+    - {category: vest, keywords: [ベスト, ジレ, vest]}
+    - {category: mountain, keywords: [マウンテンパーカー, シェルジャケット, レインジャケット, mountain parka]}
+    - {category: jacket, keywords: [ジャケット, ブルゾン, アノラック, jacket, anorak]}
+    - {category: hoodie, keywords: [パーカー, フーディ, hoodie]}
+    - {category: sweat, keywords: [スウェット, トレーナー, sweat]}
+    - {category: tshirt, keywords: [tシャツ, ティーシャツ, ロンt, カットソー, タンクトップ, t-shirt]}
+    - {category: polo, keywords: [ポロシャツ, polo shirt]}
+    - {category: shirt, keywords: [シャツ, shirt]}
+    - {category: hats, keywords: [キャップ, ハット, ビーニー, ニット帽]}
+    - {category: knit, keywords: [ニット, セーター, knit]}
+    - {category: shorts, keywords: [ショーツ, ショートパンツ, ハーフパンツ, shorts]}
+    - {category: pants_other, keywords: [パンツ, トラウザー, pants, trousers]}
+    - {category: skirt, keywords: [スカート, skirt]}
 
 # 性別（カテゴリとは別項目）
 gender_rules:

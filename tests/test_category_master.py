@@ -159,3 +159,60 @@ def test_refine_only_keyword_is_not_added_to_specific_category():
     m = CategoryMaster(doc)
     assert "easy" not in classify(m, ["メンズカーゴパンツ"], "イージーカーゴ").ids
     assert classify(m, ["その他メンズボトムス、パンツ"], "イージー").primary.id == "easy"
+
+
+def test_name_fallback_only_for_listed_genres():
+    doc = {
+        **MINI,
+        "name_fallback": {
+            "genres": ["アウトドアウエアその他"],
+            "rules": [
+                {"category": "cargo", "keywords": ["カーゴ"]},
+                {"category": "pants_other", "keywords": ["パンツ"]},
+            ],
+        },
+    }
+    m = CategoryMaster(doc)
+    outdoor = ["アウトドアウエアその他", "アウトドアウェア"]
+    c = classify(m, outdoor, "ナイロン カーゴパンツ")
+    assert c.primary.id == "cargo"
+    assert c.primary.matched_by == "name_fallback:カーゴ"
+    assert classify(m, outdoor, "ネックウォーマー").primary.id == "other"
+    # 対象外の取得元カテゴリでは商品名を見ない
+    assert classify(m, ["メンズ腕時計"], "パンツ").primary.id == "other"
+
+
+def test_name_fallback_rule_must_refer_to_known_category():
+    doc = {
+        **MINI,
+        "name_fallback": {"genres": ["x"], "rules": [{"category": "nope", "keywords": ["a"]}]},
+    }
+    with pytest.raises(ValueError):
+        CategoryMaster(doc)
+
+
+@pytest.mark.parametrize(
+    ("genres", "name", "expected"),
+    [
+        (
+            ["メンズワイシャツ、フォーマルシャツ", "メンズスーツ、フォーマル"],
+            "オックスフォード シャツ",
+            "shirt",
+        ),
+        (["メンズカジュアルスーツ", "メンズスーツ、フォーマル"], "ジャケット＆パンツ", "allinone"),
+        (["メンズビジネスジャケット", "メンズスーツ、フォーマル"], "ウール ジャケット", "tailored"),
+        (["メンズ礼服、喪服", "メンズスーツ、フォーマル"], "ブラックスーツ", "other"),
+        (
+            ["メンズレインコート、レインジャケット", "メンズレイングッズ、雨具"],
+            "防水 ジャケット",
+            "mountain",
+        ),
+        (["アウトドアウェア　フリース", "アウトドアウェア"], "フリース ベスト", "vest"),
+        (["アウトドアウエアその他", "アウトドアウェア"], "ボタンダウンシャツ", "shirt"),
+        (["アウトドアウエアその他", "アウトドアウェア"], "メッシュ Tシャツ", "tshirt"),
+        (["アウトドアウエアその他", "アウトドアウェア"], "ウール ニット帽", "hats"),
+        (["アウトドアウエアその他", "アウトドアウェア"], "ネックゲイター", "other"),
+    ],
+)
+def test_real_master_formal_rain_fleece_and_name_fallback(genres, name, expected):
+    assert classify(get_master(), genres, name).primary.id == expected
