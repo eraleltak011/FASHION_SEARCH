@@ -22,7 +22,12 @@ from collection.processors.common import _file_hashes
 from collection.repository import CollectionRepository
 
 REBUILD_HOURS = 24
-GROUPING_FILES = ("app/grouping.py", "config/brands.yaml", "config/category_master.yaml")
+GROUPING_FILES = (
+    "app/grouping.py",
+    "config/brands.yaml",
+    "config/category_master.yaml",
+    "config/color_families.yaml",  # 色違いの判定に使う
+)
 META_KEY = "grouping"
 
 

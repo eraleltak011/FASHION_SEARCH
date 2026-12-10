@@ -4,6 +4,7 @@ from app.grouping import (
     BrandResolver,
     Item,
     build_groups,
+    color_variant_key,
     field_model,
     name_model_tokens,
     norm_jan,
@@ -311,3 +312,87 @@ def test_same_single_model_token_in_both_names_is_automatic():
     g = groups_of(r)
     assert g[("y:1", "y:2")] == "name_model"
     assert g[("y:3",)] == "single"
+
+
+def test_color_variant_key():
+    def key(name):
+        return color_variant_key(name)[0]
+
+    assert color_variant_key("FICTION WORKS / SAMPLE JACKET [DARK NAVY]")[1] == {"DARKNAVY"}
+    assert key("FICTION WORKS / SAMPLE JACKET [DARK NAVY]") == key(
+        "FICTION WORKS | Sample Jacket | Black"
+    )
+    # カッコの中が色だけのとき（SAND は色だと分かっている文字列でだけ使う表記）
+    assert color_variant_key("FICTION WORKS サンプルパンツ（SAND）")[1] == {"SAND"}
+    assert key("FICTION WORKS サンプルパンツ (ブラック)") == key(
+        "FICTION WORKS サンプルパンツ (ネイビー)"
+    )
+    # 色の位置が違えば別のキー（「BLACK ○○ (BLACK)」は別ライン）
+    assert key("FICTION WORKS BLACK SAMPLE SHIRTS (BLACK)") != key(
+        "FICTION WORKS SAMPLE SHIRTS (NAVY)"
+    )
+    # 色以外の語（生地の略号）は残す。数字を含む【】（品番）も残す
+    assert key("FICTION WORKS SHIRTS [LC BLACK]") != key("FICTION WORKS SHIRTS [ST WHITE]")
+    assert key("FICTION WORKS シャツ ブラック【FW73102】") != key(
+        "FICTION WORKS シャツ 白【FW81123】"
+    )
+    # 色の語がない・レーベル名だけ
+    assert color_variant_key("FICTION WORKS SAMPLE JACKET") is None
+    assert color_variant_key("FICTION WORKS BLACK LABEL SAMPLE JACKET") is None
+
+
+def test_color_variants_with_same_price_are_grouped():
+    r = build_groups(
+        [
+            item("y:1", name="FICTION WORKS / SAMPLE JACKET [BLACK]", shop="s1"),
+            item("y:2", name="FICTION WORKS / SAMPLE JACKET [NAVY]", shop="s1"),
+            item("y:3", name="FICTION WORKS | Sample Jacket | Dk.Olive", shop="s2"),
+            item("y:4", name="FICTION WORKS サンプルパンツ（ブラック）", shop="s1"),
+            item("y:5", name="FICTION WORKS サンプルパンツ（ネイビー）", shop="s1"),
+        ],
+        R,
+    )
+    g = groups_of(r)
+    assert g[("y:1", "y:2", "y:3")] == "color_variant"
+    assert g[("y:4", "y:5")] == "color_variant"
+
+
+def test_color_variants_not_grouped_when_unsure():
+    def run(*items, decisions=None):
+        return build_groups(list(items), R, decisions)
+
+    black = "FICTION WORKS / SAMPLE JACKET [BLACK]"
+    navy = "FICTION WORKS / SAMPLE JACKET [NAVY]"
+    # 価格が違う → 自動ではまとめず候補
+    r = run(item("y:1", name=black, shop="s1"), item("y:2", name=navy, price=12000, shop="s1"))
+    assert len(r.groups) == 2 and [c.reason for c in r.candidates] == ["color_variant"]
+    # 価格の差が大きすぎる → 候補にもしない
+    r = run(item("y:1", name=black, shop="s1"), item("y:2", name=navy, price=30000, shop="s1"))
+    assert len(r.groups) == 2 and not r.candidates
+    # 別ブランド・中古・カテゴリ違い・型番の欄が明確に違う
+    for other in (
+        item("y:2", name=navy, brand_id=9002, brand="DUMMY OUTDOOR"),
+        item("y:2", name=navy, category="tops"),
+        item("y:2", name=navy, model="FW-9999"),
+    ):
+        r = run(item("y:1", name=black, model="FW-1111" if other.model_number else None), other)
+        assert len(r.groups) == 2, other
+    r = run(item("y:1", name=black, condition="used"), item("y:2", name=navy, condition="used"))
+    assert len(r.groups) == 2
+    # 色以外の語が違う（丈・別注）・ブランド名と色だけの商品名
+    for a, b in (
+        ("FICTION WORKS / SAMPLE JACKET LONG [BLACK]", navy),
+        ("FICTION WORKS / SAMPLE JACKET 別注 [BLACK]", navy),
+        ("FICTION WORKS | BLACK", "FICTION WORKS | NAVY"),
+    ):
+        assert len(run(item("y:1", name=a), item("y:2", name=b)).groups) == 2, a
+    # 同じ店・同じ色・同じ名前（柄違いのことがある）は直接は結ばない
+    r = run(item("y:1", name=black, shop="s1"), item("y:2", name=black, shop="s1"))
+    assert len(r.groups) == 2
+    # 判断記録で「別」とされた組
+    r = run(
+        item("y:1", name=black, shop="s1"),
+        item("y:2", name=navy, shop="s1"),
+        decisions={("y:1", "y:2"): "different"},
+    )
+    assert len(r.groups) == 2 and not r.candidates
