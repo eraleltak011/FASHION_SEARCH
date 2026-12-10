@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>服検索</title>
-  <link rel="stylesheet" href="/static/style.css?v=20261210-3">
-  <script src="/static/app.js?v=20261210-4" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=20261210-5">
+  <script src="/static/app.js?v=20261210-5" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -32,6 +32,7 @@
       <summary>ブランドから探す <span class="hint">複数選択できます</span></summary>
       <fieldset class="field">
         <legend class="visually-hidden">ブランド</legend>
+        <input type="hidden" name="brand" id="selected-card-brand">
         <div id="brand-list" class="chips"><span class="muted">読み込み中…</span></div>
       </fieldset>
       </details>

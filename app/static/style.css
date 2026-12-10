@@ -296,3 +296,5 @@ button { min-height: 44px; }
   .shop { font-size: .72rem; overflow-wrap: anywhere; }
   .product-details > summary { font-size: .72rem; }
 }
+
+.brand-link { min-height: 0; padding: 0; background: transparent; color: var(--accent); text-align: left; font: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }

@@ -300,7 +300,32 @@ function renderCard(p, verdict, showImages) {
     thumb.append(img);
   }
 
-  node.querySelector(".brand").textContent = p.brand || "ブランド不明";
+  const brand = node.querySelector(".brand");
+  if (p.brand && Number.isInteger(p.brand_id)) {
+    const button = el("button", { type: "button", class: "brand-link" }, p.brand);
+    button.addEventListener("click", () => {
+      for (const input of $("#brand-list").querySelectorAll("input")) {
+        input.checked = false;
+        input.indeterminate = false;
+      }
+      const matching = [...$("#brand-list").querySelectorAll('input[name="brand"]')]
+        .filter((input) => input.value.split(",").includes(String(p.brand_id)));
+      if (matching.length) {
+        for (const input of matching) {
+          input.checked = true;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      } else {
+        $("#selected-card-brand").value = String(p.brand_id);
+      }
+      $("#search-form").elements.q.value = "";
+      $("#search-form").requestSubmit();
+      $("#results-section").scrollIntoView({ behavior: "smooth" });
+    });
+    brand.append(button);
+  } else {
+    brand.textContent = p.brand || "ブランド不明";
+  }
   const badges = node.querySelector(".badges");
   if (p.condition === "used") badges.append(el("span", { class: "badge warn" }, "中古"));
   if (p.availability && p.availability.item_in_stock === false) {
@@ -458,6 +483,7 @@ document.addEventListener("DOMContentLoaded", () => {
       setStatus("検索結果を読み込み中です");
     }
   });
+  $("#brand-list").addEventListener("change", () => { $("#selected-card-brand").value = ""; });
   loadOptions().then(() => runSearch(false));  // 開いたら保存済みの新着を表示（APIは呼ばない）
   $("#search-form").addEventListener("submit", (e) => {
     e.preventDefault();
