@@ -59,6 +59,7 @@ MEASURE_KEYS: dict[str, tuple[str, ...]] = {
         "わたり幅",
         "ワタリ幅",
         "渡り幅",
+        "渡幅",
         "わたり",
         "ワタリ",
         "もも幅",
@@ -73,6 +74,7 @@ MEASURE_KEYS: dict[str, tuple[str, ...]] = {
         "パンツ丈",
         "身丈",
         "レングス",
+        "着丈(後ろ)",
         "着丈(後)",
         "着丈後",
         "後丈",
@@ -97,7 +99,8 @@ MEASURE_KEYS: dict[str, tuple[str, ...]] = {
 
 SIZE_LABEL = (
     r"(?:XX-LARGE|X-LARGE|X-SMALL|LARGE|MEDIUM|SMALL|"
-    r"XXS|XS|XXXL|XXL|XL|[2-5]XL|S|M|L|FREE|F|フリー|(?i:ONE ?SIZE)|W\d{2}|\d{1,2})"
+    r"XXS|XS|XXXL|XXL|XL|[2-5]XL|[3-5]L|LL|SSS|SS|S|M|L|FREE|F|フリー|"
+    r"(?i:ONE ?SIZE)|ONE|W\d{2}|\d{1,2})"
 )
 _NUM = r"(\d{1,3}(?:\.\d)?)"
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -115,6 +118,8 @@ def clean_text(text: str | None) -> str:
     # 全角英数・記号を半角に（「２（肩幅43ｃｍ」→「2(肩幅43cm」）。【】・〜 などはそのまま残る
     text = unicodedata.normalize("NFKC", text)
     text = text.replace("％", "%").replace("：", ":").replace("　", " ").replace("｜", "|")
+    # 小数点のカンマ（「26,5cm」）は点にする。cm が続くものだけ（「4,5,6」のサイズ列は変えない）
+    text = re.sub(r"(?<=\d),(?=\d\s*cm)", ".", text)
     return re.sub(r"[ \t]+", " ", text)
 
 
@@ -206,10 +211,13 @@ _SIZE_PATTERNS = (
     rf"(?:^|[\s/【\[])({SIZE_LABEL})\s*[:\]】]",
     # 「Msize 着丈」
     rf"(?<![A-Za-z0-9])({SIZE_LABEL})size\b",
+    # 「1/S-Mサイズ相当 : 【着丈】55cm」は店のサイズ表記（1）を採る
+    rf"(?:^|(?<=\s))({SIZE_LABEL})/[A-Z][A-Z\-]{{0,5}}サイズ相当\s*:",
     # 「S 肩幅」「17cmM 肩幅」（改行消失）「S- 肩幅」「Sサイズ ウエスト」「[サイズW29]」「2(肩幅」
     # 直後が英字のもの（「Shoulder」の S）は見出しではない
-    rf"(?:^|(?<=[\s【\[(■/、,;<])|(?<=cm)|(?<=%))(?:サイズ\s*)?({SIZE_LABEL})"
-    rf"(?:inch)?(?![A-Za-z])(?!\s*(?:cm|%|\.\d|\d))(?:\s*\([^)]{{0,12}}\))?(?:サイズ)?\s*[:;\-=】\])(>]?",
+    rf"(?:^|(?<=[\s【\[(■●・/、,;<])|(?<=cm)|(?<=%))(?:サイズ\s*)?({SIZE_LABEL})"
+    rf"(?:inch)?(?![A-Za-z])(?!-[A-Z][A-Z\-]{{0,5}}サイズ相当)"
+    rf"(?!\s*(?:cm|%|\.\d|\d))(?:\s*\([^)]{{0,12}}\))?(?:サイズ)?\s*[:;\-=】\])(>]?",
 )
 
 
@@ -241,7 +249,8 @@ def _find_size_labels(text: str) -> list[re.Match[str]]:
             # 直前が実寸項目なら、それは見出しではなく値（「股下 62 腿幅」の 62）
             before = text[max(0, m.start() - 8) : m.start()]
             # 「着丈(L) 61cm」の (L) も略号で見出しではない
-            if re.search(rf"(?:{_KEY_ALT})\s*(?::?\s*(?:約)?|\()\s*$", before):
+            # 「身幅/55 袖丈」「着丈-67cm」の 55・67 も値
+            if re.search(rf"(?:{_KEY_ALT})[)】]?(?:[/\-]|\s*(?::?\s*(?:約)?|\()\s*)$", before):
                 continue
             found.append(m)
     return sorted(found, key=lambda m: m.start())
@@ -254,10 +263,11 @@ def _parse_values(seg: str) -> tuple[dict[str, float], list[str], bool]:
     ambiguous = False
     for fname, keys in MEASURE_KEYS.items():
         alt = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
-        # 「着丈(FrontLength)−72cm」「(着丈)60cm」「ウエスト:Waist 78cm」の書き方も読む
+        # 「着丈(FrontLength)−72cm」「(着丈)60cm」「ウエスト:Waist 78cm」「【着丈】56cm」
+        # 「着丈-67cm」「着丈(L)-61cm」「身幅/55」の書き方も読む
         vm = re.search(
-            rf"(?:{alt})\)?\s*(\((?:cm|ぐるり|平置き)\)|\([A-Za-z][A-Za-z .+']{{0,60}}\))?"
-            rf"\s*[:−ー]?\s*(?:[A-Z][a-z]+\s+)?(?:約)?\s*{_NUM}"
+            rf"(?:{alt})[)】]?(?:\s*(\((?:cm|ぐるり|平置き)\)|\([A-Za-z][A-Za-z .+']{{0,60}}\)))?"
+            rf"(?:[\-/](?=約?\d)|\s*[:−ー]?)\s*(?:[A-Z][a-z]+\s+)?(?:約)?\s*{_NUM}"
             rf"(?:\s*[-~〜]\s*{_NUM})?\s*(?:cm|ｃｍ)?",
             seg,
         )
@@ -334,10 +344,12 @@ _ROW_LABEL = (
     rf"[【\[(]?\s*(?:(?i:size)|サイズ)?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
     r"(?:サイズ)?\s*[:;=\-/)】\]]?\s*[【\[(]?"
 )
-# 「〜80」（上限）「75-cm」「78cm~」「79〜」の書き方も1つの値として読む
+# 「〜80」（上限）「75-cm」「78cm~」「79〜」の書き方も1つの値として読む。
+# 「52〜 127」（〜の後に空白と次の列）は範囲ではなく「52〜」と次の列の値
 _TBL_NUM = (
-    r"(?:約)?\s*[~〜]?\s*(\d{1,3}(?:\.\d{1,2})?)(?:\s*[-~〜]\s*\d{1,3}(?:\.\d)?)?"
-    r"(?:-(?=cm))?\s*(?:\(F\))?\s*(?:cm)?(?:[~〜](?!\s*\d))?\s*(?:前後)?"
+    r"(?:約)?\s*[~〜]?\s*(\d{1,3}(?:\.\d{1,2})?)"
+    r"(?:\s*-\s*\d{1,3}(?:\.\d)?|[~〜]\d{1,3}(?:\.\d)?)?"
+    r"(?:-(?=cm))?\s*(?:\(F\))?\s*(?:cm)?(?:[~〜](?!\d))?\s*(?:前後)?"
 )
 
 
@@ -345,6 +357,12 @@ def _header_fields(header: str) -> list[str | None] | None:
     """見出しの列 → フィールド名（保存しない列は None）。"""
     keys = re.findall(rf"{_SKIP_ALT}|{_KEY_ALT}", header)
     fields = [_FIELD_OF.get(k) for k in keys]
+    # 「袖丈」と「裄丈」が両方ある表は、裄丈の列を保存しない（袖丈を採る）
+    if any(k in ("袖丈", "そで丈") for k in keys):
+        fields = [
+            None if k in ("裄丈", "桁丈", "ゆき丈") else f
+            for k, f in zip(keys, fields, strict=True)
+        ]
     real = [f for f in fields if f]
     if len(real) != len(set(real)) or not real:  # 同じ項目が2回出る見出しは表ではない
         return None
@@ -362,12 +380,16 @@ _FRONT_BACK_RE = re.compile(
 )
 _FRONT_ONLY_RE = re.compile(r"前\s*\d{1,3}(?:\.\d{1,2})?")
 _FRONT_ONLY = 0.25
+# 「-cm」「--cm」（値なし）。「75-cm」（値の後のハイフン）は含めない
+_NO_VALUE_RE = re.compile(r"(?<![\d.\-])-{1,2}\s*cm")
 
 
 def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
     """見出し（項目名の並び）の後に「サイズ 数値 数値 …」の行が続く表。"""
     results: list[Measurement] = []
     text = _FRONT_ONLY_RE.sub(str(_FRONT_ONLY), _FRONT_BACK_RE.sub(str(_FRONT_ONLY), text))
+    # 「S -cm前後 52cm前後」の「-cm」は値なし（その列だけ捨てる）
+    text = _NO_VALUE_RE.sub(f"{_FRONT_ONLY}cm", text)
     for h in _HEADER_RE.finditer(text):
         fields = _header_fields(h.group(0))
         if not fields:
@@ -427,7 +449,11 @@ _SIZE_RUN_RE = re.compile(
 
 
 def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
-    """「M(38) L(40) XL(42) 着丈 69cm 70cm 72cm 身幅 53cm 55cm 57cm」のような縦横逆の表。"""
+    """「M(38) L(40) XL(42) 着丈 69cm 70cm 72cm 身幅 53cm 55cm 57cm」のような縦横逆の表。
+
+    「--cm」（そのサイズは値なし）はそのサイズの値だけ捨てる。
+    """
+    text = _NO_VALUE_RE.sub(f"{_FRONT_ONLY}cm", text)
     for run in _SIZE_RUN_RE.finditer(text):
         sizes = re.findall(rf"({SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?", run.group(0))
         k = len(sizes)
@@ -446,13 +472,14 @@ def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
             if f is None:  # 保存しない項目の行は読み飛ばす
                 pos = m.end()
                 continue
-            if f in cols[0]:
+            if f in col_keys:
                 break
             col_keys[f] = m.group(1)
             for i in range(k):
-                cols[i][f] = float(m.group(i + 2))
+                if (v := float(m.group(i + 2))) != _FRONT_ONLY:
+                    cols[i][f] = v
             pos = m.end()
-        if cols[0] and all(_sane(c) for c in cols):
+        if col_keys and all(_sane(c) for c in cols):
             snippet = text[run.start() : pos][:120]
             return [
                 Measurement(
@@ -462,12 +489,60 @@ def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
                     **cols[i],
                 )
                 for i, sz in enumerate(sizes)
+                if cols[i]
             ]
     return []
 
 
+_KEY_ROW_RE = re.compile(rf"({_SKIP_ALT}|{_KEY_ALT})\s*:\s*(?=(?:{SIZE_LABEL})\s*\d)")
+_KEY_ROW_ITEM_RE = re.compile(
+    rf"\s*({SIZE_LABEL})\s*(\d{{1,3}}(?:\.\d{{1,2}})?)\s*(?:cm)?(?![\d.])\s*(?:[、,/]|(?=\s)|$)"
+)
+
+
+def extract_key_rows(text: str, field: SourceField) -> list[Measurement]:
+    """項目ごとにサイズ別の値が並ぶ書き方。
+
+    「ウエスト:S 76 / M 82 / L 88 股下:S 67 / M 68 / L 69」
+    「ウエスト:XS 70cm、S 74cm、M 78cm」。すべての項目でサイズの並びが同じときだけ読む。
+    """
+    by_field: dict[str, dict[str, float]] = {}
+    keys: dict[str, str] = {}
+    sizes: list[str] | None = None
+    for km in _KEY_ROW_RE.finditer(text):
+        pos, pairs = km.end(), []
+        while im := _KEY_ROW_ITEM_RE.match(text, pos):
+            pairs.append((_size(im.group(1)), float(im.group(2))))
+            pos = im.end()
+        f = _FIELD_OF.get(km.group(1))
+        if len(pairs) < 2 or f is None or f in by_field:
+            continue
+        order = [sz for sz, _ in pairs]
+        if len(set(order)) != len(order) or (sizes is not None and order != sizes):
+            return []  # サイズの並びが項目ごとに違う → 列の対応が取れないので読まない
+        sizes = order
+        by_field[f] = dict(pairs)
+        keys[f] = km.group(1)
+    if len(by_field) < 2 or sizes is None:
+        return []
+    out = []
+    for sz in sizes:
+        values = {f: col[sz] for f, col in by_field.items()}
+        if not _sane(values):
+            return []
+        out.append(
+            Measurement(
+                size=sz,
+                notes=[n for f, v in values.items() for n in _value_notes(f, v, keys[f])],
+                evidence=Evidence(source_field=field, snippet=f"{sz}: {values}"[:120]),
+                **values,
+            )
+        )
+    return out
+
+
 _SINGLE_SIZE_RE = re.compile(
-    rf"(?:表記サイズ|サイズ表記|サイズ表示|表記)\s*[:】]?\s*({SIZE_LABEL})(?![A-Za-z0-9])",
+    rf"(?:表記サイズ|表示サイズ|サイズ表記|サイズ表示|表記)\s*[:】]?\s*({SIZE_LABEL})(?![A-Za-z0-9])",
     flags=re.IGNORECASE,
 )
 
@@ -481,7 +556,11 @@ def extract_single(text: str, field: SourceField) -> list[Measurement]:
     """
     hits = [
         m
-        for m in re.finditer(rf"(?:{_KEY_ALT})\s*(?:\((?:cm|平置き)\))?\s*:?\s*(?:約)?\s*\d", text)
+        for m in re.finditer(
+            rf"(?:{_KEY_ALT})[)】]?(?:\s*\((?:cm|平置き|[A-Za-z][A-Za-z .]{{0,30}})\))?"
+            rf"(?:[\-/](?=約?\d)|\s*[:−ー]?)\s*(?:約)?\s*\d",
+            text,
+        )
     ]
     if len(hits) < 2:
         return []
@@ -501,6 +580,13 @@ def extract_single(text: str, field: SourceField) -> list[Measurement]:
     ]
 
 
+def _has_duplicate_rows(ms: list[Measurement]) -> bool:
+    """違うサイズに同じ実寸の組が付いている、または同じサイズが2回出るか。"""
+    rows = [tuple(getattr(m, f) for f in MEASURE_KEYS) for m in ms]
+    sizes = [m.size for m in ms]
+    return len(rows) != len(set(rows)) or len(sizes) != len(set(sizes))
+
+
 def _count(ms: list[Measurement]) -> int:
     return sum(1 for m in ms for f in MEASURE_KEYS if getattr(m, f) is not None)
 
@@ -508,11 +594,17 @@ def _count(ms: list[Measurement]) -> int:
 def extract_measurements(text: str, field: SourceField) -> tuple[list[Measurement], bool]:
     """書き方の違う複数の読み取り方を試し、読めた値が最も多いものを採用する。"""
     labeled, ambiguous = extract_labeled(text, field)
-    candidates = [
+    tables = [
         extract_table_rows(text, field),
         extract_table_columns(text, field),
-        labeled,
+        extract_key_rows(text, field),
     ]
+    # 縦横逆の表（「Size 36 38 40 肩幅 41cm 43cm …」）を見出しごとの読み方で読むと、
+    # 違うサイズに同じ値が付いたり同じサイズが2回出たりする（列ずれ）。
+    # 表として読めたものがあればそちらを採る
+    if _has_duplicate_rows(labeled) and any(tables):
+        labeled = []
+    candidates = [*tables, labeled]
     best = max(candidates, key=_count)
     if not best:
         best = extract_single(text, field)
