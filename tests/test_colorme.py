@@ -276,3 +276,45 @@ def test_register_brands_merges_and_skips(db):
         aliases = conn.execute(sql).fetchone()[0]
         conn.execute("DELETE FROM brand_additions")
     assert set(aliases) == {"MOSSIR", "モシール"}
+
+
+def test_non_wear_colorme_item_is_not_published(db):
+    from app.masters import Masters
+    from collection.config import load_config
+    from collection.processors.common import Processor
+
+    m = Masters(
+        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
+    )
+    proc = Processor(CollectionRepository(db), load_config(), masters=m)
+    hit = {"code": "1", "name": "TOY / FLAT-BOTTOM FLASK (NATURAL)", "brand": {"name": "TOY"},
+           "genreCategory": None, "seller": {"sellerId": "cm-test"}}  # fmt: skip
+    assert proc.publish(hit) == (False, "non_wear")
+    assert proc.publish({**hit, "name": "TOY / CUPRO SHIRT"}) == (True, None)
+
+
+def test_unpublished_product_is_removed(db):
+    """一度載った商品が、あとで服以外と判定されたら products から外れる。"""
+    from datetime import UTC, datetime
+
+    from app.masters import Masters
+    from collection.config import load_config
+    from collection.processors.common import Processor
+
+    cdb = CollectionRepository(db)
+    hit = {"code": "1", "name": "TOY / ROUND TRAY", "brand": {"name": "TOY"},
+           "genreCategory": None, "seller": {"sellerId": "cm-test"}}  # fmt: skip
+    cdb.upsert_raw("colorme", [raw_row_from_hit(hit, datetime.now(UTC))])
+    m = Masters(
+        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
+    )
+    proc = Processor(cdb, load_config(), masters=m)
+    with db.connect() as conn:  # 以前のルールで載っていた状態を作る
+        conn.execute(
+            "INSERT INTO products (source, source_product_id, product, fetched_at, first_seen_at) "
+            "VALUES ('colorme', %s, '{}'::jsonb, now(), now())",
+            (raw_row_from_hit(hit, datetime.now(UTC))["product_id"],),
+        )
+    proc.run(force=True)
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM products").fetchone()[0] == 0

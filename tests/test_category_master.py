@@ -243,6 +243,10 @@ def test_no_genre_name_and_description_rules():
     assert cls("MODEL-X", "当店の注意書きです。<BR>ウールを使用したVネックニット<BR>")[0] == "knit"
     assert cls("MODEL-Y", "補強されたトーキャップ<BR>キャップ付きのジップ")[0] == "other"
     assert cls("Lightning 2024年 10月号 Vol.366", "タフなジャケット。")[0] == "other"
+    assert m.is_non_wear_name("TOY / FLAT-BOTTOM FLASK / 300ml (NATURAL)")
+    assert m.is_non_wear_name("【TOY】3D LOGO ASH TRAY")
+    assert not m.is_non_wear_name("TOY / LEATHER WALLET")
+    assert not m.is_non_wear_name("TOY / CUPRO SHIRT")  # cups は語の区切りでだけ当たる
     # 取得元のカテゴリがある商品には使わない
     c = m.classify(genre_names_leaf_to_root=["バッグ"], genre_ids=[], product_name="KNIT CAP")
     assert c.primary.id == "bags_other"

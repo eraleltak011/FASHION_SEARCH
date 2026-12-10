@@ -258,6 +258,14 @@ class CollectionRepository:
                 raw: RawRow = it["raw"]
                 st = it["state"]
                 p = it.get("product")
+                reason = str(st.get("publish_reason") or "")
+                if p is None and not st.get("publish", True) and not reason.startswith("failed:"):
+                    # 掲載しないと決まった商品（ルールの変更で服以外になった等）は画面から外す。
+                    # 加工結果なので RAW から作り直せる
+                    conn.execute(
+                        "DELETE FROM products WHERE source = %s AND source_product_id = %s",
+                        (raw.provider, raw.product_id),
+                    )
                 if p is not None:
                     conn.execute(
                         """

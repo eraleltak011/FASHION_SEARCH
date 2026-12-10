@@ -142,7 +142,7 @@ class CategoryMaster:
             for r in nf.get("rules", [])
         ]
         ng = doc.get("no_genre") or {}
-        self.no_genre_skip = [re.compile(norm(p)) for p in ng.get("skip", [])]
+        self.no_genre_non_wear = re.compile(_word_re(ng.get("non_wear") or ["(?!)"]))
         self.no_genre_name_rules = [
             PatternRule(r["category"], re.compile(_word_re(r["words"])))
             for r in ng.get("name_rules", [])
@@ -328,7 +328,7 @@ class CategoryMaster:
 
     def _no_genre(self, name: str, description: str | None) -> tuple[str, str] | None:
         """カテゴリがない商品: 商品名 → 説明文（行末がアイテム名の文）の順に正規表現で決める。"""
-        if any(p.search(name) for p in self.no_genre_skip):
+        if self.is_non_wear_name(name):
             return None
         for rule in self.no_genre_name_rules:
             if m := rule.pattern.search(name):
@@ -338,6 +338,10 @@ class CategoryMaster:
             if m := rule.pattern.search(desc):
                 return rule.category, f"description_rule:{m.group(0).strip()[-30:]}"
         return None
+
+    def is_non_wear_name(self, product_name: str | None) -> bool:
+        """取得元にカテゴリがない商品で、商品名から服以外（雑誌・食器など）と分かるか（no_genre.non_wear）。"""
+        return bool(self.no_genre_non_wear.search(norm(product_name)))
 
     def _name_fallback(self, genre_names: list[str], name: str) -> tuple[str, str]:
         """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""

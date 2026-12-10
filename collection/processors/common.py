@@ -390,9 +390,13 @@ class Processor:
             ok, reason = shop.allows(hit)
             if not ok:
                 return False, reason
+        genres = genre_names(hit)
+        # 取得元にカテゴリがない商品（カラーミー）は、商品名で服以外と分かれば載せない
+        if not any(genres) and self.master.is_non_wear_name(hit.get("name")):
+            return False, "non_wear"
         if self.masters.keep_hit(hit):
             return True, None
-        if is_wear_genre(genre_names(hit)) is False:
+        if is_wear_genre(genres) is False:
             return False, "non_wear"
         if self.cfg.publish_unknown_brands:
             return True, None
