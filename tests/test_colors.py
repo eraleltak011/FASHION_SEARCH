@@ -81,3 +81,13 @@ def test_build_product_reads_colorme_variant_colors():
     assert p.color_families == ["黒", "カーキ・オリーブ"]
     # raw を渡さないとき（Yahoo!）はバリエーションを読まない
     assert build_product(YHit.model_validate(hit)).color_families == []
+
+
+def test_extract_all_reads_colors_with_dictionary():
+    """本文の色も名寄せ辞書で読む（漢字の色を読み、OFF WHITE を白と二重に数えない）。"""
+    from app.colors import color_families
+    from app.extraction import extract_all
+
+    ex = extract_all("テストシャツ", None, "カラー：黒 / OFF WHITE / 紺")
+    assert color_families(ex.colors) == ["黒", "オフホワイト", "紺"]
+    assert extract_all("WHITE MOUNTAINEERING パーカー", None, None).colors == []

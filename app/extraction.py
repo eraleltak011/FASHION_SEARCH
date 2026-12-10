@@ -11,6 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from app.colors import colors_from_name
 from app.models.product import (
     Evidence,
     ExtractionStatus,
@@ -542,12 +543,6 @@ _MODEL_RE = re.compile(
     r"\s*[:.|]?\s*([A-Za-z0-9][A-Za-z0-9\-_.]{3,30})",
     flags=re.IGNORECASE,
 )
-_COLOR_RE = re.compile(
-    r"(ブラック|ホワイト|オフホワイト|ネイビー|グレー|チャコール|ベージュ|カーキ|オリーブ|ブラウン|"
-    r"レッド|ブルー|グリーン|イエロー|ピンク|パープル|オレンジ|エクリュ|BLACK|WHITE|NAVY|OLIVE|KHAKI|"
-    r"BEIGE|GRAY|GREY|CHARCOAL|BROWN)",
-    flags=re.IGNORECASE,
-)
 
 
 def extract_all(name: str | None, headline: str | None, description: str | None) -> Extraction:
@@ -581,7 +576,9 @@ def extract_all(name: str | None, headline: str | None, description: str | None)
                     keywords.add(fname)
         if model is None and (mm := _MODEL_RE.search(text)):
             model = mm.group(1)
-        for c in _COLOR_RE.findall(text):
+        # 色は名寄せ辞書（config/color_families.yaml）で読む。漢字の色（黒・紺）も読み、
+        # 英字は単語の区切りで当てる（WHITE MOUNTAINEERING などのレーベル名は辞書側で除く）
+        for c in colors_from_name(text):
             if c.upper() not in {x.upper() for x in colors}:
                 colors.append(c)
 
