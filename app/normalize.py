@@ -30,6 +30,7 @@ def classify_hit(hit: YHit, product: Product, master: CategoryMaster | None = No
         genre_ids=ids,
         product_name=hit.name,
         brand_names=[b.name for b in [hit.brand, *hit.parent_brands] if b and b.name],
+        description=hit.description,
     )
     product.own_category, product.own_category_ids, product.gender = c.primary, c.ids, c.gender
 

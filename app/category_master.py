@@ -52,6 +52,26 @@ class GenreRule:
 
 
 @dataclass(frozen=True)
+class PatternRule:
+    """正規表現で決めるルール（取得元にカテゴリがない商品用。no_genre）。"""
+
+    category: str
+    pattern: re.Pattern[str]
+
+
+def _word_re(words: list[str]) -> str:
+    """英字で始まる語は前後が英数字でないときだけ当たるようにする（CAP が CAPE に当たらない）。"""
+    return "|".join(
+        f"(?<![a-z0-9])(?:{w})(?![a-z0-9])" if w[:1].isascii() else f"(?:{w})"
+        for w in (norm(x) for x in words)
+    )
+
+
+# 説明文: 行頭（または改行・句点の後）から60字以内で、行末がアイテム名で終わる文
+DESC_LINE = r"(?:^|<br\s*/?>|。)[^<。]{{0,60}}?(?:{})(?:です|となります|になります)?\s*(?:<br|。|$)"
+
+
+@dataclass(frozen=True)
 class KeywordRule:
     category: str
     within: str
@@ -121,7 +141,23 @@ class CategoryMaster:
             GenreRule(r["category"], tuple(norm(k) for k in r["keywords"]))
             for r in nf.get("rules", [])
         ]
-        for r in [*self.genre_rules, *self.keyword_rules, *self.name_fallback_rules]:
+        ng = doc.get("no_genre") or {}
+        self.no_genre_skip = [re.compile(norm(p)) for p in ng.get("skip", [])]
+        self.no_genre_name_rules = [
+            PatternRule(r["category"], re.compile(_word_re(r["words"])))
+            for r in ng.get("name_rules", [])
+        ]
+        self.no_genre_desc_rules = [
+            PatternRule(r["category"], re.compile(DESC_LINE.format(_word_re(r["words"]))))
+            for r in ng.get("description_rules", [])
+        ]
+        for r in [
+            *self.genre_rules,
+            *self.keyword_rules,
+            *self.name_fallback_rules,
+            *self.no_genre_name_rules,
+            *self.no_genre_desc_rules,
+        ]:
             if r.category not in self.nodes:
                 raise ValueError(f"rule refers to unknown category: {r.category}")
         for r in self.keyword_rules:
@@ -206,6 +242,7 @@ class CategoryMaster:
         genre_ids: list[int],
         product_name: str | None,
         brand_names: list[str] | None = None,
+        description: str | None = None,
     ) -> Classification:
         name = norm(product_name)
         for b in brand_names or []:
@@ -213,12 +250,16 @@ class CategoryMaster:
                 # 「BRAND（読み）」の読み部分もまとめて除く
                 name = re.sub(re.escape(norm(b)) + r"\s*(\([^)]*\))?", " ", name)
         genre = self.match_genre(genre_names_leaf_to_root)
+        no_genre = None
+        if genre is None and not any(g and g.strip() for g in genre_names_leaf_to_root):
+            no_genre = self._no_genre(name, description)
+            genre = (no_genre[0], "") if no_genre else None
         if genre is None:
             primary_id, matched_by = self._name_fallback(genre_names_leaf_to_root, name)
             keyword_ids: list[tuple[str, str]] = []
         else:
             primary_id, raw = genre
-            matched_by = f"genre:{raw}"
+            matched_by = no_genre[1] if no_genre else f"genre:{raw}"
             group = self.group(primary_id)
             keyword_ids = []
             generic = self.is_generic(primary_id)
@@ -284,6 +325,19 @@ class CategoryMaster:
                     ids.append(a)
             product.own_category_ids = ids
             return
+
+    def _no_genre(self, name: str, description: str | None) -> tuple[str, str] | None:
+        """カテゴリがない商品: 商品名 → 説明文（行末がアイテム名の文）の順に正規表現で決める。"""
+        if any(p.search(name) for p in self.no_genre_skip):
+            return None
+        for rule in self.no_genre_name_rules:
+            if m := rule.pattern.search(name):
+                return rule.category, f"name_rule:{m.group(0).strip()}"
+        desc = norm(description)
+        for rule in self.no_genre_desc_rules:
+            if m := rule.pattern.search(desc):
+                return rule.category, f"description_rule:{m.group(0).strip()[-30:]}"
+        return None
 
     def _name_fallback(self, genre_names: list[str], name: str) -> tuple[str, str]:
         """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""

@@ -216,3 +216,33 @@ def test_name_fallback_rule_must_refer_to_known_category():
 )
 def test_real_master_formal_rain_fleece_and_name_fallback(genres, name, expected):
     assert classify(get_master(), genres, name).primary.id == expected
+
+
+def test_no_genre_name_and_description_rules():
+    """取得元にカテゴリがない商品（カラーミー）は、商品名 → 説明文の正規表現で決める。"""
+    m = get_master()
+
+    def cls(name, desc=None, brand=None):
+        c = m.classify(
+            genre_names_leaf_to_root=[],
+            genre_ids=[],
+            product_name=name,
+            brand_names=[brand] if brand else None,
+            description=desc,
+        )
+        return c.primary.id, c.ids
+
+    assert cls("【MINE】ZIP-UP HOODIE", brand="MINE")[0] == "hoodie"
+    assert cls("TOY / GARMENT DYED DOWN JACKET (BLACK)")[0] == "down"
+    assert cls("TOY / BUTTON DOWN SHIRT")[0] == "shirt"  # ボタンダウンはダウンではない
+    assert cls("CHINO BUCKET HAT")[0] == "hats"
+    assert cls("3-PACK SOCKS")[0] == "goods"
+    assert cls("COTTON CAPE")[0] == "other"  # CAP は語の区切りでだけ当たる
+    pid, ids = cls("CORDUROY 5P WIDE PANTS")
+    assert pid == "wide" and "pants" in ids  # keyword_rules（ワイド）も付く
+    assert cls("MODEL-X", "当店の注意書きです。<BR>ウールを使用したVネックニット<BR>")[0] == "knit"
+    assert cls("MODEL-Y", "補強されたトーキャップ<BR>キャップ付きのジップ")[0] == "other"
+    assert cls("Lightning 2024年 10月号 Vol.366", "タフなジャケット。")[0] == "other"
+    # 取得元のカテゴリがある商品には使わない
+    c = m.classify(genre_names_leaf_to_root=["バッグ"], genre_ids=[], product_name="KNIT CAP")
+    assert c.primary.id == "bags_other"

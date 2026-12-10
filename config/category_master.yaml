@@ -168,6 +168,75 @@ name_fallback:
     - {category: pants_other, keywords: [パンツ, トラウザー, pants, trousers]}
     - {category: skirt, keywords: [スカート, skirt]}
 
+# 取得元にカテゴリがない商品（カラーミーの店舗など）は、商品名 → 説明文の順に正規表現で決める（2026-12-10）
+# - name_rules: 上から順に、商品名（ブランド名を除く）に最初に当たったもの。英字の語は前後が英数字でないときだけ当たる
+#   （CAP が CAPE に当たらないように）。値は正規表現の断片（小文字。NFKC 正規化後に照合）
+# - description_rules: 商品名で決まらないとき、説明文の「行末がアイテム名で終わる文」だけを見る
+#   （例:「…を使用したウールスラックス<BR>」。文中の「キャップ付きのジップ」や店の定型文は見ない）
+# - skip: 当たる商品は判定しない（雑誌など）
+# 当たったカテゴリは取得元のカテゴリと同じ扱いで、keyword_rules（ワイド・テーパードなど）も付く
+no_genre:
+  skip: ['月号', 'vol\.\s*\d']
+  name_rules:
+    - {category: hats, words: [bucket hat, knit cap, beanie, ニット帽, ビーニー]}
+    - {category: shorts, words: [shorts, short pants, half pants, short pt, ショーツ, ショートパンツ, ハーフパンツ]}
+    - {category: sweatpants, words: ['sweat ?pants', sweat trousers, track trousers, 'track ?pants', 'joggers?', スウェットパンツ, スエットパンツ, ジャージパンツ]}
+    - {category: cargo, words: [cargo, カーゴ]}
+    - {category: denim, words: [jeans, 'denim\b.*\b(?:pants|trousers)', ジーンズ, デニムパンツ]}
+    - {category: chino, words: ['chinos?', チノ]}
+    - {category: easy, words: ['easy (?:pants|slacks|trousers)', イージーパンツ, イージースラックス]}
+    - {category: slacks, words: [slacks, 'trousers?', スラックス, トラウザー]}
+    - {category: pants_other, words: [pants, pant, pt, bottoms, パンツ]}
+    - {category: skirt, words: [skirt, スカート]}
+    - {category: dress, words: ['dress(?! ?shirt)(?! ?shoes)', 'one ?piece', ワンピース]}
+    - {category: allinone, words: ['overalls?', 'jump ?suit', salopette, オーバーオール, サロペット, つなぎ]}
+    - {category: mountain, words: [mountain parka, shell jacket, rain jacket, マウンテンパーカー]}
+    - {category: down, words: ['down (?:jacket|jk|vest|coat|parka|blouson)', puffer, '(?<!ボタン)ダウン', 中綿]}
+    - {category: hoodie, words: [hoodie, hoody, parker, 'sweat ?parka', 'zip ?parka', pullover parka, フーディ, パーカー]}
+    - {category: vest, words: [vest, gilet, ベスト, ジレ]}
+    - {category: coat, words: [coat, overcoat, trench, chesterfield, mackintosh, コート]}
+    - {category: tailored, words: [blazer, tailored jacket, 'sports? jacket', テーラード, ブレザー]}
+    - {category: jacket, words: [jacket, jkt, jk, blouson, anorak, 'cover ?all', parka, bomber, ma-1, riders, ジャケット, ブルゾン, アノラック, カバーオール, ライダース]}
+    - {category: cardigan, words: [cardigan, カーディガン]}
+    - {category: polo, words: [polo, ポロシャツ]}
+    - {category: tshirt, words: [tee, 't-shirts?', 'tshirts?', t-sh, thermal, henley, 'tank ?top', 'cut ?sewn', カットソー, tシャツ, ロンt, サーマル, タンクトップ]}
+    - {category: knit, words: [knit, sweater, jumper, ニット, セーター]}
+    - {category: sweat, words: ['sweat ?shirt', sweat, 'crew ?neck', trainer, スウェット, スエット, トレーナー]}
+    - {category: shirt, words: ['shirts?', シャツ]}
+    - {category: tops_other, words: [pullover, p/o, 'tops?', blouse, プルオーバー, ブラウス]}
+    - {category: body_bag, words: [waist bag, body bag, waist pouch, ボディバッグ, ウエストバッグ]}
+    - {category: shoulder, words: [shoulder bag, sacoche, messenger, ショルダー, サコッシュ]}
+    - {category: tote, words: [tote, トート]}
+    - {category: backpack, words: ['back ?pack', 'ruck ?sack', 'day ?pack', リュック, バックパック, デイパック]}
+    - {category: bags_other, words: [bag, pouch, briefcase, バッグ, ポーチ]}
+    - {category: shoes, words: [shoes, 'boots?', 'sandals?', 'sneakers?', 'loafers?', 'moccasins?', 'slip-?on', 'slippers?', derby, 'slides?', 'mules?', シューズ, ブーツ, サンダル, スニーカー, ローファー]}
+    - {category: hats, words: [cap, hat, beret, casquette, キャップ, ハット, キャスケット, ベレー]}
+    - {category: goods, words: [wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース]}
+    - {category: backpack, words: [pack]}
+    - {category: hoodie, words: [hood]}
+    - {category: tshirt, words: ['long ?sleeve']}
+    - {category: shirt, words: [sh]}
+  description_rules:
+    - {category: sweatpants, words: [スウェットパンツ, スエットパンツ, トラックパンツ]}
+    - {category: shorts, words: [ショーツ, ショートパンツ, ハーフパンツ]}
+    - {category: slacks, words: [スラックスパンツ, スラックス, トラウザー]}
+    - {category: denim, words: [ジーンズ, デニムパンツ]}
+    - {category: pants_other, words: [パンツ]}
+    - {category: down, words: [ダウンジャケット, ダウンベスト, ダウンコート]}
+    - {category: hoodie, words: ['フーディー?', パーカー]}
+    - {category: vest, words: [ベスト]}
+    - {category: coat, words: [コート]}
+    - {category: jacket, words: [ジャケット, ブルゾン]}
+    - {category: cardigan, words: [カーディガン]}
+    - {category: tshirt, words: [tシャツ, カットソー, ロンt]}
+    - {category: knit, words: [ニット, セーター]}
+    - {category: sweat, words: [スウェット, スエット]}
+    - {category: shirt, words: [シャツ]}
+    - {category: shoes, words: [スニーカー, シューズ, ブーツ, サンダル]}
+    - {category: hats, words: ['(?<!トー)キャップ', ハット, ビーニー]}
+    - {category: bags_other, words: [バッグ]}
+    - {category: goods, words: [キーホルダー, ベルト, ソックス, ストール, マフラー]}
+
 # 実寸による丈の判定（2026-12-10 ユーザー判断）
 # within のカテゴリで、股下（実寸）が載っている全サイズで max_inseam_cm 以下なら category にする。
 # 50cm だと股上の深いワイド・サルエル（46〜49cm）や 3/4 丈も入るため 30cm（実際のショーツは 18〜26cm）。
