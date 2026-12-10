@@ -9,7 +9,11 @@
                 （Fresno:「Mossir(モシール) PARENT …」、
                 SUNDAYS BEST:「SUNDAYS BEST [サンデイズ ベスト] HAVE A NICE DAY」）
 - name_pipe     商品名の「ブランド | 商品名」（Stripe-inc:「YAECA | UNISEX | …」）
-- name_square   商品名の先頭の[ブランド]（eminent:「[RINEN][リネン][MILAN RIB …]」）
+- name_square   商品名の先頭の[ブランド]（「[RINEN][リネン][MILAN RIB …]」）
+- name_season   商品名の「ブランド（26FW）品名」のシーズン表記の前
+                （W-VISION:「QUIITO（26FW）SCARF …」）
+
+商品名・カテゴリ名の文字参照（&#352; など）は元の文字に戻してから読む。
 
 2026-12-10 ユーザー判断: マスタにないブランドは追加して表示する。ただし読み違い（【USED】など）を
 避けるため、同じ店で min_products 件以上の商品に付いている名前だけを追加する。
@@ -17,6 +21,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -27,7 +32,15 @@ from psycopg.types.json import Jsonb
 from app.masters import Masters, brand_key, is_wear_genre
 from collection.repository import CollectionRepository
 
-RULES = ("category", "name_slash", "name_bracket", "name_paren", "name_pipe", "name_square")
+RULES = (
+    "category",
+    "name_slash",
+    "name_bracket",
+    "name_paren",
+    "name_pipe",
+    "name_square",
+    "name_season",
+)
 # ブランドではない語（【USED】【予約】や「ALL」カテゴリなど）
 STOP = {
     "ALL", "NEW", "NEW ARRIVAL", "NEW ARRIVALS", "SALE", "USED", "VINTAGE", "OUTLET", "PICK UP",
@@ -35,6 +48,7 @@ STOP = {
     "予約", "先行予約", "予約商品", "再入荷", "入荷", "新入荷", "限定", "別注", "送料無料",
     "セール",
     "古着", "中古", "一点物", "ギフト", "ノベルティ", "OTHER", "OTHERS", "その他", "福袋",
+    "IMPORT", "IMPORT PRODUCTS", "IMPORT PRODCTS", "IMPORT WEAR", "ETC", "ETC...",
 }  # fmt: skip
 READING_RE = re.compile(r"\s*[\[(（［][^\])）］]*[\])）］]\s*$")  # 末尾の［カナ］・(カナ)
 GENDER_RE = re.compile(r"(?:\s+[-–]\s*|\s+)(?:men'?s|women'?s|unisex|mens|womens|men|women)$", re.I)
@@ -43,6 +57,9 @@ NAME_SLASH_RE = re.compile(r"^\s*([^/【】\[\]]{2,40}?)\s+/\s+\S")
 NAME_BRACKET_RE = re.compile(r"^\s*【([^】]{2,40})】")
 NAME_PIPE_RE = re.compile(r"^\s*([^|【】\[\]]{2,40}?)\s*\|\s*\S")
 NAME_SQUARE_RE = re.compile(r"^\s*\[([^\]]{2,40})\]")
+NAME_SEASON_RE = re.compile(
+    r"^\s*([^()（）]{2,40}?)\s*[(（]\s*\d{2}\s*(?:SS|AW|FW|S/S|A/W|F/W)\s*[)）]", re.I
+)
 NAME_PAREN_RE = re.compile(
     r"^\s*([A-Za-z][A-Za-z0-9&.'’\- ]{1,40}?)\s*[(（\[［][ァ-ヶー・･ 　]+[)）\]］]"
 )
@@ -52,6 +69,7 @@ NAME_RES = {
     "name_paren": NAME_PAREN_RE,
     "name_pipe": NAME_PIPE_RE,
     "name_square": NAME_SQUARE_RE,
+    "name_season": NAME_SEASON_RE,
 }
 NON_WEAR_HINTS = ("BOOK", "ブック", "雑誌", "本", "MAGAZINE")
 
@@ -59,7 +77,7 @@ NON_WEAR_HINTS = ("BOOK", "ブック", "雑誌", "本", "MAGAZINE")
 def clean(name: str | None) -> str | None:
     if not name:
         return None
-    t = unicodedata.normalize("NFKC", name).strip()
+    t = unicodedata.normalize("NFKC", html.unescape(name)).strip()
     for _ in range(2):
         t = READING_RE.sub("", t).strip()
         t = GENDER_RE.sub("", t).strip()
@@ -87,6 +105,8 @@ def brand_for(
     rules: tuple[str, ...], name: str | None, category: str | None, masters: Masters | None
 ) -> str:
     """hit の brand.name。マスタのブランドならその表記、なければ店の書き方から読んだ名前。"""
+    name = html.unescape(name) if name else name
+    category = html.unescape(category) if category else category
     if masters is not None:
         for text in (category, name):
             if text and (found := masters.matcher().find(text)):

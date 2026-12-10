@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import html as _html
 import json
 import re
 from dataclasses import dataclass, field
@@ -69,7 +70,7 @@ def top_categories(html: str) -> dict[str, str]:
     cats: dict[str, str] = {}
     for big, small, name in CATE_LINK_RE.findall(html):
         if small == "0" and name.strip():
-            cats.setdefault(big, name.strip())
+            cats.setdefault(big, _html.unescape(name).strip())
     return cats
 
 
@@ -200,7 +201,7 @@ def parse_product(html: str) -> ProductPage | None:
     cats: dict[str, str] = {}
     for big, small, name in CATE_LINK_RE.findall(html):
         if small == "0" and name.strip():
-            cats.setdefault(big, name.strip())
+            cats.setdefault(big, _html.unescape(name).strip())
     title = "".join(p.title).strip() or None
     return ProductPage(
         pid=str(product["id"]),
@@ -218,6 +219,6 @@ def page_title(html: str) -> str | None:
     m = re.search(r"<title[^>]*>([^<]*)</title>", html, re.I | re.S)
     if not m:
         return None
-    t = re.sub(r"\s+", " ", m.group(1)).strip()
+    t = re.sub(r"\s+", " ", _html.unescape(m.group(1))).strip()
     t = re.split(r"\s+[-|｜]\s+", t)[0].strip()
     return t or None

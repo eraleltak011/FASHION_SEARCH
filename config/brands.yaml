@@ -3260,3 +3260,90 @@ brands:
   yahoo_brand_ids: []
   verified: null
   added: "2026-12-10 ユーザー追加（取扱店: ROCOCO）"
+# eminent のカテゴリ「S T Y L E　C R A F T」「STYLECRAFT WARDROBE」を寄せる（brand_key は空白を無視）
+- name: "STYLE CRAFT"
+  aliases: ["STYLE CRAFT", "スタイルクラフト"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（eminent の取扱ブランド）"
+- name: "STYLE CRAFT WARDROBE"
+  aliases: ["STYLE CRAFT WARDROBE", "スタイルクラフトワードローブ"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（eminent の取扱ブランド）"
+# W-VISION の商品名の先頭にある名前のうち、name_season で読めず2件以上あるもの（2026-12-10 DB の商品名で確認）
+# ±BALANCE は brand_key が「balance」になり New Balance などに当たるので入れない。GON は3文字なので入れない
+- name: "cornelian taurus"
+  aliases: ["cornelian taurus", "cornelian taurus by daisuke iwanaga"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "JUSTINE CLENQUET"
+  aliases: ["JUSTINE CLENQUET"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "NICCOLO PASQUALETTI"
+  aliases: ["NICCOLO PASQUALETTI"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "Poet meets dubwise"
+  aliases: ["Poet meets dubwise"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "rito structure"
+  aliases: ["rito structure"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "PETROSOLAUM"
+  aliases: ["PETROSOLAUM"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "VEJA"
+  aliases: ["VEJA"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "CLERGERIE"
+  aliases: ["CLERGERIE", "ROBERT CLERGERIE"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "General Scale"
+  aliases: ["General Scale"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "flotte"
+  aliases: ["flotte"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"

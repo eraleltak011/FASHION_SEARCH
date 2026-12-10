@@ -181,19 +181,21 @@ no_genre:
              'tissue', 'dust ?box', 'trash ?box', 'container', 'chair', 'table', 'tablet stand', 'mouse ?pad', 'pennant',
              'dish ?towel', 'towel', 'pillow', 'cushion', 'blanket', 'coffee', 'candle', 'incense', 'stickers?', 'posters?',
              'shoe ?trees?', 'karabiner', 'carabiner', 'phone (?:case|folio)', 'smart ?phone', 'glass code', 'reel',
-             雑誌, 食器, マグ, タオル, クッション, ステッカー, ポスター, お香, キャンドル]
+             'tawashi', 'vase', 'platter', 'tea ?pot', 'stool', 'desk ?l[au]mp', 'lamp', 'mirror', 'cat mat', 'sauna mat',
+             'chopsticks', 'spoon', 'pottery', 'tumbler',
+             雑誌, 食器, マグ, タオル, クッション, ステッカー, ポスター, お香, キャンドル, 皿, 片口, 花器, 籠, 茶器]
   name_rules:
     - {category: hats, words: [bucket hat, knit cap, beanie, ニット帽, ビーニー]}
     - {category: shorts, words: [shorts, short pants, half pants, short pt, ショーツ, ショートパンツ, ハーフパンツ]}
-    - {category: sweatpants, words: ['sweat ?pants', sweat trousers, track trousers, 'track ?pants', 'joggers?', スウェットパンツ, スエットパンツ, ジャージパンツ]}
+    - {category: sweatpants, words: ['sweat ?pants', sweat trousers, track trousers, 'track ?pants', 'track ?suit', 'joggers?', スウェットパンツ, スエットパンツ, ジャージパンツ]}
     - {category: cargo, words: [cargo, カーゴ]}
-    - {category: denim, words: [jeans, 'denim\b.*\b(?:pants|trousers)', '(?:5 ?pocket|tapered|wide|straight) denim', ジーンズ, デニムパンツ]}
+    - {category: denim, words: [jeans, 'denim\b.*\b(?:pants|trousers)', '(?:5 ?pockets?|tapered|wide|straight) denim', ジーンズ, デニムパンツ]}
     - {category: chino, words: ['chinos?', チノ]}
     - {category: easy, words: ['easy (?:pants|slacks|trousers)', イージーパンツ, イージースラックス]}
     - {category: slacks, words: [slacks, 'trousers?', スラックス, トラウザー]}
     - {category: pants_other, words: [pants, pant, pt, bottoms, パンツ]}
     - {category: skirt, words: [skirt, スカート]}
-    - {category: dress, words: ['dress(?! ?shirt)(?! ?shoes)', 'one ?piece', ワンピース]}
+    - {category: dress, words: ['dress(?! ?shirt)(?! ?shoes)', 'one ?piece', 'robe(?! ?de peau)', ワンピース]}
     - {category: allinone, words: ['overalls?', 'jump ?suit', salopette, オーバーオール, サロペット, つなぎ]}
     - {category: mountain, words: [mountain parka, shell jacket, rain jacket, マウンテンパーカー]}
     - {category: down, words: ['down (?:jacket|jk|vest|coat|parka|blouson)', puffer, '(?<!ボタン)ダウン', 中綿]}
@@ -204,20 +206,20 @@ no_genre:
     - {category: outer_other, words: [poncho, liner, ポンチョ]}
     - {category: jacket, words: [jacket, jkt, jk, blouson, anorak, 'cover ?all', parka, bomber, ma-1, riders, ジャケット, ブルゾン, アノラック, カバーオール, ライダース]}
     - {category: cardigan, words: [cardigan, カーディガン]}
-    - {category: polo, words: [polo, ポロシャツ]}
+    - {category: polo, words: [polo, ポロシャツ, カノコポロ, 鹿の子ポロ]}
     - {category: tshirt, words: [tee, 't-shirts?', 'tshirts?', t-sh, thermal, henley, 'tank ?top', 'cut ?sewn', カットソー, tシャツ, ロンt, サーマル, タンクトップ]}
-    - {category: knit, words: [knit, sweater, jumper, turtle, ニット, セーター]}
-    - {category: sweat, words: ['sweat ?shirt', sweat, 'crew ?neck', trainer, スウェット, スエット, トレーナー]}
+    - {category: knit, words: [knit, 'knit ?wear', sweater, jumper, turtle, 'turtle ?neck', ニット, セーター]}
+    - {category: sweat, words: ['sweat ?shirt', 'sweet ?shirts?', sweat, 'crew ?neck', trainer, スウェット, スエット, トレーナー]}
     - {category: shirt, words: ['shirts?', シャツ]}
-    - {category: tops_other, words: [pullover, p/o, 'tops?', blouse, jersey, crew, stand zip, プルオーバー, ブラウス]}
+    - {category: tops_other, words: [pullover, p/o, 'tops?', blouse, jersey, crew, stand zip, tunic, smock, プルオーバー, ブラウス, チュニック]}
     - {category: body_bag, words: [waist bag, body bag, waist pouch, ボディバッグ, ウエストバッグ]}
     - {category: shoulder, words: [shoulder bag, sacoche, messenger, ショルダー, サコッシュ]}
     - {category: tote, words: [tote, トート]}
     - {category: backpack, words: ['back ?pack', 'ruck ?sack', 'day ?pack', リュック, バックパック, デイパック]}
-    - {category: bags_other, words: [bag, pouch, briefcase, バッグ, ポーチ]}
+    - {category: bags_other, words: [bag, pouch, briefcase, kinchaku, sac, バッグ, ポーチ, 巾着]}
     - {category: shoes, words: [shoes, 'boots?', 'sandals?', 'sneakers?', 'loafers?', 'moccasins?', 'slip-?on', 'slippers?', derby, 'slides?', 'mules?', シューズ, ブーツ, サンダル, スニーカー, ローファー]}
-    - {category: hats, words: [cap, hat, beret, casquette, キャップ, ハット, キャスケット, ベレー]}
-    - {category: goods, words: [tie, balaclava, 'glasses', 'sunglasses', wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース]}
+    - {category: hats, words: [cap, hat, beret, casquette, '\d ?panel', キャップ, ハット, キャスケット, ベレー]}
+    - {category: goods, words: [tie, balaclava, 'glasses', 'sunglasses', wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, neckless, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 'card ?key case', 'arm ?warmers?', apron, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース, エプロン]}
     - {category: backpack, words: [pack]}
     - {category: hoodie, words: [hood]}
     - {category: tshirt, words: ['long ?sleeve']}

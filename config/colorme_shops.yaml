@@ -5,7 +5,7 @@
 #   - 保持は Yahoo! と同じ（2026-12-11 ユーザー判断で自動削除しない）
 # condition: 新品(new)・中古(used)。ページからは分からないので店舗ごとに書く（未確認は new のまま。要確認）
 # brand_from: ブランド名の読み方（collection/colorme/brands.py）。マスタにないブランドは自動で追加して表示する
-#   （2026-12-10 ユーザー判断）。category / name_slash / name_bracket / name_paren / name_pipe / name_square。未設定の店は読まない
+#   （2026-12-10 ユーザー判断）。category / name_slash / name_bracket / name_paren / name_pipe / name_square / name_season。未設定の店は読まない
 # brand_ignore: 読めてもブランドではない名前（店のオリジナル商品の名前など。自動で追加しない）
 settings:
   user_agent: "fashion-search-personal/0.1 (non-commercial; low-rate)"
@@ -43,11 +43,18 @@ shops:
   # 2026-12-10 ユーザー追加（対象ブランドの取扱をユーザーが確認済み）。robots.txt は他店と同じ（/cart/ と ?mode=srh だけ禁止）
   - {id: cm-chantilly2f, name: CHANTILLY-2F, url: "https://chantilly-2f.com/", condition: new, brand_from: [category],
      brand_ignore: [CHANTILLY-2F]}
-  - {id: cm-stripe, name: Stripe-inc, url: "https://stripe-inc.shop-pro.jp/", condition: new, brand_from: [name_pipe]}
+  # brand_ignore: 食器・ガラス器・家具の作家、コラボ・人名付きの表記、2文字で誤爆する名前（2026-12-10 点検）
+  - {id: cm-stripe, name: Stripe-inc, url: "https://stripe-inc.shop-pro.jp/", condition: new, brand_from: [name_pipe],
+     brand_ignore: [SHOKKI, studio prepa, "Shoji Morinaga 盛永省治", "WAKAWAKA ワカワカ", "櫟刀 匡允 / masamitsu kunugi",
+                    KO, "HIGH! STANDARD・BLACK PANTHER", "FRUIT OF THE LOOM × BLUE BLUE", "gym master × BLUE BLUE",
+                    "ULTRA HEAVY / 石川 顕さん"]}
   - {id: cm-jimscity, name: JIMS CITY, url: "https://jimscity.com/", condition: new, brand_from: [category],
      brand_ignore: [Indian Jewelry, Los Angels Times, The New York Times, So Young Magazine, Vintage Flower Vase]}
-  - {id: cm-eminent, name: eminent, url: "https://eminent-store.shop-pro.jp/", condition: new, brand_from: [name_square]}
-  # W-VISION: カテゴリは服の種類・商品名の書き方が揃っていないので、マスタのブランドだけ拾う
-  - {id: cm-wvision, name: W-VISION, url: "https://wvision.shop-pro.jp/", condition: new}
+  # eminent: 商品データの商品名は [ブランド] で始まらない（<title> だけ）。カテゴリ名がブランド
+  - {id: cm-eminent, name: eminent, url: "https://eminent-store.shop-pro.jp/", condition: new, brand_from: [category],
+     brand_ignore: ["etc..."]}
+  # W-VISION: カテゴリは服の種類。商品名の「ブランド（26FW）品名」から読む。シーズン表記のない商品は
+  #   追加されたブランド・マスタ（config/brands.yaml）との照合で拾う
+  - {id: cm-wvision, name: W-VISION, url: "https://wvision.shop-pro.jp/", condition: new, brand_from: [name_season]}
   # robots.txt が ClaudeBot・anthropic-ai などの AI 系クローラーにサイト全体を禁止（2026-12-10 確認）→ 取らない
   - {id: cm-radical, name: RADICAL, url: "https://radical-vintage.com/", enabled: false, condition: used}
