@@ -12,6 +12,7 @@ from typing import Any
 import psycopg
 
 from app.models.product import Product
+from app.origin import OTHER, load_origins
 
 MEASURE_FIELDS = (
     "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
@@ -48,6 +49,7 @@ def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
     color_families: list[str] | None = None,
     silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
+    origins: list[str] | None = None,
     measures: dict[str, tuple[float | None, float | None]],
 ) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
     """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
@@ -100,6 +102,22 @@ def _refinement_checks(
             known += " AND coalesce((p.product->'silhouette'->>'estimated')::boolean, true) = false"
         checks.append((f"({known}) AND p.product->'silhouette'->>'value' = ANY(%s)", known))
         args.append(list(silhouettes))
+    if origins:
+        # 生産国（複数はどれかに当たる）。other は検索のチップにない国（config/origin.yaml の
+        # facet でない国）。生産国が読めていない商品は判定不可
+        country = "p.product->'origin'->>'country'"
+        ors = []
+        if named := [o for o in origins if o != OTHER]:
+            ors.append(f"{country} = ANY(%s)")
+            args.append(named)
+        if OTHER in origins:
+            ors.append(f"NOT ({country} = ANY(%s))")
+            args.append([c.id for c in load_origins().facets()])
+        known = (
+            "coalesce(p.product->>'origin_status', 'unknown') = 'found' "
+            "AND jsonb_typeof(p.product->'origin') = 'object'"
+        )
+        checks.append((f"({known}) AND (" + " OR ".join(ors) + ")", known))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
         return checks, args, "NULL::text[]", []
@@ -249,6 +267,7 @@ class Repository:
         color_families: list[str] | None = None,
         silhouettes: list[str] | None = None,
         silhouette_estimated: bool = True,
+        origins: list[str] | None = None,
         measures: dict[str, tuple[float | None, float | None]] | None = None,
         verdict: str = "match",
         shop_id: str | None = None,
@@ -268,7 +287,7 @@ class Repository:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
         - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
-        - 抽出情報の条件（素材・生地・カラー・シルエット・実寸）は出品ごとに
+        - 抽出情報の条件（素材・生地・カラー・シルエット・生産国・実寸）は出品ごとに
           一致 / 判定不可 / 不一致 を全件に対して判定する。
           不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
         - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
@@ -370,6 +389,7 @@ class Repository:
             color_families=color_families,
             silhouettes=silhouettes,
             silhouette_estimated=silhouette_estimated,
+            origins=origins,
             measures=measures or {},
         )
         if silhouettes:

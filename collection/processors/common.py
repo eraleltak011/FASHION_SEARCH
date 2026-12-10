@@ -106,6 +106,8 @@ RULE_FILES = (
     "config/color_families.yaml",
     "app/silhouette.py",
     "config/silhouette.yaml",
+    "app/origin.py",
+    "config/origin.yaml",
 )
 
 

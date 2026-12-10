@@ -110,6 +110,18 @@ class Silhouette(BaseModel):
     estimated: bool
 
 
+class Origin(BaseModel):
+    """生産国（原産国）。config/origin.yaml の国だけ。生地・付属の産地は含めない。
+
+    読めなければ Product.origin は None（origin_status が not_found / unknown）。
+    ブランドの国などから推測しない。国の記載が2つ以上に分かれたときも決めない。
+    """
+
+    country: str  # 国の id（japan / china / ...）
+    label: str  # 表示名（日本）
+    evidence: Evidence
+
+
 class Product(BaseModel):
     source: str
     source_product_id: str | None = None
@@ -136,6 +148,9 @@ class Product(BaseModel):
     fabric_structure_status: ExtractionStatus = "unknown"
     measurements: list[Measurement] = Field(default_factory=list)
     measurements_status: ExtractionStatus = "unknown"
+    # 生産国（app/origin.py。商品名・キャッチコピー・説明文の記載から）
+    origin: Origin | None = None
+    origin_status: ExtractionStatus = "unknown"
     # パンツのシルエット（実寸・カテゴリの確定後に app/silhouette.py で付ける）
     silhouette: Silhouette | None = None
     shop: Shop | None = None

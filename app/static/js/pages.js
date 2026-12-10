@@ -623,12 +623,15 @@ async function renderProduct(source, id) {
   addAttr("素材・混率", (p.materials || []).map(formatMaterial).join("、"), "商品ページから読み取れませんでした");
   addAttr("生地", (p.fabric_structure || []).map((x) => FABRICS[x.name] || x.name).join("、"), "商品ページから読み取れませんでした");
   addAttr("カラー", [...new Set(p.colors || [])].join("、"));
+  // 生産国は商品名・説明文に記載があったときだけ（ブランドの国などから推測しない）
+  addAttr("生産国", p.origin ? p.origin.label : null, "商品ページから読み取れませんでした");
   addAttr("在庫", stock === true ? "在庫あり（商品全体）" : stock === false ? "在庫なし" : "不明");
   addAttr("JAN", p.jan_code);
 
   const evidences = [
     ...(p.materials || []).map((m) => ["素材", m.evidence]),
     ...(p.fabric_structure || []).map((x) => ["生地", x.evidence]),
+    ...(p.origin ? [["生産国", p.origin.evidence]] : []),
     ...(p.measurements || []).filter((m) => m.evidence).map((m) => [`実寸 ${m.size}`, m.evidence]),
   ];
   const fieldName = { api_field: "API項目", name: "商品名", headline: "キャッチコピー", description: "商品説明" };

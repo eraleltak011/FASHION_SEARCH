@@ -14,6 +14,7 @@ from app.normalize_extra import (
     model_from_name,
     sale_info,
 )
+from app.origin import apply_origin
 from app.providers.yahoo import YHit, to_product
 from app.silhouette import apply_silhouette
 
@@ -85,6 +86,7 @@ def build_product(
     p.fabric_structure, p.fabric_structure_status = ex.fabric_structure, ex.fabric_structure_status
     p.measurements, p.measurements_status = ex.measurements, ex.measurements_status
     p.model_number = ex.model_number
+    apply_origin(p, hit.name, hit.head_line, hit.description)
     p.sale = sale_info(hit.price, hit.price_label, hit.name)
     resolver = brand_resolver()
     brand_names = [b.name for b in [hit.brand, *hit.parent_brands] if b and b.name]

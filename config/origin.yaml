@@ -1,0 +1,225 @@
+# 生産国（原産国）の表記ゆれ辞書。商品名・キャッチコピー・説明文から app/origin.py で読む
+# 値を変えたら全件を機械加工し直す（RULE_FILES に入っている）
+#
+# - id: 保存・URL・API の値（origin=japan）
+# - label: 画面の表示名
+# - aliases: 本文の表記（全角・半角、英字の大文字・小文字は区別しない）。label は自動で入る
+# - facet: true の国は検索条件のチップに出す。それ以外の国は「その他」でまとめて絞る
+#   （在庫ありの商品で多い順。2026-12-11 実データで確認）
+# ここにない国の表記は読まない（推測しない）
+countries:
+  - id: japan
+    label: 日本
+    facet: true
+    aliases: [JAPAN, JPN, ジャパン, 国産]
+  - id: china
+    label: 中国
+    facet: true
+    aliases: [CHINA, 中華人民共和国, P.R.C., PRC, CN]
+  - id: vietnam
+    label: ベトナム
+    facet: true
+    aliases: [VIETNAM, VIET NAM]
+  - id: usa
+    label: アメリカ
+    facet: true
+    aliases: [USA, U.S.A., U.S.A, U.S., AMERICA, UNITED STATES, アメリカ合衆国, 米国]
+  - id: italy
+    label: イタリア
+    facet: true
+    aliases: [ITALY, ITALIA]
+  - id: portugal
+    label: ポルトガル
+    facet: true
+    aliases: [PORTUGAL]
+  - id: india
+    label: インド
+    facet: true
+    aliases: [INDIA]
+  - id: korea
+    label: 韓国
+    aliases: [KOREA, SOUTH KOREA, 大韓民国]
+  - id: taiwan
+    label: 台湾
+    aliases: [TAIWAN]
+  - id: hong_kong
+    label: 香港
+    aliases: [HONG KONG, HONGKONG]
+  - id: thailand
+    label: タイ
+    aliases: [THAILAND]
+  - id: indonesia
+    label: インドネシア
+    aliases: [INDONESIA]
+  - id: myanmar
+    label: ミャンマー
+    aliases: [MYANMAR]
+  - id: cambodia
+    label: カンボジア
+    aliases: [CAMBODIA]
+  - id: bangladesh
+    label: バングラデシュ
+    aliases: [BANGLADESH, バングラディシュ]
+  - id: laos
+    label: ラオス
+    aliases: [LAOS]
+  - id: philippines
+    label: フィリピン
+    aliases: [PHILIPPINES]
+  - id: malaysia
+    label: マレーシア
+    aliases: [MALAYSIA]
+  - id: sri_lanka
+    label: スリランカ
+    aliases: [SRI LANKA]
+  - id: pakistan
+    label: パキスタン
+    aliases: [PAKISTAN]
+  - id: nepal
+    label: ネパール
+    aliases: [NEPAL]
+  - id: mongolia
+    label: モンゴル
+    aliases: [MONGOLIA]
+  - id: turkey
+    label: トルコ
+    aliases: [TURKEY, TÜRKIYE, TURKIYE]
+  - id: uk
+    label: イギリス
+    aliases: [UK, U.K., UNITED KINGDOM, GREAT BRITAIN, ENGLAND, SCOTLAND, 英国, スコットランド, イングランド]
+  - id: ireland
+    label: アイルランド
+    aliases: [IRELAND]
+  - id: france
+    label: フランス
+    aliases: [FRANCE]
+  - id: spain
+    label: スペイン
+    aliases: [SPAIN]
+  - id: germany
+    label: ドイツ
+    aliases: [GERMANY]
+  - id: belgium
+    label: ベルギー
+    aliases: [BELGIUM]
+  - id: netherlands
+    label: オランダ
+    aliases: [NETHERLANDS, HOLLAND]
+  - id: switzerland
+    label: スイス
+    aliases: [SWITZERLAND]
+  - id: austria
+    label: オーストリア
+    aliases: [AUSTRIA]
+  - id: denmark
+    label: デンマーク
+    aliases: [DENMARK]
+  - id: sweden
+    label: スウェーデン
+    aliases: [SWEDEN]
+  - id: norway
+    label: ノルウェー
+    aliases: [NORWAY]
+  - id: finland
+    label: フィンランド
+    aliases: [FINLAND]
+  - id: poland
+    label: ポーランド
+    aliases: [POLAND]
+  - id: hungary
+    label: ハンガリー
+    aliases: [HUNGARY]
+  - id: czech
+    label: チェコ
+    aliases: [CZECH, CZECH REPUBLIC]
+  - id: romania
+    label: ルーマニア
+    aliases: [ROMANIA]
+  - id: bulgaria
+    label: ブルガリア
+    aliases: [BULGARIA]
+  - id: lithuania
+    label: リトアニア
+    aliases: [LITHUANIA]
+  - id: ukraine
+    label: ウクライナ
+    aliases: [UKRAINE]
+  - id: morocco
+    label: モロッコ
+    aliases: [MOROCCO]
+  - id: tunisia
+    label: チュニジア
+    aliases: [TUNISIA]
+  - id: egypt
+    label: エジプト
+    aliases: [EGYPT]
+  - id: madagascar
+    label: マダガスカル
+    aliases: [MADAGASCAR]
+  - id: canada
+    label: カナダ
+    aliases: [CANADA]
+  - id: mexico
+    label: メキシコ
+    aliases: [MEXICO]
+  - id: peru
+    label: ペルー
+    aliases: [PERU]
+  - id: colombia
+    label: コロンビア
+    aliases: [COLOMBIA]
+  - id: guatemala
+    label: グアテマラ
+    aliases: [GUATEMALA]
+  - id: brazil
+    label: ブラジル
+    aliases: [BRAZIL]
+  - id: honduras
+    label: ホンジュラス
+    aliases: [HONDURAS]
+  - id: el_salvador
+    label: エルサルバドル
+    aliases: [EL SALVADOR]
+  - id: nicaragua
+    label: ニカラグア
+    aliases: [NICARAGUA]
+  - id: moldova
+    label: モルドバ
+    aliases: [MOLDOVA]
+  - id: slovakia
+    label: スロバキア
+    aliases: [SLOVAKIA]
+  - id: estonia
+    label: エストニア
+    aliases: [ESTONIA]
+  - id: greece
+    label: ギリシャ
+    aliases: [GREECE]
+  - id: macau
+    label: マカオ
+    aliases: [MACAU, MACAO]
+  - id: australia
+    label: オーストラリア
+    aliases: [AUSTRALIA]
+  - id: new_zealand
+    label: ニュージーランド
+    aliases: [NEW ZEALAND]
+
+# 生産国の項目名（この直後の国を読む。「生産国：MADE IN JAPAN」も読む）。長いものから当てる
+labels: [生産国, 原産国, 製造国, 原産地, 生産地, 製造地, 製造, 生産, 原産, COUNTRY OF ORIGIN, COUNTRY, ORIGIN]
+
+# 生地・付属の産地の目印（生産国にしない）
+# part_labels: 生地・付属を指す項目名。part_words: 素材・部位の語（part_labels も含めて使う）
+# 次のどれかに当たれば読まない
+# - 項目名の直前に part_words がくっついている: 「生地原産国: イタリア」「ウール原産国: NZ」
+# - 「X製」「MADE IN X」の直前の語が part_labels そのもの（「生地 日本製」「fabric Made in BELGIUM」）
+#   または part_labels ＋「は・も・の・が」（「生地は日本製」）
+# - 直前の語が part_words を含み、コロンで区切られている: 「生地: 日本製」「デニム：日本製」
+#   空白までの同じ語の中に「part_words…:」がある: 「ソール:合成ゴム(イタリア製」
+# 商品名の語（「サンプル デニム 日本製」「ダウン 日本製」）は対象外（コロンがないため）
+part_labels: [生地, 素材, 原料, 原反, 糸, 表地, 裏地, 付属, 付属品, 規格, FABRIC, FABRICS, CLOTH, TEXTILE, YARN, MATERIAL, MATERIALS]
+part_words: [綿花, ウール, メリノ, カシミヤ, コットン, リネン, 中綿, ダウン, 羽毛, 革, レザー, ボタン, ソール, 底材, アッパー, ファスナー, ジッパー, 金具, パーツ, デニム, 織り, 染め, WOOL, LEATHER, DENIM, BUTTON, BUTTONS, SOLE, OUTSOLE, UPPER, ZIP, ZIPPER]
+
+# 「MADE IN X」の直後にあれば生産国にしない（ブランド・お店の説明。例: 「Made in USAらしい質実剛健な作り」
+# 「当時はMADE IN USAのソックスだけを販売」）。「の」が続くものは商品のことか分からないので読まない
+made_in_ignore_after: [らしい, にこだわ, ならでは, を貫, の]

@@ -34,6 +34,8 @@ from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.models.product import Product
 from app.providers.yahoo import YahooShoppingProvider
+from app.origin import OTHER as ORIGIN_OTHER
+from app.origin import load_origins
 from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository, product_key
@@ -254,11 +256,22 @@ class ColorOption(BaseModel):
     swatch: str  # 色見本（CSS の背景）
 
 
+class OriginOption(BaseModel):
+    id: str  # URL・API の origin の値（japan / other）
+    label: str  # 画面の表示名（日本 / その他）
+
+
 class Options(BaseModel):
     groups: dict[str, str]
     brands: list[BrandOption]
     shops: list[ShopOption]
     colors: list[ColorOption] = []  # 色の系統（config/color_families.yaml）
+    origins: list[OriginOption] = []  # 生産国（config/origin.yaml の facet の国 ＋ その他）
+
+
+def origin_options() -> list[OriginOption]:
+    facets = [OriginOption(id=c.id, label=c.label) for c in load_origins().facets()]
+    return [*facets, OriginOption(id=ORIGIN_OTHER, label="その他")]
 
 
 @app.get("/api/options", response_model=Options)
@@ -300,6 +313,7 @@ def options() -> Options:
             ColorOption(id=f.id, name=f.name, label=f.label, swatch=f.swatch)
             for f in load_colors().families
         ],
+        origins=origin_options(),
     )
 
 
@@ -467,6 +481,16 @@ def api_search(
         default=True,
         description="シルエットの推定（裾幅の実寸がなく商品名・わたり幅で決めたもの）を含めるか",
     ),
+    origin: Annotated[
+        list[str] | None,
+        Query(
+            max_length=200,
+            description=(
+                "生産国（japan / china / ... / other。カンマ区切り・複数指定可。どれかに当たる商品。"
+                "other は選択肢にない国）"
+            ),
+        ),
+    ] = None,
     verdict: Literal["match", "unknown"] = Query(
         default="match", description="match=条件に一致 / unknown=情報がなく判定できない商品"
     ),
@@ -503,6 +527,13 @@ def api_search(
     for v in silhouettes:
         if v not in SILHOUETTES:
             raise HTTPException(400, f"不明なシルエットです: {v[:20]}")
+    origins = list(
+        dict.fromkeys(v.strip() for raw in origin or [] for v in raw.split(",") if v.strip())
+    )
+    allowed_origins = {o.id for o in origin_options()}
+    for v in origins:
+        if v not in allowed_origins:
+            raise HTTPException(400, f"不明な生産国です: {v[:20]}")
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
@@ -522,6 +553,7 @@ def api_search(
             color_families=families,
             silhouettes=silhouettes,
             silhouette_estimated=silhouette_estimated,
+            origins=origins,
             measures=measures,
             verdict=verdict,
             shop_id=seller_id,

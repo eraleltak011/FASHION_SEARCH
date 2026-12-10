@@ -90,6 +90,10 @@ app/
 - 検索: `/api/search?silhouette=straight,wide`（どれかに当たる）。`silhouette_estimated=false` で推定を一致にしない（判定不可の側に出す）。シルエットのない商品は判定不可
 - 設定を変えると加工ルールのバージョンが変わり、次の `process` で全件を加工し直す
 
+## 生産国（2026-12-11 追加）
+- 商品名・キャッチコピー・説明文（商品詳細を含む）の「生産国：日本」「MADE IN JAPAN」「日本製」を `app/origin.py` で読み、product JSON の `origin: {country, label, evidence}` と `origin_status` に入れる（国の辞書・検索に出す国は `config/origin.yaml`、RULE_FILES に入っている）。生地・付属の産地（「生地: 日本製」）やブランドの国からは決めない。国が2つ以上に分かれたら決めない
+- 検索: `/api/search?origin=japan,other`（どれかに当たる。other は選択肢にない国）。生産国が読めない商品は判定不可
+
 ## 独自カテゴリ（2026-12-10 追加）
 - 定義: `config/category_master.yaml`（カテゴリ階層・変換ルール）。取得元のカテゴリ体系には準拠しない
 - 変換: 取り込み時（`app/normalize.py` → `app/category_master.py`）

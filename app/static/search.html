@@ -112,7 +112,7 @@
           </section>
 
           <section class="filter-section" aria-labelledby="fs-material">
-            <h3 id="fs-material">素材・生地・カラー</h3>
+            <h3 id="fs-material">素材・生地・カラー・生産国</h3>
             <div class="field-grid">
               <label class="field"><span>素材</span>
                 <select name="material" id="material-select"><option value="">指定なし</option></select>
@@ -124,6 +124,10 @@
             <fieldset class="color-filter" id="color-field" hidden>
               <legend>カラー（複数選ぶと、どれかの色がある商品）</legend>
               <div class="color-chips" id="color-chips"></div>
+            </fieldset>
+            <fieldset class="color-filter" id="origin-field" hidden>
+              <legend>生産国（複数選ぶと、どれかに当たる商品。説明文に記載があるものだけ）</legend>
+              <div class="check-list" id="origin-chips"></div>
             </fieldset>
           </section>
 
