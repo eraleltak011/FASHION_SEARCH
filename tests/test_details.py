@@ -142,6 +142,11 @@ def test_details_fill_measurements_and_sizes(db, cdb):
 
     # 取得済み（found / not_found とも）は refetch_days までは対象にしない
     assert cdb.detail_targets([], 100, 5)[0] == 0
+    # refetch_days 0（既定）は、どれだけ日がたっても取り直さない
+    with cdb.connect() as conn:
+        conn.execute("UPDATE item_details SET fetched_at = now() - interval '400 days'")
+    assert cdb.detail_targets([], 100, 0)[0] == 0
+    assert cdb.detail_targets([], 100, 5)[0] == 2
     # 同じ文章を取り直しても加工し直さない
     again = DetailCollector(cdb, fake).collect([("yahoo", "shop-a_shop-a_p1", "shop-a_p1")])
     assert again.changed == 0

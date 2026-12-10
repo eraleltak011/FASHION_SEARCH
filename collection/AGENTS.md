@@ -47,7 +47,7 @@ docker compose run --rm app python -m collection details --dry-run   # API を�
 docker compose run --rm app python -m collection details             # 取得 → 変わった商品だけ加工し直す
 ```
 - 対象: 掲載中で実寸が取れていない、`details.categories`（既定 pants）の商品。取って
-  `details.refetch_days`（5日）たったものは取り直す。20件で1リクエスト・最低3秒間隔・直列。
+  一度取った詳細は取り直さない（`details.refetch_days: 0`。2026-12-11 ユーザー判断）。20件で1リクエスト・最低3秒間隔・直列。
 - 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit）と
   `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく自動では消さない。
 - 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`

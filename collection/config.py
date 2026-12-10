@@ -139,7 +139,7 @@ class CollectionConfig:
     # 商品詳細（itemLookup）: 対象の独自カテゴリ（空なら全部）・1回の最大件数・取り直す日数
     detail_categories: tuple[str, ...] = ("pants",)
     detail_max_items: int = 2000
-    detail_refetch_days: float = 5.0
+    detail_refetch_days: float = 0.0  # 0 = 取り直さない
 
     def shop(self, seller_id: str) -> ShopPolicy | None:
         return next((s for s in self.shops if s.seller_id == seller_id), None)
@@ -304,5 +304,5 @@ def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
         shops=tuple(shops),
         detail_categories=tuple(str(c) for c in details.get("categories") or ()),
         detail_max_items=max(1, int(details.get("max_items", 2000))),
-        detail_refetch_days=float(details.get("refetch_days", 5)),
+        detail_refetch_days=float(details.get("refetch_days", 0)),
     )

@@ -40,7 +40,7 @@ publish:
 details:
   categories: [outer, tops, pants, onepiece]  # 独自カテゴリ（category_master.yaml の id）。空 [] なら全部
   max_items: 10000      # 1回の実行で取る最大件数（20件で1リクエスト・最低3秒間隔 → 1万件で約25分）
-  refetch_days: 5       # 取ってからこの日数で取り直す（在庫も新しくする）
+  refetch_days: 0       # 0 = 取り直さない（2026-12-11 ユーザー判断: 保持期限の規約はないので不要。在庫は一覧で分かる）
 
 # LLM の作業（python -m collection review）
 review:
