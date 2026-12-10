@@ -73,6 +73,11 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="fashion-search (Phase 0)", lifespan=lifespan)
+
+# デバッグ用の商品一覧の API（/api/debug/shops。DB を読むだけ。画面は /debug/shops）
+from app.debug import router as debug_router  # noqa: E402
+
+app.include_router(debug_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -188,6 +193,18 @@ def page_simple() -> FileResponse:
 @app.get("/shops/{slug}", include_in_schema=False)
 @app.get("/products/{slug}", include_in_schema=False)  # 以前の URL（JS で /products/yahoo/... へ）
 def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
+    return _page("page.html")
+
+
+@app.get("/debug/shops", include_in_schema=False)
+def page_debug_shops() -> FileResponse:
+    return _page("page.html")
+
+
+@app.get("/debug/shops/{source}/{shop_id}", include_in_schema=False)
+def page_debug_shop(
+    source: str = PathParam(max_length=32), shop_id: str = PathParam(max_length=100)
+) -> FileResponse:
     return _page("page.html")
 
 

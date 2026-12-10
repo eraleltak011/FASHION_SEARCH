@@ -387,6 +387,91 @@ async function renderShop(id) {
   if (s.sale_count) productSection(sale, `${q}&in_stock=true&condition=new&grouped=true&sale=price&sort=-discount&results=12`, { rail: true, basis: true });
 }
 
+// ---------------------------------------------------------------- デバッグ（ショップ別の全商品）
+// 取った商品を、掲載・非掲載（理由）・カテゴリ・在庫つきで並べる。/api/debug/*（DB だけ）
+const DEBUG_STATUS = { all: "すべて", shown: "画面に出る", published: "掲載", unpublished: "非掲載", unprocessed: "未加工" };
+const DEBUG_STOCK = { all: "在庫: すべて", in: "在庫あり", out: "売り切れ", unknown: "在庫不明" };
+const num = (n) => n.toLocaleString();
+
+async function renderDebugShops() {
+  setTitle("デバッグ: ショップ別の商品");
+  root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
+  let shops;
+  try { shops = await getJSON("/api/debug/shops"); } catch (e) { loadingFailed(e, renderDebugShops); return; }
+  const cols = [["取得", "raw"], ["在庫あり", "in_stock"], ["掲載", "published"], ["画面に出る", "shown"],
+    ["ブランド外", "not_master_brand"], ["雑貨", "non_wear"], ["その他の非掲載", "other_unpublished"], ["未加工", "unprocessed"]];
+  const href = (s) => `/debug/shops/${encodeURIComponent(s.source)}/${encodeURIComponent(s.shop_id)}`;
+  const table = el("table", { class: "debug-table" },
+    el("thead", {}, el("tr", {}, el("th", {}, "取得元"), el("th", {}, "ショップ"),
+      ...cols.map(([t]) => el("th", { class: "num" }, t)), el("th", {}, "最終取得"))),
+    el("tbody", {}, ...shops.map((s) => el("tr", {},
+      el("td", {}, s.source),
+      el("td", {}, el("a", { href: href(s) }, s.shop_id), s.name ? el("span", { class: "debug-mute" }, ` ${s.name}`) : null),
+      ...cols.map(([, k]) => el("td", { class: "num" }, num(s[k]))),
+      el("td", {}, fmtDate(s.fetched_at))))));
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "ショップ別の商品")),
+    el("p", { class: "hint" }, "「画面に出る」= 掲載かつ在庫あり（売り切れ・在庫不明は検索に出さない）。「ブランド外」= ブランドが読めない・マスタにない。"),
+    el("div", { class: "debug-scroll" }, table)));
+}
+
+async function renderDebugShop(source, shopId) {
+  setTitle(`デバッグ: ${shopId}`);
+  const params = new URLSearchParams(location.search);
+  root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
+  let d;
+  try { d = await getJSON(`/api/debug/shops/${encodeURIComponent(source)}/${encodeURIComponent(shopId)}?${params}`); }
+  catch (e) { loadingFailed(e, () => renderDebugShop(source, shopId)); return; }
+  const link = (changes) => {
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) { if (v === null || v === "" || v === "all") p.delete(k); else p.set(k, v); }
+    if (!("page" in changes)) p.delete("page");
+    const qs = p.toString();
+    return `${location.pathname}${qs ? `?${qs}` : ""}`;
+  };
+  const chips = (key, items) => el("ul", { class: "chip-list" },
+    el("li", {}, el("a", { class: `chip ${params.get(key) ? "" : "is-active"}`, href: link({ [key]: null }) }, "すべて")),
+    ...items.map(([v, label]) => el("li", {}, el("a", { class: `chip ${params.get(key) === v ? "is-active" : ""}`, href: link({ [key]: v }) }, label))));
+  const cur = params.get("status") || "all";
+  const status = el("ul", { class: "chip-list" }, ...Object.entries(DEBUG_STATUS).map(([k, v]) =>
+    el("li", {}, el("a", { class: `chip ${cur === k ? "is-active" : ""}`, href: link({ status: k }) }, v))));
+  const q = el("input", { type: "search", class: "page-search", name: "q", value: params.get("q") || "", placeholder: "商品名・ブランドで絞る" });
+  const stock = el("select", { name: "stock" }, ...Object.entries(DEBUG_STOCK).map(([k, v]) =>
+    el("option", { value: k, selected: (params.get("stock") || "all") === k }, v)));
+  const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); location.href = link({ q: q.value.trim(), stock: stock.value }); } },
+    q, stock, el("button", { class: "btn btn-outline", type: "submit" }, "絞る"));
+  const nav = () => el("p", { class: "debug-nav" }, `${num(d.total)}件（${d.page}/${d.pages}ページ） `,
+    d.page > 1 ? el("a", { href: link({ page: d.page - 1 }) }, "← 前") : null, " ",
+    d.page < d.pages ? el("a", { href: link({ page: d.page + 1 }) }, "次 →") : null);
+  const stockText = (v) => (v === true ? "在庫あり" : v === false ? el("span", { class: "debug-ng" }, "売り切れ") : el("span", { class: "debug-mute" }, "不明"));
+  const pubText = (it) => (it.publish === null ? el("span", { class: "debug-mute" }, "未加工")
+    : it.publish ? el("span", { class: "debug-ok" }, "掲載") : el("span", { class: "debug-ng" }, `非掲載: ${it.publish_reason || "?"}`));
+  const two = (a, b) => [a || "", el("br"), el("span", { class: "debug-mute" }, b || "")];
+  const rows = d.items.map((it) => el("tr", {},
+    el("td", {}, it.image_url && isHttps(it.image_url) ? el("img", { class: "debug-thumb", src: it.image_url, loading: "lazy", alt: "" }) : null),
+    el("td", {}, ...two(it.name, it.product_id)),
+    el("td", {}, ...two(it.master_brand, it.brand_name)),
+    el("td", {}, ...two(it.category, it.matched_by)),
+    el("td", {}, it.shop_category || ""),
+    el("td", { class: "num" }, typeof it.price === "number" ? yen(it.price) : ""),
+    el("td", {}, stockText(it.in_stock)),
+    el("td", {}, pubText(it)),
+    el("td", {}, it.publish ? el("a", { href: `/products/${encodeURIComponent(source)}/${encodeURIComponent(it.product_id)}` }, "画面") : null, " ",
+      it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null)));
+  const head = ["", "商品名 / ID", "マスタのブランド / 取得元のブランド", "独自カテゴリ / 判定", "店のカテゴリ", "価格", "在庫", "掲載", ""];
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    breadcrumb(["デバッグ", "/debug/shops"], [`${source} / ${shopId}`]),
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, shopId)),
+    status,
+    d.reasons.length ? chips("reason", d.reasons.map((r) => [r.value, `${r.value} ${num(r.count)}`])) : null,
+    d.categories.length ? chips("category", d.categories.map((c) => [c.value, `${c.value} ${num(c.count)}`])) : null,
+    form, nav(),
+    el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
+      el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i === 5 ? "num" : null }, h)))),
+      el("tbody", {}, ...rows))),
+    nav()));
+}
+
 // ---------------------------------------------------------------- 商品詳細
 function formatMaterial(m) {
   const name = MATERIALS[m.material] || m.material;
@@ -695,6 +780,8 @@ function route() {
   if ((m = path.match(/^\/products\/([A-Za-z0-9_-]+)$/))) { location.replace(`/products/yahoo/${encodeURIComponent(m[1])}${location.search}`); return null; }
   if (path === "/sale") return renderSale();
   if (path === "/favorites") return renderFavorites();
+  if (path === "/debug/shops") return renderDebugShops();
+  if ((m = path.match(/^\/debug\/shops\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_.-]+)$/))) return renderDebugShop(m[1], m[2]);
   return notFound("ページ", ["ホームへ", "/"]);
 }
 
