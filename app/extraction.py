@@ -616,14 +616,17 @@ def extract_measurements(text: str, field: SourceField) -> tuple[list[Measuremen
 
 
 def _hem_from_circumference(m: Measurement) -> None:
-    """裾周り（一周の長さ）は2で割って裾幅（平置き）にする（2026-12-11 ユーザー判断）。
-
-    注記を hem_width_cm:from_circumference にして、換算した値だと分かるようにする。
+    """裾周り・もも周り（一周の長さ）は2で割って裾幅・わたり幅（平置き）にする
+    （2026-12-11 ユーザー判断）。注記を <項目>:from_circumference にして、
+    換算した値と分かるようにする。
+    ウエストは一周で書くのが普通なのでそのまま。
     """
-    note = "hem_width_cm:circumference"
-    if m.hem_width_cm is not None and note in m.notes:
-        m.hem_width_cm = round(m.hem_width_cm / 2, 1)
-        m.notes = [n for n in m.notes if n != note] + ["hem_width_cm:from_circumference"]
+    for f in ("hem_width_cm", "thigh_width_cm"):
+        note = f"{f}:circumference"
+        v = getattr(m, f)
+        if v is not None and note in m.notes:
+            setattr(m, f, round(v / 2, 1))
+            m.notes = [n for n in m.notes if n != note] + [f"{f}:from_circumference"]
 
 
 def extract_labeled(text: str, field: SourceField) -> tuple[list[Measurement], bool]:

@@ -392,7 +392,8 @@ def test_measurements_circumference_and_range_notes():
     ms, _ = extract_measurements(text, "description")
     assert ms[0].waist_cm == 60
     assert "waist_cm:range 60-80" in ms[0].notes
-    assert "thigh_width_cm:circumference" in ms[0].notes
+    # わたり(ぐるり)70cm は一周なので2で割る（2026-12-11 ユーザー判断）
+    assert ms[0].thigh_width_cm == 35 and "thigh_width_cm:from_circumference" in ms[0].notes
 
 
 def test_size_list_without_measurements_is_ignored():
