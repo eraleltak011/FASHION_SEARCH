@@ -243,6 +243,11 @@ def test_model_in_name_matching_two_models_is_not_merged():
 def test_generic_words_are_not_model_tokens():
     assert name_model_tokens("TYPE1 6PANEL CAP 9THIRTY SALE30 760FP 5POCKET LEVEL7") == set()
     assert name_model_tokens("FICTION WORKS FX-66142 TYPE2") == {"FX66142"}
+    # 年数・年代・軍の規格名・契約番号・店名は型番にしない
+    assert (
+        name_model_tokens("2YEAR 1920S 1945MODEL MIL-838D MIL-J-7823 M-1943 No.W535 CA4LA") == set()
+    )
+    assert name_model_tokens("LOT801 S806XX BR80593") == {"LOT801", "S806XX", "BR80593"}
 
 
 def test_token_used_by_many_brands_is_not_a_model():
