@@ -161,7 +161,8 @@ def test_rate_limit_stops_details(db, cdb):
 
 def test_review_shares_only_measurement_text(db, cdb):
     # 実寸の値はあるが機械では読めない書き方 → 判断待ち（review）
-    caption = "ウエスト：S 76 / M 82 / L 88<br>ワタリ：S 36 / M 37.5 / L 39"
+    # （項目ごとにサイズの並びが違うので、機械では読まない）
+    caption = "ウエスト：S 76 / M 82 / L 88<br>ワタリ：L 39 / S 36 / M 37.5"
     upsert(cdb, [hit("p1", name="ALPHA パンツ", desc="")], T0)
     Processor(cdb, make_cfg(), masters=MASTERS).run()
     DetailCollector(cdb, FakeLookup({"shop-a_p1": lookup_hit("shop-a_p1", caption)})).collect(
