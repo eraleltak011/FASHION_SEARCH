@@ -295,3 +295,12 @@ def test_gender_fallback_for_items_without_source_gender():
     # 取得元のカテゴリで性別が決まる商品（Yahoo!）は変えない
     assert g("ワンピース", genres=["ワンピース", "メンズファッション"], ids=[2495])[0] == "men"
     assert g("ユニセックス ワンピース")[0] == "unisex"
+
+
+def test_sweater_is_not_tagged_as_sweat():
+    """SWEATER の中の SWEAT でスウェットを足さない（SWEAT SHIRT は従来どおり）。"""
+    m = get_master()
+    knit = classify(m, ["ニット、セーター"], "MOHAIR CREW NECK SWEATER")
+    assert knit.primary.id == "knit" and "sweat" not in knit.ids
+    sweat = classify(m, ["ニット、セーター"], "SWEAT SHIRT KNIT")
+    assert "sweat" in sweat.ids

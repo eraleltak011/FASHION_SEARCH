@@ -49,6 +49,7 @@ class Node:
 class GenreRule:
     category: str
     patterns: tuple[str, ...]
+    ignore: tuple[str, ...] = ()  # name_fallback: 先に商品名から消す語
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,12 @@ class KeywordRule:
     within: str
     keywords: tuple[str, ...]
     refine_only: bool = False
+    ignore: tuple[str, ...] = ()  # 先に商品名から消す語（sweat の規則で SWEATER を消す）
+
+    def hit(self, name: str) -> str | None:
+        for w in self.ignore:
+            name = name.replace(w, " ")
+        return next((k for k in self.keywords if k in name), None)
 
 
 @dataclass
@@ -133,13 +140,18 @@ class CategoryMaster:
                 r["within"],
                 tuple(norm(k) for k in r["keywords"]),
                 bool(r.get("refine_only", False)),
+                tuple(norm(k) for k in r.get("ignore", [])),
             )
             for r in doc.get("keyword_rules", [])
         ]
         nf = doc.get("name_fallback") or {}
         self.name_fallback_genres = tuple(norm(p) for p in nf.get("genres", []))
         self.name_fallback_rules = [
-            GenreRule(r["category"], tuple(norm(k) for k in r["keywords"]))
+            GenreRule(
+                r["category"],
+                tuple(norm(k) for k in r["keywords"]),
+                tuple(norm(k) for k in r.get("ignore", [])),
+            )
             for r in nf.get("rules", [])
         ]
         ng = doc.get("no_genre") or {}
@@ -276,7 +288,7 @@ class CategoryMaster:
             for rule in self.keyword_rules:
                 if rule.within != group or (rule.refine_only and not generic):
                     continue
-                hit = next((k for k in rule.keywords if k in name), None)
+                hit = rule.hit(name)
                 if hit and rule.category not in (c for c, _ in keyword_ids):
                     keyword_ids.append((rule.category, hit))
             if keyword_ids and generic:
@@ -388,7 +400,10 @@ class CategoryMaster:
         """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""
         if any(p in norm(g) for g in genre_names for p in self.name_fallback_genres):
             for rule in self.name_fallback_rules:
-                if hit := next((k for k in rule.patterns if k in name), None):
+                n = name
+                for w in rule.ignore:
+                    n = n.replace(w, " ")
+                if hit := next((k for k in rule.patterns if k in n), None):
                     return rule.category, f"name_fallback:{hit}"
         return FALLBACK_ID, "fallback"
 

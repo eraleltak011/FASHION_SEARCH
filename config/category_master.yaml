@@ -135,7 +135,7 @@ keyword_rules:
   - {category: tapered, within: pants, keywords: [テーパード, tapered]}
   - {category: shorts, within: pants, keywords: [ショーツ, ショートパンツ, ハーフパンツ, shorts]}
   - {category: hoodie, within: tops, keywords: [パーカー, フーディ, hoodie]}
-  - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー]}
+  - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー], ignore: [sweater]}  # SWEATER はニット
   - {category: cardigan, within: tops, keywords: [カーディガン, cardigan]}
   - {category: mountain, within: outer, keywords: [マウンテンパーカー, シェルジャケット, mountain parka]}
   - {category: down, within: outer, keywords: [ダウン, down jacket, 中綿]}
@@ -158,7 +158,7 @@ name_fallback:
     - {category: mountain, keywords: [マウンテンパーカー, シェルジャケット, レインジャケット, mountain parka]}
     - {category: jacket, keywords: [ジャケット, ブルゾン, アノラック, jacket, anorak]}
     - {category: hoodie, keywords: [パーカー, フーディ, hoodie]}
-    - {category: sweat, keywords: [スウェット, トレーナー, sweat]}
+    - {category: sweat, keywords: [スウェット, トレーナー, sweat], ignore: [sweater]}
     - {category: tshirt, keywords: [tシャツ, ティーシャツ, ロンt, カットソー, タンクトップ, t-shirt]}
     - {category: polo, keywords: [ポロシャツ, polo shirt]}
     - {category: shirt, keywords: [シャツ, shirt]}
