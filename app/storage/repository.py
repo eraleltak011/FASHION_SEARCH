@@ -149,6 +149,8 @@ def _refinement_checks(
         known = (
             "coalesce(p.product->>'variants_status', 'unknown') = 'found' "
             "AND jsonb_path_exists(p.product, '$.variants[*] ? (@.size != null)')"
+            # 一覧では在庫ありなのに、保存した詳細では全サイズ在庫なし（詳細が古い）→ 判定不可
+            " AND jsonb_array_length(coalesce(p.product->'stock_sizes', '[]'::jsonb)) > 0"
         )
         checks.append(
             (

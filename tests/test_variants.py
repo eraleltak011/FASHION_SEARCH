@@ -271,14 +271,18 @@ def test_search_stock_size(monkeypatch, db):
     _insert(db, "color_only", variants=_variants(("黒", None, True)), variants_status="found",
             stock_sizes=[], stock_colors=["黒"])  # fmt: skip
     _insert(db, "no_data")  # 色×サイズの在庫が取れていない（商品全体は在庫あり）→ 判定不可
+    # 一覧では在庫ありなのに、保存した詳細では全サイズ在庫なし（詳細が古い）→ 判定不可
+    _insert(db, "stale", variants=_variants(("黒", "M", False)), variants_status="found",
+            stock_sizes=[])  # fmt: skip
     ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
 
     r = db.search_products(stock_sizes=["M"], grouped=False)
     assert ids(r) == ["ml"]
-    assert r.counts == {"match": 1, "unknown": 2}  # s_only は不一致（M は在庫なし）
+    assert r.counts == {"match": 1, "unknown": 3}  # s_only は不一致（M は在庫なし）
     assert ids(db.search_products(stock_sizes=["M"], grouped=False, verdict="unknown")) == [
         "color_only",
         "no_data",
+        "stale",
     ]
     assert ids(db.search_products(stock_sizes=["S", "L"], grouped=False)) == ["ml", "s_only"]
 
