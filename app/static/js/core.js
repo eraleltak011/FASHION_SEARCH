@@ -169,6 +169,47 @@ export function sendJSON(method, url, body) {
   return getJSON(url, undefined, init);
 }
 
+// ---------------------------------------------------------------- 非表示ブランド
+// お気に入りと同じように、どのページからも追加・解除できる。保存先はサーバー（hidden_brands）。
+// 追加した時点で検索・一覧から消え、解除するとすぐ戻る（商品は消していない）
+export const hiddenBrands = {
+  list: () => getJSON("/api/hidden-brands"),
+  hide: (name) => sendJSON("POST", "/api/hidden-brands", { name }),
+  async unhide(name) {
+    try {
+      await sendJSON("DELETE", `/api/hidden-brands?name=${encodeURIComponent(name)}`);
+    } catch (e) {
+      if (e.status !== 404) throw e;  // すでに解除済みなら成功と同じ
+    }
+  },
+};
+
+export function hideBrandButton(name, onClick, cls = "hide-brand-btn") {
+  return el("button", {
+    type: "button", class: cls, "aria-label": `${name} をブランド非表示にする`,
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); onClick(name); },
+  }, "ブランド非表示");
+}
+
+// 画面下のお知らせ（「元に戻す」などの操作を1つ付けられる）
+let toastTimer = 0;
+export function showToast(message, action = null) {
+  let box = $("#toast");
+  if (!box) {
+    box = el("div", { class: "toast", id: "toast", role: "status", "aria-live": "polite" });
+    document.body.append(box);
+  }
+  box.replaceChildren(el("span", {}, message));
+  if (action) {
+    box.append(el("button", {
+      type: "button", class: "link-btn", onclick: () => { box.hidden = true; action.run(); },
+    }, action.label));
+  }
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 8000);
+}
+
 // ---------------------------------------------------------------- 商品の表示部品
 // Yahoo!ショッピングの画像URLは /i/<サイズ記号>/... で、記号を変えると別サイズになる
 // （2026-12-10 実測: g=146px, j=300px, l=600px。仕様書には記載なし）。保存済みのURLから大きい画像を表示する。
@@ -286,10 +327,7 @@ export function productCard(p, opts = {}) {
   const tags = mainTags(p);
   card.append(media, el("div", { class: "card-body" },
     el("p", { class: "card-brand" }, brandNode, opts.onHideBrand && p.master_brand
-      ? el("button", {
-        type: "button", class: "card-hide-btn", "aria-label": `${p.master_brand} を非表示にする`,
-        title: "このブランドを非表示にする", onclick: () => opts.onHideBrand(p.master_brand),
-      }, "非表示")
+      ? hideBrandButton(p.master_brand, opts.onHideBrand, "card-hide-btn")
       : null),
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),

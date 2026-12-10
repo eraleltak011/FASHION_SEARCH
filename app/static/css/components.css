@@ -197,10 +197,15 @@ dialog::backdrop { background: var(--c-overlay); }
 .evidence ul { margin: 6px 0 0; padding-left: 1.2em; font-size: var(--fs-xs); color: var(--c-muted); overflow-wrap: anywhere; }
 /* 非表示ブランド（ブランド選択の「非表示」・「非表示中」タブ） */
 .brand-hide-btn { flex: none; color: var(--c-muted); padding: 4px var(--sp-2); }
+.hide-brand-btn {
+  flex: none; border: 0; background: none; cursor: pointer; padding: 4px var(--sp-2); min-height: 32px;
+  color: var(--c-muted); font-size: var(--fs-xs); white-space: nowrap;
+}
+.hide-brand-btn:hover { color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; }
 .hidden-brand-name { min-height: 52px; justify-content: center; }
 .card-brand { display: flex; align-items: baseline; gap: var(--sp-2); }
 .card-hide-btn {
-  margin-left: auto; flex: none; border: 0; background: none; padding: 2px 0; cursor: pointer;
+  margin-left: auto; white-space: nowrap; flex: none; border: 0; background: none; padding: 2px 0; cursor: pointer;
   color: var(--c-muted); font-size: var(--fs-xs); font-weight: 400; letter-spacing: 0; text-transform: none;
 }
 .card-hide-btn:hover { color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; }

@@ -4,7 +4,8 @@
 import {
   productList, productKey, $, $$, el, icon, getJSON, yen, fmtDate, ageText, norm, debounce, fav, store, isHttps,
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
-  notice, emptyState, favStar, initChrome, refreshFavButtons, MATERIALS, FABRICS, TABLE_COLUMNS,
+  notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons,
+  MATERIALS, FABRICS, TABLE_COLUMNS,
   PLATFORM, SALE_BASIS,
 } from "./core.js";
 
@@ -159,12 +160,35 @@ function initialOf(name) {
 async function renderBrands() {
   setTitle("ブランド一覧");
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "grid" }, ...skeletonCards(6))));
-  let brands, tagNames;
+  let brands, tagNames, hidden;
   try {
-    const [list, home] = await Promise.all([getJSON("/api/brands"), getJSON("/api/options")]);
+    const [list, home, hiddenList] = await Promise.all([
+      getJSON("/api/brands"), getJSON("/api/options"), hiddenBrands.list().catch(() => []),
+    ]);
     brands = list;
     tagNames = home.groups || {};
+    hidden = hiddenList;
   } catch (e) { loadingFailed(e, renderBrands); return; }
+  // ブランド非表示（お気に入りと同じように一覧から操作する。解除するとすぐ戻る）
+  const reloadLists = async () => {
+    try {
+      [brands, hidden] = await Promise.all([getJSON("/api/brands"), hiddenBrands.list()]);
+    } catch { /* 前の一覧のまま */ }
+    draw();
+  };
+  const unhide = async (name) => {
+    try { await hiddenBrands.unhide(name); } catch (e) { showToast(`${name} を表示に戻せませんでした（${e.message}）`); return; }
+    showToast(`${name} を表示に戻しました`);
+    await reloadLists();
+  };
+  const hide = async (name) => {
+    let item;
+    try { item = await hiddenBrands.hide(name); } catch (e) { showToast(`${name} をブランド非表示にできませんでした（${e.message}）`); return; }
+    brands = brands.filter((b) => b.name !== name);
+    hidden = [item, ...hidden.filter((h) => h.name !== name)];
+    showToast(`${name} をブランド非表示にしました`, { label: "元に戻す", run: () => unhide(name) });
+    draw();
+  };
 
   const params = new URLSearchParams(location.search);
   const state = { q: params.get("q") || "", tag: params.get("tag") || "", letter: params.get("letter") || "", sort: params.get("sort") || "count", stock: params.get("all") !== "1" };
@@ -190,13 +214,24 @@ async function renderBrands() {
     history.replaceState({}, "", p.toString() ? `/brands?${p}` : "/brands");
   };
   const draw = () => {
-    tagBar.replaceChildren(...[["", "すべて"], ["_fav", "お気に入り"], ...Object.entries(tagNames)].map(([v, label]) => el("button", {
+    if (state.tag === "_hidden" && !hidden.length) state.tag = "";
+    const tagEntries = [["", "すべて"], ["_fav", "お気に入り"], ...Object.entries(tagNames)];
+    if (hidden.length) tagEntries.push(["_hidden", `非表示中（${hidden.length}）`]);
+    tagBar.replaceChildren(...tagEntries.map(([v, label]) => el("button", {
       type: "button", class: "chip", "aria-pressed": String(state.tag === v), onclick: () => { state.tag = v; draw(); },
     }, label)));
     letterBar.replaceChildren(...["", ...letters].map((l) => el("button", {
       type: "button", class: "letter", "aria-pressed": String(state.letter === l), disabled: l && !present.has(l) ? true : null,
       onclick: () => { state.letter = l; draw(); },
     }, l || "ALL")));
+    if (state.tag === "_hidden") {
+      countLine.textContent = `非表示中 ${hidden.length}ブランド（検索・一覧に出しません）`;
+      listBox.replaceChildren(el("ul", { class: "directory-list" }, ...hidden.map((h) => el("li", { class: "directory-item" },
+        el("span", { class: "directory-link" }, el("span", { class: "directory-name" }, h.name)),
+        el("button", { type: "button", class: "link-btn", onclick: () => unhide(h.name) }, "表示に戻す")))));
+      sync();
+      return;
+    }
     const text = norm(state.q);
     let shown = brands.filter((b) => (!state.stock || b.count)
       && (!state.tag || (state.tag === "_fav" ? fav.hasBrand(b.name) : b.tags.includes(state.tag)))
@@ -216,7 +251,8 @@ async function renderBrands() {
             el("span", { class: "directory-thumb" }, productImage(b.cover, "", { large: false })),
             el("span", { class: "directory-name" }, b.name, ja ? el("small", {}, ja) : null),
             el("span", { class: "directory-meta" }, b.count ? `${b.count.toLocaleString()}点` : "掲載なし", b.sale_count ? el("em", {}, ` 値引き${b.sale_count}`) : null)),
-          favStar(b.name, () => { if (state.tag === "_fav") draw(); }));
+          favStar(b.name, () => { if (state.tag === "_fav") draw(); }),
+          hideBrandButton(b.name, hide));
       })))));
     sync();
   };
@@ -227,7 +263,7 @@ async function renderBrands() {
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["ブランド"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Brand Directory"), el("h1", { class: "page-title" }, "ブランド一覧"),
-      el("p", { class: "page-lead" }, "収録しているブランドの一覧です。タグ・頭文字・名前で絞り込めます。☆でお気に入りに登録できます。")),
+      el("p", { class: "page-lead" }, "収録しているブランドの一覧です。タグ・頭文字・名前で絞り込めます。☆でお気に入りに登録、「ブランド非表示」で検索・一覧から外せます。")),
     el("div", { class: "directory-tools" }, search, tagBar, letterBar,
       el("div", { class: "directory-options" }, countLine,
         el("label", { class: "check" }, stockChk, "掲載中の商品があるブランドのみ"), sortSel)),
@@ -568,11 +604,31 @@ async function renderFavorites() {
     if (!names.length) brandsBox.append(el("li", { class: "hint" }, "ブランド一覧の ☆ で登録できます"));
   };
   drawBrands();
+  // ブランド非表示（サーバーに保存。解除するとすぐ検索・一覧に戻る）
+  const hiddenBox = el("ul", { class: "chip-list" });
+  const drawHidden = async () => {
+    let list;
+    try { list = await hiddenBrands.list(); } catch (e) { hiddenBox.replaceChildren(el("li", { class: "hint" }, e.message)); return; }
+    hiddenBox.replaceChildren(...list.map((h) => el("li", { class: "fav-brand" },
+      el("span", { class: "chip" }, h.name),
+      el("button", {
+        type: "button", class: "link-btn", "aria-label": `${h.name} を表示に戻す`,
+        onclick: async () => {
+          try { await hiddenBrands.unhide(h.name); } catch (e) { showToast(`${h.name} を表示に戻せませんでした（${e.message}）`); return; }
+          showToast(`${h.name} を表示に戻しました`);
+          drawHidden();
+        },
+      }, "表示に戻す"))));
+    if (!list.length) hiddenBox.append(el("li", { class: "hint" }, "ブランド一覧・検索結果の「ブランド非表示」で追加できます"));
+  };
+  drawHidden();
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["お気に入り"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Favorites"), el("h1", { class: "page-title" }, "お気に入り"),
       el("p", { class: "page-lead" }, "お気に入りはこの端末のブラウザにだけ保存されます。商品データは取得から7日で削除されるため、古い商品は表示できなくなります。")),
     el("section", { class: "page-section" }, sectionHead("Brands", "ブランド"), brandsBox),
+    el("section", { class: "page-section" }, sectionHead("Hidden", "ブランド非表示"),
+      el("p", { class: "hint" }, "検索結果・ブランド一覧に出さないブランドです（全端末共通）。"), hiddenBox),
     el("section", { class: "page-section" }, sectionHead("Items", "商品"), expired, itemsBox)));
 
   const ids = fav.items();

@@ -3,7 +3,7 @@
 // - フォーム（スマホのドロワー）で編集中の条件は readForm() で読むまで適用しない（適用済みは S.query）。
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
-  $, $$, el, debounce, norm, store, fav, getJSON, sendJSON, yen, ageText, productCard, refreshFavButtons,
+  $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
   skeletonCards, favStar, initChrome, productKey, MATERIALS, FABRICS,
 } from "./core.js";
 
@@ -511,10 +511,7 @@ function renderBrandDialog() {
         el("span", { class: "brand-option-name" }, b.name, ja ? el("span", { class: "brand-option-alias" }, ja) : null),
         el("span", { class: "brand-option-count" }, `${b.count.toLocaleString()}件`)),
       favStar(b.name, () => { if (brandUI.tag === "_fav") renderBrandDialog(); }),
-      el("button", {
-        type: "button", class: "link-btn brand-hide-btn", "aria-label": `${b.name} を非表示にする`,
-        onclick: () => hideBrand(b.name),
-      }, "非表示"));
+      hideBrandButton(b.name, hideBrand, "link-btn brand-hide-btn"));
   }));
   if (!shown.length) list.append(el("li", { class: "hint" }, "該当するブランドがありません"));
   renderBrandDraft();
@@ -541,21 +538,6 @@ function renderHiddenBrands() {
   renderBrandDraft();
 }
 
-// 画面下のお知らせ（「元に戻す」などの操作を1つ付けられる）
-let toastTimer = 0;
-function showToast(message, action = null) {
-  const box = $("#toast");
-  box.replaceChildren(el("span", {}, message));
-  if (action) {
-    box.append(el("button", {
-      type: "button", class: "link-btn", onclick: () => { box.hidden = true; action.run(); },
-    }, action.label));
-  }
-  box.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, 8000);
-}
-
 function refreshBrandDialog(message) {
   if (!$("#brand-dialog").open) return;
   brandUI.message = message;
@@ -579,9 +561,9 @@ function removeBrandEverywhere(name) {
 async function hideBrand(name) {
   let item;
   try {
-    item = await sendJSON("POST", "/api/hidden-brands", { name });
+    item = await hiddenBrands.hide(name);
   } catch (e) {
-    const msg = `${name} を非表示にできませんでした（${e.message}）`;
+    const msg = `${name} をブランド非表示にできませんでした（${e.message}）`;
     showToast(msg);
     refreshBrandDialog(msg);
     return;
@@ -592,22 +574,20 @@ async function hideBrand(name) {
   if (b) b.hidden = true;
   removeBrandEverywhere(name);
   renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
-  showToast(`${name} を非表示にしました`, { label: "元に戻す", run: () => unhideBrand(name) });
-  refreshBrandDialog(`${name} を非表示にしました`);
+  showToast(`${name} をブランド非表示にしました`, { label: "元に戻す", run: () => unhideBrand(name) });
+  refreshBrandDialog(`${name} をブランド非表示にしました`);
   applyQuery(S.query);  // 今の一覧からも外す（URL のブランドも消す）
   watchHidden();
 }
 
 async function unhideBrand(name) {
   try {
-    await sendJSON("DELETE", `/api/hidden-brands?name=${encodeURIComponent(name)}`);
+    await hiddenBrands.unhide(name);
   } catch (e) {
-    if (e.status !== 404) {
-      const msg = `${name} を表示に戻せませんでした（${e.message}）`;
-      showToast(msg);
-      refreshBrandDialog(msg);
-      return;
-    }
+    const msg = `${name} を表示に戻せませんでした（${e.message}）`;
+    showToast(msg);
+    refreshBrandDialog(msg);
+    return;
   }
   S.hiddenBrands = S.hiddenBrands.filter((h) => h.name !== name);
   const b = S.brandByName.get(name);
@@ -626,7 +606,7 @@ let hiddenTimer = 0;
 function watchHidden() {
   clearTimeout(hiddenTimer);
   hiddenTimer = setTimeout(async () => {
-    try { S.hiddenBrands = await getJSON("/api/hidden-brands"); } catch { return; }
+    try { S.hiddenBrands = await hiddenBrands.list(); } catch { return; }
     if ($("#brand-dialog").open && brandUI.tag === "_hidden") renderHiddenBrands();
     if (S.hiddenBrands.some((h) => h.status === "pending")) watchHidden();
   }, 2000);
@@ -745,7 +725,7 @@ async function loadOptions() {
     S.tags = [...tagSet];
     S.tagBrands = new Map(S.tags.map((t) => [t, S.brands.filter((b) => b.tags.includes(t)).map((b) => b.name)]));
     S.shops = data.shops;
-    getJSON("/api/hidden-brands").then((list) => {
+    hiddenBrands.list().then((list) => {
       S.hiddenBrands = list;
       if (list.some((h) => h.status === "pending")) watchHidden();
     }).catch(() => {});
