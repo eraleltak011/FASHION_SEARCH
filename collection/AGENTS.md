@@ -38,7 +38,8 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
   在庫ありの商品ページだけを新しい順に → RAW（`provider = colorme`）。カテゴリのリンクがない店は sitemap.xml
 - 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
-- 取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は `product_sizes`
+- 取った商品ページの HTML は `data/raw/colorme/<店舗ID>/<pid>.html.gz` に残す（最新の1つ。Git 管理外。
+  読み取りを直したとき、取り直さずに確かめるため）。取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は `product_sizes`
 - ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brand_additions` に自動で追加して表示する
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
   `brand_additions` から消す（消すのはユーザーに確認してから）
