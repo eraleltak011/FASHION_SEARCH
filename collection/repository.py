@@ -431,7 +431,7 @@ class CollectionRepository:
     ) -> tuple[int, list[tuple[str, str, str]]]:
         """商品詳細を取る商品: (件数, [(provider, product_id, itemcode)])。
 
-        - 掲載中・在庫ありで、実寸が取れていない（measurements_status <> found）、詳細がまだない商品
+        - 掲載中・在庫ありで、実寸が取れていない（found・not_applicable 以外）、詳細がまだない商品
           （売り切れは画面に出さないので取らない。2026-12-11）
         - 詳細を取ってから refetch_days たった商品（説明文・サイズ別在庫を新しくする。
           実寸を詳細から読んだ商品も、保持期限で詳細が消える前に取り直す）
@@ -448,7 +448,8 @@ class CollectionRepository:
               AND {NOT_HIDDEN}
               AND p.in_stock IS TRUE
               AND ((d.product_id IS NULL
-                    AND coalesce(p.product->>'measurements_status', '') <> 'found')
+                    AND coalesce(p.product->>'measurements_status', '')
+                        NOT IN ('found', 'not_applicable'))
                    OR d.fetched_at < now() - make_interval(secs => %(secs)s))
         """
         args = {"cats": list(categories), "secs": refetch_days * 86400, "limit": limit}
