@@ -269,3 +269,17 @@ def test_search_never_shows_sold_out(db):
     for flag in (None, False, True):
         r = db.search_products(in_stock=flag)
         assert [p.source_product_id for p in r.products] == ["ok"]
+
+
+def test_search_filters_by_source(db):
+    """取得元（yahoo / colorme）で絞る。省略・両方はすべて。"""
+    _insert(db, "y1")
+    _insert(db, "c1")
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET source = 'yahoo' WHERE source_product_id = 'y1'")
+        conn.execute("UPDATE products SET source = 'colorme' WHERE source_product_id = 'c1'")
+    ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
+    assert ids(db.search_products()) == ["c1", "y1"]
+    assert ids(db.search_products(sources=["colorme"])) == ["c1"]
+    assert ids(db.search_products(sources=["yahoo"])) == ["y1"]
+    assert ids(db.search_products(sources=["yahoo", "colorme"])) == ["c1", "y1"]

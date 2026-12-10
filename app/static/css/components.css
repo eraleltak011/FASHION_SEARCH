@@ -278,3 +278,6 @@ dialog::backdrop { background: var(--c-overlay); }
 .debug-nav { margin: 8px 0; }
 .chip.is-active { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
 .debug-table + .chip-list, .page-header + .chip-list { margin-bottom: 8px; }
+/* 検索の取得元（カラーミー / Yahoo!） */
+.source-filter { border: 0; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); }
+.source-filter legend { width: 100%; padding: 0; font-size: var(--fs-sm, 0.85rem); color: var(--c-muted); }

@@ -222,6 +222,7 @@ class Repository:
         brands: list[str] | None = None,
         brand_tags: list[str] | None = None,
         brand_unknown: bool = False,
+        sources: list[str] | None = None,
         sale: str | None = None,
         sale_kinds: list[str] | None = None,
         min_discount: int | None = None,
@@ -280,6 +281,10 @@ class Repository:
             args.append(list(brand_tags))
         if brand_or:
             where.append("(" + " OR ".join(brand_or) + ")")
+        if sources:
+            # 取得元（yahoo / colorme）。どれかに当たる商品
+            where.append("source = ANY(%s)")
+            args.append(list(sources))
         if brand_unknown:
             # Yahoo! でブランド未登録（空欄・「ブランド登録なし」）。ブランドは商品名から判定
             where.append("coalesce(brand, '') IN ('', 'ブランド登録なし')")

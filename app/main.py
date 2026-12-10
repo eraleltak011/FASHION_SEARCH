@@ -416,6 +416,10 @@ def api_search(
         list[str] | None, Query(max_length=40, description="ブランドタグ（そのタグの全ブランド）")
     ] = None,
     brand_unknown: bool = False,
+    source: Annotated[
+        list[Literal["yahoo", "colorme"]] | None,
+        Query(description="取得元（複数可。省略はすべて）"),
+    ] = None,
     sale: Literal["price", "any"] | None = None,
     sale_kind: Annotated[
         list[Literal["sale", "below_list", "label_only"]] | None,
@@ -458,6 +462,7 @@ def api_search(
             brands=[b[:80] for b in brand or [] if b][:200],
             brand_tags=[t[:40] for t in brand_tag or [] if t][:20],
             brand_unknown=brand_unknown,
+            sources=list(dict.fromkeys(source or [])),
             sale=sale,
             sale_kinds=list(dict.fromkeys(sale_kind or [])),
             min_discount=min_discount,

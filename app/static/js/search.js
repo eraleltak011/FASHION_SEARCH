@@ -37,16 +37,19 @@ const S = {
 };
 
 // ================================================================= 検索条件 ⇔ URL
+const SOURCES = ["colorme", "yahoo"];  // 取得元（既定はすべて）
+const SOURCE_NAMES = { colorme: "カラーミー", yahoo: "Yahoo!" };
+
 function defaultQuery() {
   return {
     // categories: 最上位カテゴリ1つ、または同じ最上位の詳細カテゴリ（複数可。どれかに当たる商品）
-    q: "", gender: "men", categories: [], length: "", brands: new Set(), brand_unknown: false,
+    q: "", gender: "men", categories: [], length: "", brands: new Set(), sources: new Set(SOURCES),
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
 }
 
-function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), measures: { ...q.measures } }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures } }; }
 
 // 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
 const queryTop = (q) => topCategory(q.categories[0]);
@@ -71,7 +74,8 @@ function queryToParams(q, { forApi = false } = {}) {
   const { tags, names } = splitBrands(q.brands);
   tags.forEach((t) => p.append("brand_tag", t));
   names.forEach((n) => p.append("brand", n));
-  if (q.brand_unknown) p.set("brand_unknown", "true");
+  // 取得元: すべて選んでいるときは付けない（どちらか一方のときだけ source=）
+  if (q.sources.size && q.sources.size < SOURCES.length) q.sources.forEach((s) => p.append("source", s));
   q.categories.forEach((c) => p.append("category", c));
   if (q.length) p.set("length", q.length);
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
@@ -91,7 +95,8 @@ function paramsToQuery(p) {
   q.q = (p.get("q") || "").slice(0, 100);
   for (const tag of p.getAll("brand_tag")) (S.tagBrands.get(tag) || []).forEach((n) => q.brands.add(n));
   for (const name of p.getAll("brand")) if (name) q.brands.add(name);
-  q.brand_unknown = p.get("brand_unknown") === "true";
+  const src = p.getAll("source").filter((s) => SOURCES.includes(s));
+  if (src.length) q.sources = new Set(src);
   // カテゴリ: 最上位を1つ、または同じ最上位の詳細カテゴリを複数（最初のものの最上位にそろえる）
   const cats = [...new Set(p.getAll("category"))].filter((c) => S.categoryById.has(c));
   const top = topCategory(cats[0]);
@@ -181,7 +186,7 @@ function writeForm(q) {
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
-  f.elements.brand_unknown.checked = q.brand_unknown;
+  for (const box of $$('input[name="source"]', f)) box.checked = q.sources.has(box.value);
   f.elements.grouped.checked = q.grouped;
   $("#q").value = q.q;
   $("#sort-select").value = q.sort;
@@ -199,7 +204,8 @@ function readForm() {
   q.length = group === "pants" ? f.elements.pants_length.value : "";
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   q.color = f.elements.color.value.trim();
-  q.brand_unknown = f.elements.brand_unknown.checked;
+  const src = $$('input[name="source"]', f).filter((b) => b.checked).map((b) => b.value);
+  q.sources = new Set(src.length ? src : SOURCES);  // 両方外したときは両方（0件にしない）
   q.grouped = f.elements.grouped.checked;
   q.brands = new Set(S.draftBrands);
   q.measures = {};
@@ -217,7 +223,9 @@ function activeConditions(q) {
   const { tags, names } = splitBrands(q.brands);
   for (const t of tags) add(`${S.tagNames[t] || t}（全ブランド）`, (x) => { S.tagBrands.get(t).forEach((n) => x.brands.delete(n)); });
   for (const n of names) add(n, (x) => { x.brands.delete(n); });
-  if (q.brand_unknown) add("ブランド未登録", (x) => { x.brand_unknown = false; });
+  if (q.sources.size < SOURCES.length) {
+    add(`${[...q.sources].map((s) => SOURCE_NAMES[s]).join("・")}のみ`, (x) => { x.sources = new Set(SOURCES); });
+  }
   for (const c of q.categories) {
     add(categoryName(c), (x) => {
       x.categories = x.categories.filter((y) => y !== c);
@@ -753,7 +761,6 @@ function searchCard(p, bucket, verdict) {
     onBrand: (name) => {
       const q = cloneQuery(S.query);
       q.q = "";
-      q.brand_unknown = false;
       q.brands = new Set([name]);
       applyQuery(q);
       window.scrollTo({ top: 0, behavior: "smooth" });
