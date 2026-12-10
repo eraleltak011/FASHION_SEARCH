@@ -191,9 +191,10 @@ no_genre:
     - {category: hats, words: [bucket hat, knit cap, beanie, ニット帽, ビーニー]}
     - {category: shorts, words: [shorts, short pants, half pants, short pt, ショーツ, ショートパンツ, ハーフパンツ]}
     - {category: sweatpants, words: ['sweat ?pants', sweat trousers, track trousers, 'track ?pants', 'track ?suit', 'joggers?', スウェットパンツ, スエットパンツ, ジャージパンツ]}
-    - {category: cargo, words: [cargo, カーゴ]}
+    # CHINO JACKET・CARGO SHIRT などは上着・トップス（後ろの規則で決める）
+    - {category: cargo, words: ['cargo(?![a-z0-9 /-]{0,20}(?:jacket|jkt|shirts?|coat|blouson|vest|parka|anorak|cardigan))', 'カーゴ(?!.{0,10}(?:ジャケット|シャツ|コート|ブルゾン|ベスト|パーカ))']}
     - {category: denim, words: [jeans, 'denim\b.*\b(?:pants|trousers)', '(?:5 ?pockets?|tapered|wide|straight) denim', ジーンズ, デニムパンツ]}
-    - {category: chino, words: ['chinos?', チノ]}
+    - {category: chino, words: ['chinos?(?![a-z0-9 /-]{0,20}(?:jacket|jkt|shirts?|coat|blouson|vest|parka|anorak|cardigan))', 'チノ(?!.{0,10}(?:ジャケット|シャツ|コート|ブルゾン|ベスト|パーカ))']}
     - {category: easy, words: ['easy (?:pants|slacks|trousers)', イージーパンツ, イージースラックス]}
     - {category: slacks, words: [slacks, 'trousers?', スラックス, トラウザー]}
     - {category: pants_other, words: [pants, pant, pt, bottoms, パンツ]}

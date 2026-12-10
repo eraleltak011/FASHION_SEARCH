@@ -422,3 +422,11 @@ def test_gender_from_description_tags():
     assert g("TESTBRAND,テストブランド,MENS,, <br> 9,000円") == "men"
     assert g("メンズにもレディースにもおすすめです。") is None
     assert g("TESTBRAND, MENS, WOMENS, <br>") is None
+
+
+def test_chino_or_cargo_jacket_is_not_pants():
+    m = get_master()
+    assert classify(m, [], "TESTBRAND | CORPORATE CHINO JACKET | BLACK").primary.id == "jacket"
+    assert classify(m, [], "CARGO SHIRT").primary.id == "shirt"
+    assert classify(m, [], "WIDE CHINO TROUSERS").primary.id == "chino"
+    assert classify(m, [], "チノジャケット").primary.id == "jacket"
