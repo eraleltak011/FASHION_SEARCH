@@ -66,6 +66,8 @@ python -m collection review list --type grouping --limit 20
 python -m collection review apply decisions.json        # --by user は人の判断
 python -m collection group                              # 重複まとめの判断を反映
 ```
+- 色違い（色の語だけが違う商品名・同じブランド・同じ価格）は `app/grouping.py` が自動でまとめる。
+  価格だけが違う色違いは候補（reason `color_variant`）に出る。セールか生地・年度違いかを見て判断する。
 - `list` の `output_format` の形で JSON の配列を作る。`id` と `input_hash` はそのまま写す。
 - 実寸・素材は `evidence` に入力の原文をそのまま入れる（値の数字を含むこと。ないと受け付けない）。
 - 迷うものは書かない（保留）。同じパターンが何十件も続くなら、判断を積むより機械のルール
