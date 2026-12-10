@@ -88,10 +88,11 @@ class CollectionRepository:
             if c is not None or s is not None
         }
 
-    def upsert_raw(self, provider: str, rows: list[dict[str, Any]]) -> None:
+    def upsert_raw(self, provider: str, rows: list[dict[str, Any]], *, conn: Any = None) -> None:
         """商品ごとに1行。
 
         古い取得（fetched_at が今より前）では内容を上書きせず、確認日時だけ広げる。
+        conn を渡すと、そのトランザクションの中で書く（移行で RAW と記録を一緒に確定するため）。
         """
         if not rows:
             return
@@ -109,20 +110,22 @@ class CollectionRepository:
                 first_seen_at = LEAST(raw_products.first_seen_at, EXCLUDED.first_seen_at),
                 last_seen_at = GREATEST(raw_products.last_seen_at, EXCLUDED.last_seen_at)
         """  # noqa: S608
-        with self.connect() as conn, conn.transaction(), conn.cursor() as cur:
-            cur.executemany(
-                sql,
-                [
-                    (
-                        provider,
-                        r["product_id"],
-                        *(Jsonb(r[c]) if c in JSON_COLUMNS else r[c] for c in RAW_COLUMNS),
-                        r.get("first_seen_at") or r["fetched_at"],
-                        r.get("last_seen_at") or r["fetched_at"],
-                    )
-                    for r in rows
-                ],
+        params = [
+            (
+                provider,
+                r["product_id"],
+                *(Jsonb(r[c]) if c in JSON_COLUMNS else r[c] for c in RAW_COLUMNS),
+                r.get("first_seen_at") or r["fetched_at"],
+                r.get("last_seen_at") or r["fetched_at"],
             )
+            for r in rows
+        ]
+        if conn is not None:
+            with conn.cursor() as cur:
+                cur.executemany(sql, params)
+            return
+        with self.connect() as c, c.transaction(), c.cursor() as cur:
+            cur.executemany(sql, params)
 
     # ------------------------------------------------------------ 加工
     def rows_to_process(
@@ -229,7 +232,10 @@ class CollectionRepository:
         return out
 
     def save_processed(self, items: list[dict[str, Any]]) -> None:
-        """加工結果を1トランザクションで保存。item: {raw, product(dict)|None, state}"""
+        """加工結果を1トランザクションで保存。item: {raw, product(dict)|None, state}
+
+        products.raw_hit（旧データ）には触らない。空にするのは migrate clear-raw-hit だけ。
+        """
         with self.connect() as conn, conn.transaction():
             for it in items:
                 raw: RawRow = it["raw"]
@@ -251,7 +257,7 @@ class CollectionRepository:
                             brand = EXCLUDED.brand, brand_id = EXCLUDED.brand_id,
                             shop_id = EXCLUDED.shop_id, price = EXCLUDED.price,
                             condition = EXCLUDED.condition, in_stock = EXCLUDED.in_stock,
-                            product = EXCLUDED.product, raw_hit = NULL,
+                            product = EXCLUDED.product,
                             fetched_at = EXCLUDED.fetched_at,
                             own_category_id = EXCLUDED.own_category_id,
                             own_category_ids = EXCLUDED.own_category_ids,
@@ -268,9 +274,10 @@ class CollectionRepository:
                     INSERT INTO product_processing
                         (source, source_product_id, input_hash, market_hash, rules_version,
                          units, publish, publish_reason, needs_process, last_seen_at,
-                         processed_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())
+                         processed_at, shop_id)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s)
                     ON CONFLICT (source, source_product_id) DO UPDATE SET
+                        shop_id = EXCLUDED.shop_id,
                         input_hash = EXCLUDED.input_hash, market_hash = EXCLUDED.market_hash,
                         rules_version = EXCLUDED.rules_version, units = EXCLUDED.units,
                         publish = EXCLUDED.publish, publish_reason = EXCLUDED.publish_reason,
@@ -290,6 +297,7 @@ class CollectionRepository:
                         st["publish_reason"],
                         st["needs_process"],
                         raw.last_seen_at,
+                        raw.external_shop_id,
                     ),
                 )
 
@@ -454,6 +462,27 @@ class CollectionRepository:
         for unit, status, n in rows:
             out.setdefault(unit, {})[status] = n
         return out
+
+    def unit_summary(self) -> dict[str, Any]:
+        """加工単位の状態を、単位・状態・理由・店舗ごとに数える（掲載する商品だけ）。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT u.key, u.value ->> 'status', coalesce(u.value ->> 'reason', '-'),
+                       coalesce(s.shop_id, '-'), count(*)
+                FROM product_processing s, jsonb_each(s.units) u
+                WHERE s.publish GROUP BY 1, 2, 3, 4
+                """
+            ).fetchall()
+        by_reason: dict[str, dict[str, dict[str, int]]] = {}
+        review_by_shop: dict[str, dict[str, int]] = {}
+        for unit, status, reason, shop, n in rows:
+            r = by_reason.setdefault(unit, {}).setdefault(status, {})
+            r[reason] = r.get(reason, 0) + n
+            if status == "review":
+                d = review_by_shop.setdefault(shop, {})
+                d[unit] = d.get(unit, 0) + n
+        return {"by_reason": by_reason, "review_by_shop": review_by_shop}
 
     # ------------------------------------------------------------ 収集の実行と進捗
     def start_run(self, shops: list[str]) -> int:

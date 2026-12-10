@@ -149,7 +149,8 @@ collection/
 ├─ review/                LLM・人の判断（一覧・検証・反映）
 ├─ grouping/              重複まとめの実行（入力が同じなら価格帯の更新だけ）
 ├─ maintenance/           保持期限（dry-run つき）
-└─ ingest.py              旧データの移行・生JSONの再取り込み
+├─ migration.py           旧データ（products.raw_hit）の移行（段階ごと。検証つき）
+└─ ingest.py              生JSONの再取り込み
 ```
 
 ### テーブル
@@ -162,7 +163,10 @@ collection/
 | `product_overrides` | 人・LLM の判断（加工単位ごと。`input_hash` が変わったら使わない） | 商品と一緒 |
 | `collection_runs` / `collection_tasks` | 収集の実行と条件ごとの進捗（次の開始位置） | 30日 |
 | `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
-| `search_requests` / `search_results` | 旧方式の検索キャッシュ（収集基盤では使わない。7日で消える） | 7日 |
+| `search_requests` / `search_results` | 旧方式の検索キャッシュ（廃止。書き込みはない。残りは7日で消える） | 7日 |
+| `legacy_migration` | 旧データの移行の記録（コピー・照合・初期化の状態、raw_hit の md5、旧データの取得日時） | 商品と一緒 |
+| `migration_snapshots` | 移行前後の比較（商品ごとの項目のハッシュだけ） | 7日 |
+| `data/backups/*.dump` | pg_dump のバックアップ（ローカルだけ） | 7日 |
 
 | 判断 | 理由 |
 |---|---|
@@ -177,3 +181,9 @@ collection/
 | 排他制御は PostgreSQL の advisory lock | 新しいインフラ（Redis 等）を足さずに、cron の重なりを防げる |
 | 条件の分割はカテゴリ → 価格帯 → ブランドID、分割は次回も使う | 少ないリクエストで上限を避けるため。商品が増えれば、使い回した条件をさらに分ける |
 | 重複まとめで「別」と判断された組は、ほかの商品を介しても同じグループにしない（`app/grouping.py`） | JAN 一致・型番一致の連鎖で、別と判断した商品がまとまってしまうのを防ぐため |
+| 旧方式の書き込み（`SearchService.search`・`ingest_file`・`Repository.save_search`・`reclassify`）は廃止し、呼ぶと例外 | 旧方式と新方式が別々に products を書き換えないため。商品の保存・加工は collection/ だけ |
+| 旧データの移行は段階ごとの別コマンド。raw_hit を空にするのは最後の `clear-raw-hit` だけ | コピー・照合・加工のどこで失敗しても、旧データから戻せるように |
+| 既存の加工結果は、今のルールで作り直した結果と同じときだけ「現行」として引き継ぐ | 古いルールの結果を最新とみなさず、全件の加工し直しもしないため。違う商品だけを要再加工にする |
+| 移行が baseline まで終わるまで collect・process を止める | 旧方式の加工結果と新しい加工結果が混ざらないため |
+| 実寸・素材が読めなかった理由を本文の手がかりで分け、情報がありそうなもの・矛盾だけを判断の候補にする | 情報がないものを LLM に何度も回さないため |
+| キーワード検索のキャッチコピーは RAW から読む | 移行後に raw_hit が空になっても検索結果を変えないため |

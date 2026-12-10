@@ -9,14 +9,11 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from app.providers.base import SearchQuery
 from app.providers.yahoo import ENDPOINT, YahooShoppingProvider
 from app.storage.raw_store import RawStore
-from app.storage.repository import cache_key
+from app.storage.repository import LegacyWriteDisabledError, cache_key
 from app.storage.service import SearchService
 from tests.conftest import DUMMY_CLIENT_ID
-
-Q = SearchQuery(keyword="パンツ", brand_ids=(12162,), results=30)
 
 
 @pytest.fixture
@@ -32,80 +29,50 @@ def service(db, tmp_path):
     provider.close()
 
 
+def seed(db, payload, at=None) -> int:
+    """収集基盤（RAW → 機械加工）で架空の商品を保存する（API は呼ばない）。"""
+    from collection.processors.common import Processor, raw_row_from_hit
+    from collection.repository import CollectionRepository
+    from tests.test_collection import make_cfg
+
+    cdb = CollectionRepository(db)
+    at = at or datetime.now(UTC)
+    rows = [r for h in payload["hits"] if (r := raw_row_from_hit(h, at)) is not None]
+    cdb.upsert_raw("yahoo", rows)
+    return Processor(cdb, make_cfg(publish_unknown=True)).run().published
+
+
 def test_cache_key_excludes_appid():
     with pytest.raises(ValueError):
         cache_key({"appid": "x", "query": "y"})
     assert cache_key({"a": "1", "b": "2"}) == cache_key({"b": "2", "a": "1"})
 
 
-@respx.mock
-def test_api_result_is_written_as_raw_json_then_stored(service, ok_payload, tmp_path):
-    route = respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    out = service.search(Q)
-    assert out.cached is False and route.call_count == 1
-
-    files = list(service.raw.iter_files())
-    assert len(files) == 1
-    text = files[0].read_text()
-    assert DUMMY_CLIENT_ID not in text and "appid" not in text  # 認証情報を保存しない
-    doc = service.raw.read(files[0])
-    assert doc["response"]["totalResultsAvailable"] == 123  # 生JSONのまま
-
-    stats = service.repo.stats()
-    assert stats["search_requests"] == 1
-    assert stats["products"] == 1  # IDもURLもない商品（fixture の2件目）は保存しない
+def test_legacy_write_paths_are_disabled(service, tmp_path):
+    """旧方式（API → products に raw_hit 付きで保存・raw_hit から再加工）は呼べない。"""
+    with pytest.raises(LegacyWriteDisabledError, match="collection collect"):
+        service.search(object())
+    with pytest.raises(LegacyWriteDisabledError, match="ingest-raw"):
+        service.ingest_file(tmp_path / "x.json")
+    with pytest.raises(LegacyWriteDisabledError):
+        service.repo.save_search(provider="yahoo")
+    with pytest.raises(LegacyWriteDisabledError, match="process --all"):
+        service.repo.reclassify(lambda h: h)
 
 
-@respx.mock
-def test_second_search_is_served_from_db(service, ok_payload):
-    route = respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    first = service.search(Q)
-    second = service.search(Q)
-    assert route.call_count == 1  # 2回目は API を呼ばない
-    assert second.cached is True and second.total == first.total
-    p = second.products[0]
-    assert p.brand == "TEST BRAND"
-    assert any(m.hem_width_cm == 21 for m in p.measurements)  # 抽出結果も保存されている
-    assert second.fetched_at == first.fetched_at
-
-
-@respx.mock
-def test_refresh_and_expired_cache_call_api(service, ok_payload):
-    route = respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)
-    service.search(Q, refresh=True)
-    assert route.call_count == 2
-    service.cache_ttl = timedelta(seconds=0)
-    service.search(Q)
-    assert route.call_count == 3
-
-
-@respx.mock
-def test_reingest_replaces_not_duplicates(service, ok_payload):
-    respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)
-    path = next(service.raw.iter_files())
-    service.ingest_file(path)
-    service.ingest_file(path)
-    assert service.repo.stats()["search_requests"] == 1
-
-
-@respx.mock
 def test_purge_removes_expired_rows_and_files(service, ok_payload):
-    respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)
-    path = next(service.raw.iter_files())
+    old_at = datetime.now(UTC) - timedelta(days=8)
+    assert seed(service.repo, ok_payload, at=old_at) == 1  # IDのない商品（2件目）は保存しない
+    path = service.raw.write("yahoo", "k" * 32, {"q": "x"}, {"hits": []}, old_at)
     old = time.time() - 8 * 86400
     os.utime(path, (old, old))
-    with service.repo.connect() as conn:
-        conn.execute(
-            "UPDATE search_requests SET fetched_at = %s", (datetime.now(UTC) - timedelta(days=8),)
-        )
-        conn.execute(
-            "UPDATE products SET fetched_at = %s", (datetime.now(UTC) - timedelta(days=8),)
-        )
+    service.backups.mkdir(parents=True)
+    dump = service.backups / "fashion_search-old.dump"
+    dump.write_bytes(b"x")
+    os.utime(dump, (old, old))
     counts = service.purge(retention_days=7)
-    assert counts["search_requests"] == counts["products"] == counts["raw_files"] == 1
+    assert counts["products"] == counts["raw_products"] == counts["raw_files"] == 1
+    assert counts["backups"] == 1 and not dump.exists()  # API 由来のデータを含むバックアップも消す
     assert counts["group_decisions"] == 0
     assert service.repo.stats()["products"] == 0
     assert list(service.raw.iter_files()) == []
@@ -113,7 +80,7 @@ def test_purge_removes_expired_rows_and_files(service, ok_payload):
 
 def test_purge_keeps_recent(service):
     counts = service.purge(retention_days=7)
-    assert {"search_requests", "products", "raw_products", "raw_files"} <= set(counts)
+    assert {"search_requests", "products", "raw_products", "raw_files", "backups"} <= set(counts)
     assert not any(counts.values())
 
 
@@ -122,8 +89,7 @@ def test_api_search_reads_db_only_and_never_calls_yahoo(monkeypatch, service, ok
     import app.main as m
 
     route = respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)  # 裏側の収集で1回だけ API を呼んで保存した状態
-    assert route.call_count == 1
+    seed(service.repo, ok_payload)  # 裏側の収集で保存した状態
     monkeypatch.setattr(m, "_service", service)
     with TestClient(m.app) as c:
         all_ = c.get("/api/search").json()
@@ -132,19 +98,26 @@ def test_api_search_reads_db_only_and_never_calls_yahoo(monkeypatch, service, ok
         pct = c.get("/api/search", params={"q": "100%"}).json()  # LIKE の % はエスケープ
         cheap = c.get("/api/search", params={"price_to": 1}).json()
         stats = c.get("/api/storage").json()
-    assert route.call_count == 1  # 画面の検索では API を呼ばない
+    assert route.call_count == 0  # 画面の検索では API を呼ばない
     assert all_["total"] == stats["products"] >= 1
     assert all_["latest_fetched_at"] is not None
     assert hit["total"] == 1 and "リップストップ" in hit["products"][0]["product_name"]
     assert none["total"] == 0 and pct["total"] == 0 and cheap["total"] == 0
 
 
-@respx.mock
+def test_keyword_search_reads_headline_from_raw_after_raw_hit_is_cleared(db, ok_payload):
+    payload = {"hits": [dict(ok_payload["hits"][0], headLine="キャッチコピーだけの語")]}
+    seed(db, payload)
+    with db.connect() as conn:
+        (raw_hit,) = conn.execute("SELECT raw_hit FROM products").fetchone()
+    assert raw_hit is None  # 新しい加工は raw_hit を持たない
+    assert db.search_products(terms=["キャッチコピーだけの語"]).total == 1
+
+
 def test_api_search_filters(monkeypatch, service, ok_payload):
     import app.main as m
 
-    respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)
+    seed(service.repo, ok_payload)
     p = service.repo.search_products().products[0]
     monkeypatch.setattr(m, "_service", service)
     with TestClient(m.app) as c:
@@ -165,38 +138,10 @@ def test_api_search_filters(monkeypatch, service, ok_payload):
         ]
 
 
-@respx.mock
-def test_own_category_is_stored_and_reclassify_uses_raw_hit(service, ok_payload):
-    from app.models.product import CategoryAssignment
-    from app.normalize import build_product
-    from app.providers.yahoo import YHit
-
-    respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    service.search(Q)
+def test_own_category_is_stored(service, ok_payload):
+    seed(service.repo, ok_payload)
     counts = service.repo.category_counts()
-    assert sum(counts.values()) > 0  # 取り込み時に独自カテゴリが付く
-
-    def convert(raw_hit):
-        p = build_product(YHit.model_validate(raw_hit))
-        p.own_category = CategoryAssignment(id="other", name="その他", matched_by="test")
-        p.own_category_ids = ["other"]
-        return p
-
-    n = service.repo.reclassify(convert)
-    assert n == service.repo.stats()["products"]  # IDのない商品は保存されない
-    assert service.repo.category_counts() == {"other": n}
-    cached = service.search(Q)  # DB から返す商品にも反映される
-    assert cached.cached and all(p.own_category_ids == ["other"] for p in cached.products)
-
-
-@respx.mock
-def test_hit_filter_drops_hits_from_raw_and_db(service, ok_payload):
-    service.hit_filter = lambda hit: hit.get("index") != 1
-    respx.get(ENDPOINT).mock(return_value=httpx.Response(200, json=ok_payload))
-    out = service.search(Q)
-    assert all("テスト リップストップ" not in (p.product_name or "") for p in out.products)
-    doc = service.raw.read(next(service.raw.iter_files()))
-    assert [h.get("index") for h in doc["response"]["hits"]] == [2]
+    assert sum(counts.values()) > 0  # 加工時に独自カテゴリが付く
 
 
 def _insert(db, sid, *, categories=("pants",), price=1000, group_id=None, shop="s", **fields):

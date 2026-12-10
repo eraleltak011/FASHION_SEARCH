@@ -117,6 +117,7 @@ API（すべて保存データのみ。Yahoo! API は呼ばない）:
 - 一時的に外部へ共有するときは `.env` に `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` を入れると Basic 認証がかかる（`/health` は除く）
 
 ```bash
+scripts/backup_db.sh                                                # DB のバックアップ（data/backups。7日で削除）
 docker compose run --rm app python -m collection ingest-raw         # 生JSONから RAW を作り直す（API は呼ばない）
 docker compose run --rm app python -m collection maintenance --apply # 期限切れデータを今すぐ削除
 docker compose down -v                                     # DBのデータも含めてすべて削除（data/raw は手動で削除）

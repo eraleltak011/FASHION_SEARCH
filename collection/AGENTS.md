@@ -9,6 +9,9 @@
 - 取れない情報は推測しない（unknown のまま）。サイズ別の在庫を推測しない。
 - 削除（`maintenance --apply --remove-unpublished`）は、件数と例をユーザーに見せて承認を得てから。
 - 保持期限（RAW・加工済み7日、判断記録180日）を延ばす変更はユーザーに確認する。
+- 旧データの移行（`migrate copy|verify-copy|baseline|clear-raw-hit --apply`）はユーザーの許可を得てから。
+  `clear-raw-hit --apply` は特に、`migrate verify` の結果と件数を見せてから。手順は README の「旧データからの移行」。
+  移行が途中のあいだ collect・process は終了コード 1（`migration_pending`）で止まる。
 - API の商品データを外部（クラウドの LLM を含む）に渡す範囲は `config/collection.yaml` の
   `review.share_input_types` だけ。広げるときはユーザーに確認する。
 
@@ -23,6 +26,7 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 ## LLM の判断（機械で決められなかった項目だけ）
 ```bash
 python -m collection review status
+python -m collection review summary                     # 種類・理由・店舗ごとの件数
 python -m collection review list --type grouping --limit 20
 python -m collection review apply decisions.json        # --by user は人の判断
 python -m collection group                              # 重複まとめの判断を反映

@@ -213,3 +213,35 @@ CREATE TABLE IF NOT EXISTS collection_meta (
     value       jsonb       NOT NULL,
     updated_at  timestamptz NOT NULL
 );
+
+-- 加工状態の店舗（判断待ちの集計用。RAW が消えても残る）
+ALTER TABLE product_processing ADD COLUMN IF NOT EXISTS shop_id text;
+
+-- 旧データ（products.raw_hit）の移行の記録（python -m collection migrate ...）
+-- 段階: copy（RAW へコピー）→ verify-copy（照合）→ baseline（加工状態の初期化）→ verify（整合性）→
+--       clear-raw-hit（照合済みで、照合後に変わっていない raw_hit だけを空にする）
+CREATE TABLE IF NOT EXISTS legacy_migration (
+    source              text        NOT NULL,
+    source_product_id   text        NOT NULL,
+    legacy_fetched_at   timestamptz NOT NULL,  -- raw_hit を取得した日時（保持期限の起点。延ばさない）
+    raw_hit_hash        text        NOT NULL,  -- コピーした raw_hit の md5（照合後の変更を見分ける）
+    copy_status         text        NOT NULL,  -- copied / superseded（RAW に既に別の取得がある） / invalid
+    copied_at           timestamptz NOT NULL,
+    verify_status       text,                  -- verified / mismatch:<項目>
+    verified_hash       text,                  -- 照合したときの raw_products.content_hash
+    verified_at         timestamptz,
+    baseline_status     text,                  -- current（今のルールの結果と同じ）/ stale:<項目>（要再加工）/ skipped:<理由>
+    baseline_at         timestamptz,
+    cleared_at          timestamptz,
+    PRIMARY KEY (source, source_product_id)
+);
+
+-- 移行前後の比較用（商品ごとの項目のハッシュだけ。API の値そのものは持たない）
+CREATE TABLE IF NOT EXISTS migration_snapshots (
+    name               text        NOT NULL,  -- before / after
+    source             text        NOT NULL,
+    source_product_id  text        NOT NULL,
+    fields             jsonb       NOT NULL,
+    created_at         timestamptz NOT NULL,
+    PRIMARY KEY (name, source, source_product_id)
+);

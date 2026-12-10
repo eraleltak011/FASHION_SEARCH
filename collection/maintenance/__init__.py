@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.storage.backups import backup_dir, purge_backups
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository
 
@@ -66,6 +67,7 @@ def run_maintenance(
 ) -> dict[str, Any]:
     expired = repo.purge(retention_days, dry_run=not apply)
     expired["raw_files"] = raw.purge(retention_days, dry_run=not apply)
+    expired["backups"] = purge_backups(backup_dir(raw.root), retention_days, dry_run=not apply)
     return {
         "mode": "apply" if apply else "dry-run",
         "retention_days": retention_days,

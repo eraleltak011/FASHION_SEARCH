@@ -34,6 +34,12 @@ def main() -> int:
             "r.description FROM raw_products r LEFT JOIN products p "
             "ON p.source = r.provider AND p.source_product_id = r.product_id"
         ).fetchall()
+    if not rows:
+        print(
+            "RAW（raw_products）が空です。"
+            "旧データは移行（python -m collection migrate status）の後に使えます"
+        )
+        return 1
 
     stored = sum(1 for r in rows if r[1] == "found")
     found = unknown_size = with_word = 0

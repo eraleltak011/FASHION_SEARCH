@@ -196,36 +196,119 @@ def genre_names(hit: dict[str, Any]) -> list[str]:
 # ---------------------------------------------------------------------------
 # 加工単位の状態
 # ---------------------------------------------------------------------------
+# 情報があるかどうかの手がかり（抽出できなかったときに、LLM に回すかを決める）
+WINDOW_CHARS = 40
+_DIGIT_RE = re.compile(r"\d")
+_IMAGE_RE = re.compile(r"画像|写真|イメージ図")
+_MATERIAL_NAME = (
+    r"綿|コットン|ポリエステル|ナイロン|ウール|毛|麻|リネン|レーヨン|アクリル|ポリウレタン|"
+    r"シルク|絹|カシミヤ|キュプラ|モダール|テンセル|リヨセル|アセテート|牛革|羊革|豚革"
+)
+_PERCENT_RE = re.compile(r"\d{1,3}(?:\.\d)?\s*[%％]")
+_MATERIAL_PERCENT_RE = re.compile(rf"(?:{_MATERIAL_NAME})\s*[:：]?\s*\d{{1,3}}(?:\.\d)?\s*[%％]")
+_MATERIAL_NAME_RE = re.compile(_MATERIAL_NAME)
+
+
+def _windows(text: str, words: tuple[str, ...]) -> list[str]:
+    out = []
+    for w in words:
+        start = 0
+        while (i := text.find(w, start)) >= 0:
+            out.append(text[i + len(w) : i + len(w) + WINDOW_CHARS])
+            start = i + len(w)
+    return out
+
+
+def measurement_signal(text: str) -> str:
+    """寸法の情報が本文にあるか: detected（数字がある）/ see_image / mention_only / absent。"""
+    wins = _windows(text, MEASURE_WORDS)
+    if not wins:
+        return "absent"
+    if any(_DIGIT_RE.search(w) for w in wins):
+        return "detected"
+    if any(_IMAGE_RE.search(w) for w in wins) or _IMAGE_RE.search(text):
+        return "see_image"
+    return "mention_only"
+
+
+def material_signal(text: str) -> str:
+    """素材の情報が本文にあるか: detected（混率・素材名がある）/ mention_only / absent。"""
+    if _MATERIAL_PERCENT_RE.search(text):
+        return "detected"
+    wins = _windows(text, MATERIAL_WORDS)
+    if not wins:
+        return "absent"
+    if any(_PERCENT_RE.search(w) or _MATERIAL_NAME_RE.search(w) for w in wins):
+        return "detected"
+    if any(_IMAGE_RE.search(w) for w in wins):
+        return "see_image"
+    return "mention_only"
+
+
+def measurement_conflict(p: Product) -> bool:
+    """同じサイズに違う値が付いている（表の読み違いの疑い）。"""
+    seen: dict[tuple[str, str], float] = {}
+    for m in p.measurements:
+        for f, v in m.model_dump(exclude={"size", "evidence", "availability"}).items():
+            if isinstance(v, bool) or not isinstance(v, int | float):
+                continue
+            key = ((m.size or "").strip(), f)
+            if key in seen and seen[key] != v:
+                return True
+            seen[key] = v
+    return False
+
+
+def material_conflict(p: Product) -> bool:
+    """同じ部位の混率の合計が 100% を大きく超える（複数の組成が混ざった疑い）。"""
+    sums: Counter = Counter()
+    for c in p.materials:
+        if c.percent is not None:
+            sums[c.part or ""] += c.percent
+    return any(v > 102 for v in sums.values())
+
+
+def _unit(status: str, reason: str, source: str = "batch") -> dict[str, str]:
+    return {"status": status, "source": source, "reason": reason}
+
+
+def _extraction_unit(found: bool, status: str, conflict: bool, signal: str) -> dict[str, str]:
+    if found:
+        return _unit("review", "conflict") if conflict else _unit("processed", "extracted")
+    if status == "unknown":
+        return _unit("unknown", "no_text")  # 解析する本文がない
+    if signal == "detected":
+        return _unit("review", "unparsed")  # 情報はありそうだが読めなかった → 判断の候補
+    return _unit("unknown", signal)  # absent / mention_only / see_image → 判断に回さない
+
+
 def machine_units(p: Product, hit: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """共通の機械加工の結果から、加工単位ごとの状態を決める。"""
+    """共通の機械加工の結果から、加工単位ごとの状態と理由を決める。
+
+    status: processed（決まった）/ unknown（情報がない・本文にない。判断に回さない）/
+            review（情報はあるが読めない・矛盾 → 判断の候補）/ failed（技術的な失敗）
+    reason: extracted / conflict / unparsed / absent / mention_only / see_image / no_text /
+            matched / unmatched / master / not_master
+    """
     text = unit_text(hit)
-
-    def st(status: str) -> dict[str, str]:
-        return {"status": status, "source": "batch"}
-
-    units = {
-        "brand": st("processed" if p.master_brand else "unknown"),
-        "category": st(
-            "review"
-            if p.own_category is None or p.own_category.matched_by == "fallback"
-            else "processed"
+    return {
+        "brand": _unit("processed", "master") if p.master_brand else _unit("unknown", "not_master"),
+        "category": _unit("review", "unmatched")
+        if p.own_category is None or p.own_category.matched_by == "fallback"
+        else _unit("processed", "matched"),
+        "measurements": _extraction_unit(
+            p.measurements_status == "found",
+            p.measurements_status,
+            measurement_conflict(p),
+            measurement_signal(text),
         ),
-        "measurements": st(
-            "processed"
-            if p.measurements_status == "found"
-            else "review"
-            if any(w in text for w in MEASURE_WORDS)
-            else "unknown"
-        ),
-        "materials": st(
-            "processed"
-            if p.materials_status == "found"
-            else "review"
-            if any(w in text for w in MATERIAL_WORDS)
-            else "unknown"
+        "materials": _extraction_unit(
+            p.materials_status == "found",
+            p.materials_status,
+            material_conflict(p),
+            material_signal(text),
         ),
     }
-    return units
 
 
 def apply_override(p: Product, unit: str, ov: dict[str, Any], master: CategoryMaster) -> None:
@@ -321,7 +404,7 @@ class Processor:
         parser = parser_for(raw.external_shop_id)
         if parser is not None:
             for unit in parser(hit, p) or ():
-                units[unit] = {"status": "processed", "source": "shop_parser"}
+                units[unit] = _unit("processed", "extracted", "shop_parser")
         events: Counter = Counter()
         for unit, ov in overrides.items():
             if unit not in units:
@@ -332,7 +415,7 @@ class Processor:
             machine_done = units[unit]["status"] == "processed"
             if ov["decided_by"] == "user" or not machine_done:
                 apply_override(p, unit, ov, self.master)
-                units[unit] = {"status": ov["status"], "source": ov["decided_by"]}
+                units[unit] = _unit(ov["status"], "decided", ov["decided_by"])
                 events["applied"] += 1
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
@@ -347,6 +430,10 @@ class Processor:
         limit: int | None = None,
         batch: int = 500,
     ) -> ProcessStats:
+        from collection.migration import MigrationError, gate_message, mark_write
+
+        if (msg := gate_message(self.db.repo)) is not None:
+            raise MigrationError(msg)
         stats = ProcessStats()
         after = ("", "")
         done = 0
@@ -362,6 +449,8 @@ class Processor:
             after = (rows[-1].provider, rows[-1].product_id)
         self._sync_market(stats)
         stats.touched = self.db.touch_seen()
+        if stats.processed or stats.failed or stats.market_synced or any(stats.touched.values()):
+            mark_write(self.db)
         return stats
 
     def _process_rows(self, rows: list[RawRow], stats: ProcessStats) -> None:
@@ -383,7 +472,7 @@ class Processor:
                         "product": None,
                         "state": {
                             "rules_version": self.version,
-                            "units": {u: {"status": "failed", "source": "batch"} for u in UNITS},
+                            "units": {u: _unit("failed", type(e).__name__) for u in UNITS},
                             "publish": False,
                             "publish_reason": f"failed:{type(e).__name__}",
                             "needs_process": True,

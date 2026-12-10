@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -248,9 +247,19 @@ def test_unknown_is_not_sent_for_review_again(db, cdb):
     assert total == 0
 
 
-def test_review_list_apply_and_dedupe(db, cdb):
+def test_review_list_apply_and_dedupe(db, cdb, monkeypatch):
+    from collection.processors import common
+
+    real = common.build_product
+
+    def unread(*a, **k):  # 寸法の数字はあるが、機械では読めなかった状態にする
+        p = real(*a, **k)
+        p.measurements, p.measurements_status = [], "not_found"
+        return p
+
+    monkeypatch.setattr(common, "build_product", unread)
     cfg = make_cfg()
-    h = hit("p1", desc="サイズ M 着丈 約七十センチ 身幅は画像参照")
+    h = hit("p1", desc="サイズ M 着丈 70 身幅 52")
     upsert(cdb, [h], T0)
     processor(cdb, cfg).run()
     listed = list_items(db, cdb, cfg, "extraction")
@@ -578,25 +587,6 @@ def test_raw_retention_does_not_delete_processed_master(db, cdb):
     db.purge(7)
     assert one(db, "SELECT count(*) FROM raw_products")[0] == 0
     assert one(db, "SELECT count(*) FROM products")[0] == 1
-
-
-def test_migrate_legacy_raw_hit(db, cdb):
-    from collection.ingest import migrate_legacy
-
-    h = hit("p1")
-    with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO products (source, source_product_id, product, raw_hit, first_seen_at, "
-            "fetched_at, condition, in_stock) VALUES ('yahoo', %s, '{}', %s, %s, %s, 'new', true)",
-            ("shop-a_shop-a_p1", json.dumps(h), T0, T0),
-        )
-    assert migrate_legacy(db, cdb)["to_migrate"] == 1
-    assert one(db, "SELECT count(*) FROM raw_products")[0] == 0  # dry-run
-    migrate_legacy(db, cdb, apply=True)
-    assert one(db, "SELECT first_seen_at FROM raw_products")[0] == T0
-    processor(cdb).run()
-    raw_hit, product = one(db, "SELECT raw_hit, product FROM products")
-    assert raw_hit is None and product["source_product_id"] == "shop-a_shop-a_p1"
 
 
 # ---------------------------------------------------------------------------

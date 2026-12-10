@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from psycopg.types.json import Jsonb
 
 from app.models.product import Product
 
@@ -29,6 +28,10 @@ def _with_id(product: dict, source: str, sid: str) -> Product:
     if p.source_product_id != sid or p.source != source:
         p = p.model_copy(update={"source": source, "source_product_id": sid})
     return p
+
+
+class LegacyWriteDisabledError(RuntimeError):
+    """廃止した旧方式の書き込み（収集基盤 collection/ と二重に DB を書き換えないため）。"""
 
 
 @dataclass
@@ -107,11 +110,6 @@ def _refinement_checks(
     return checks, args, sizes_sql, range_args
 
 
-def _sale_columns(product: Product) -> tuple:
-    s = product.sale
-    return (s.kind, s.discount_rate, s.period_end) if s else (None, None, None)
-
-
 # 重複まとめの判断記録の保持日数（2026-12-10 ユーザー判断: 商品の7日より長く残してよい）
 DECISION_RETENTION_DAYS = 180
 # 収集の実行記録（件数・条件だけで、API の商品データは含まない）の保持日数
@@ -146,16 +144,6 @@ def storage_id(p: Product) -> str | None:
     if p.product_url:
         return "url_" + hashlib.sha256(p.product_url.encode("utf-8")).hexdigest()[:24]
     return None  # 識別できない商品は保存しない
-
-
-@dataclass
-class CachedSearch:
-    request_id: int
-    total: int
-    returned: int
-    first_position: int
-    fetched_at: datetime
-    products: list[Product]
 
 
 class Repository:
@@ -198,128 +186,11 @@ class Repository:
         except psycopg.Error:
             return False
 
-    # ------------------------------------------------------------ 保存
-    def save_search(
-        self,
-        *,
-        provider: str,
-        key: str,
-        params: dict[str, str],
-        total: int,
-        returned: int,
-        first_position: int,
-        raw_path: str | None,
-        fetched_at: datetime,
-        items: list[tuple[Product, dict[str, Any]]],
-    ) -> int:
-        """1回の検索結果を1トランザクションで保存（商品は upsert）。"""
-        with self.connect() as conn, conn.transaction():
-            if raw_path:  # 同じ生JSONの再取り込みでは古い記録を置き換える
-                conn.execute("DELETE FROM search_requests WHERE raw_path = %s", (raw_path,))
-            request_id = conn.execute(
-                """
-                INSERT INTO search_requests
-                    (provider, cache_key, params, total, returned, first_position,
-                     raw_path, fetched_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-                """,
-                (
-                    provider,
-                    key,
-                    Jsonb(params),
-                    total,
-                    returned,
-                    first_position,
-                    raw_path,
-                    fetched_at,
-                ),
-            ).fetchone()[0]
-            position = 0
-            for product, raw_hit in items:
-                sid = storage_id(product)
-                if sid is None:
-                    continue
-                conn.execute(
-                    """
-                    INSERT INTO products
-                        (source, source_product_id, brand, brand_id, shop_id, price,
-                         condition, in_stock, product, raw_hit, first_seen_at, fetched_at,
-                         own_category_id, own_category_ids, gender, master_brand,
-                         sale_kind, discount_rate, sale_period_end)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                            %s, %s, %s)
-                    ON CONFLICT (source, source_product_id) DO UPDATE SET
-                        brand = EXCLUDED.brand, brand_id = EXCLUDED.brand_id,
-                        shop_id = EXCLUDED.shop_id, price = EXCLUDED.price,
-                        condition = EXCLUDED.condition, in_stock = EXCLUDED.in_stock,
-                        product = EXCLUDED.product, raw_hit = EXCLUDED.raw_hit,
-                        own_category_id = EXCLUDED.own_category_id,
-                        own_category_ids = EXCLUDED.own_category_ids,
-                        gender = EXCLUDED.gender, master_brand = EXCLUDED.master_brand,
-                        sale_kind = EXCLUDED.sale_kind, discount_rate = EXCLUDED.discount_rate,
-                        sale_period_end = EXCLUDED.sale_period_end,
-                        fetched_at = GREATEST(products.fetched_at, EXCLUDED.fetched_at)
-                    """,
-                    (
-                        product.source,
-                        sid,
-                        product.brand,
-                        product.brand_id,
-                        product.shop.shop_id if product.shop else None,
-                        product.price,
-                        product.condition,
-                        product.availability.item_in_stock,
-                        Jsonb(product.model_dump(mode="json")),
-                        Jsonb(raw_hit),
-                        fetched_at,
-                        fetched_at,
-                        product.own_category.id if product.own_category else None,
-                        product.own_category_ids,
-                        product.gender,
-                        product.master_brand,
-                        *_sale_columns(product),
-                    ),
-                )
-                position += 1
-                conn.execute(
-                    "INSERT INTO search_results VALUES (%s, %s, %s, %s)",
-                    (request_id, position, product.source, sid),
-                )
-            return request_id
-
-    # ------------------------------------------------------------ 読み出し
-    def find_cached(
-        self, provider: str, key: str, max_age: timedelta, now: datetime | None = None
-    ) -> CachedSearch | None:
-        now = now or datetime.now(UTC)
-        with self.connect() as conn:
-            row = conn.execute(
-                """
-                SELECT id, total, returned, first_position, fetched_at
-                FROM search_requests
-                WHERE provider = %s AND cache_key = %s AND fetched_at > %s
-                ORDER BY fetched_at DESC LIMIT 1
-                """,
-                (provider, key, now - max_age),
-            ).fetchone()
-            if row is None:
-                return None
-            rows = conn.execute(
-                """
-                SELECT p.product FROM search_results r
-                JOIN products p USING (source, source_product_id)
-                WHERE r.request_id = %s ORDER BY r.position
-                """,
-                (row[0],),
-            ).fetchall()
-        return CachedSearch(
-            request_id=row[0],
-            total=row[1],
-            returned=row[2],
-            first_position=row[3],
-            fetched_at=row[4],
-            products=[Product.model_validate(r[0]) for r in rows],
+    # ------------------------------------------------------------ 旧方式（廃止）
+    def save_search(self, **_: Any) -> None:
+        """廃止（2026-12-10）。products に raw_hit 付きで書く旧方式の保存。"""
+        raise LegacyWriteDisabledError(
+            "旧方式の保存は廃止しました。python -m collection collect（収集）/ ingest-raw を使う"
         )
 
     def stats(self) -> dict[str, Any]:
@@ -330,59 +201,13 @@ class Repository:
             prod = conn.execute("SELECT count(*) FROM products").fetchone()[0]
         return {"search_requests": req, "products": prod, "oldest_fetched_at": oldest}
 
+    def reclassify(self, *_: Any, **__: Any) -> int:
+        """廃止（2026-12-10）。raw_hit から作り直す旧方式の再加工。"""
+        raise LegacyWriteDisabledError(
+            "旧方式の再加工は廃止しました。python -m collection process --all を使う"
+        )
+
     # ------------------------------------------------------------ 期限切れ削除
-    def reclassify(
-        self,
-        convert: Any,
-        after: str | None = None,
-        batch: int = 500,
-        progress: Any = None,
-    ) -> int:
-        """保存済みの raw_hit から product を作り直す（マスタ・抽出変更後用。APIなし）。
-
-        convert(raw_hit: dict) -> Product。source_product_id の順に batch 件ずつコミットするので、
-        収集と同時に動かしても長くロックしない。after を渡すとその ID の次から再開する。
-        progress(処理済み件数, 最後のID) はバッチごとに呼ぶ。
-        """
-        n = 0
-        last = after or ""
-        while True:
-            with self.connect() as conn, conn.transaction():
-                rows = conn.execute(
-                    "SELECT source, source_product_id, raw_hit FROM products "
-                    "WHERE source_product_id > %s ORDER BY source_product_id LIMIT %s",
-                    (last, batch),
-                ).fetchall()
-                if not rows:
-                    return n
-                self._reclassify_rows(conn, rows, convert)
-            n += len(rows)
-            last = rows[-1][1]
-            if progress:
-                progress(n, last)
-
-    @staticmethod
-    def _reclassify_rows(conn: Any, rows: list, convert: Any) -> None:
-        for source, sid, raw_hit in rows:
-            product: Product = convert(raw_hit)
-            conn.execute(
-                """
-                UPDATE products SET product = %s, own_category_id = %s,
-                    own_category_ids = %s, gender = %s, master_brand = %s,
-                    sale_kind = %s, discount_rate = %s, sale_period_end = %s
-                WHERE source = %s AND source_product_id = %s
-                """,
-                (
-                    Jsonb(product.model_dump(mode="json")),
-                    product.own_category.id if product.own_category else None,
-                    product.own_category_ids,
-                    product.gender,
-                    product.master_brand,
-                    *_sale_columns(product),
-                    source,
-                    sid,
-                ),
-            )
 
     def search_products(
         self,
@@ -425,10 +250,14 @@ class Repository:
         for t in terms or []:
             where.append(
                 "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
-                " OR master_brand ILIKE %s OR raw_hit->>'headLine' ILIKE %s)"
+                " OR master_brand ILIKE %s OR raw_hit->>'headLine' ILIKE %s"
+                # キャッチコピーは RAW から（移行後は raw_hit が空になる）
+                # （raw_products に source・source_product_id 列はないので、外側の商品を指す）
+                " OR EXISTS (SELECT 1 FROM raw_products r WHERE r.provider = source"
+                " AND r.product_id = source_product_id AND r.headline ILIKE %s))"
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            args += [like, like, like, like]
+            args += [like, like, like, like, like]
         # ブランド: Yahoo! のID・マスタの正式名・ブランドタグのどれかに当たれば対象
         brand_or = []
         if brand_ids:
@@ -734,6 +563,21 @@ class Repository:
                 "DELETE FROM product_processing WHERE last_seen_at < %s", cutoff
             ),
         }
+        # 旧データ（raw_hit）: 取得から保持期限を過ぎたら空にする（加工済みの行が新しい取得で
+        # 残っていても、古い raw_hit を期限より長く持たない）。移行の clear-raw-hit とは別
+        counts["legacy_raw_hit"] = run(
+            "UPDATE products p SET raw_hit = NULL FROM legacy_migration m "
+            "WHERE m.source = p.source AND m.source_product_id = p.source_product_id "
+            "AND p.raw_hit IS NOT NULL AND m.legacy_fetched_at < %s",
+            cutoff,
+        )
+        run(
+            "DELETE FROM legacy_migration m WHERE NOT EXISTS (SELECT 1 FROM products p "
+            "WHERE p.source = m.source AND p.source_product_id = m.source_product_id)"
+        )
+        counts["migration_snapshots"] = run(
+            "DELETE FROM migration_snapshots WHERE created_at < %s", cutoff
+        )
         # 加工状態がなくなった商品の判断（人・LLM）も消す（商品に連動）
         counts["product_overrides"] = run(
             "DELETE FROM product_overrides o WHERE NOT EXISTS (SELECT 1 FROM product_processing s "

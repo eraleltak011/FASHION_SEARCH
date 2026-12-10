@@ -18,6 +18,7 @@ from app.category_master import get_master
 from app.grouping import BrandResolver, Item, build_groups, norm_model
 from app.storage.repository import Repository
 from collection.config import CONFIG_DIR, stable_hash
+from collection.migration import mark_write
 from collection.processors.common import _file_hashes
 from collection.repository import CollectionRepository
 
@@ -102,6 +103,7 @@ def run_grouping(
             assignments.append((k, g.key, g.method, status))
     repo.save_groups(groups, assignments, result.candidates)
     db.set_meta(META_KEY, {"signature": sig, "at": datetime.now(UTC).isoformat()})
+    mark_write(db)
 
     multi = [g for g in result.groups if len(g.members) > 1]
     return {
