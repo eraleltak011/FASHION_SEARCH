@@ -569,7 +569,7 @@ function stockTable(p) {
   const cell = new Map(rows.map((v) => [`${v.color || ""}\u0000${v.size ? variantSizeLabel(v) : ""}`, v.in_stock]));
   const mark = (st) => (st === true ? ["●", "在庫あり"] : st === false ? ["—", "在庫なし"] : st === null ? ["?", "不明"] : ["", "取扱なし"]);
   const body = el("tbody", {}, ...colors.map((c) => el("tr", {},
-    el("th", { scope: "row" }, c || "—"),
+    el("th", { scope: "row" }, c || (colors.length === 1 ? "在庫" : "—")),
     ...sizes.map((z) => {
       const [m, label] = mark(cell.get(`${c}\u0000${z}`));
       return el("td", { class: m === "●" ? "is-stock" : null, title: label }, el("span", { "aria-hidden": "true" }, m), el("span", { class: "visually-hidden" }, label));
@@ -578,7 +578,7 @@ function stockTable(p) {
   return el("div", {},
     el("div", { class: "table-scroll" }, el("table", { class: "measure-table stock-table" },
       el("caption", {}, "色×サイズの在庫（●=在庫あり／—=在庫なし）"),
-      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "カラー"), ...sizes.map((z) => el("th", { scope: "col" }, z || "—")))), body)),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, colors.some(Boolean) ? "カラー" : "サイズ"), ...sizes.map((z) => el("th", { scope: "col" }, z || "—")))), body)),
     el("p", { class: "hint" }, `${asOf}の在庫です（ショップの在庫は変わります）。購入前にショップのページでご確認ください。`));
 }
 
@@ -647,7 +647,10 @@ async function renderProduct(source, id) {
   addAttr("カラー", [...new Set(p.colors || [])].join("、"));
   // 生産国は商品名・説明文に記載があったときだけ（ブランドの国などから推測しない）
   addAttr("生産国", p.origin ? p.origin.label : null, "商品ページから読み取れませんでした");
-  addAttr("在庫", stock === true ? "在庫あり（商品全体）" : stock === false ? "在庫なし" : "不明");
+  const sizesInStock = p.variants_status === "found" ? (p.stock_sizes || []) : [];
+  addAttr("在庫", stock === true
+    ? (sizesInStock.length ? `在庫あり（${sizesInStock.join("・")}）` : "在庫あり（商品全体）")
+    : stock === false ? "在庫なし" : "不明");
   addAttr("JAN", p.jan_code);
 
   const evidences = [
