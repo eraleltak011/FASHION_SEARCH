@@ -45,6 +45,8 @@ def test_options_endpoint_lists_only_verified():
     assert unverified and not unverified & {b["name"] for b in data["brands"]}
     assert all(b["brand_ids"] for b in data["brands"])
     assert all(s["seller_id"] for s in data["shops"])
+    # スタイルタグの表示名（ブランド一覧のタグ・ブランドページで使う）。空だと ID がそのまま出る
+    assert data["groups"] and all(isinstance(v, str) and v for v in data["groups"].values())
 
 
 def test_only_master_brands_are_kept(tmp_path):

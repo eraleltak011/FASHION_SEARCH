@@ -275,7 +275,7 @@ def options() -> Options:
         counts = {}
         tags = {}
     return Options(
-        groups=brands_doc.get("groups", {}),
+        groups=brand_master()["groups"],  # タグID → 表示名（HOME の tags と同じ）
         brands=[
             BrandOption(
                 name=b["name"],

@@ -394,6 +394,7 @@ async function runSearch(verdict, { append = false, target = 0, onDone = null } 
     resetUnknownSection();
     renderSkeleton($("#results"));
     $("#results-heading").textContent = resultsHeading(S.query);
+    document.title = `${resultsHeading(S.query)} | KLEP 服検索`;
     $("#results-count").textContent = "検索中…";
   }
   const seq = S.seq;

@@ -78,7 +78,7 @@ body { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
   font-size: .64rem; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: var(--c-accent);
 }
 .page-wrap { max-width: var(--content-max); margin: 0 auto; padding: var(--sp-3) var(--sp-4) var(--sp-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
-.page-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-4) 0 var(--sp-2); border-bottom: 1px solid var(--c-ink); }
+.page-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-4) 0 var(--sp-3); border-bottom: 1px solid var(--c-line); }
 .page-title { font-size: clamp(1.7rem, 6vw, 3rem); font-weight: 700; letter-spacing: .01em; color: var(--c-ink); line-height: 1.15; overflow-wrap: anywhere; }
 .page-lead { color: var(--c-muted); max-width: 52em; }
 .page-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
@@ -112,7 +112,7 @@ body { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
 .link-list a:first-child { color: var(--c-ink); font-weight: 600; text-decoration: none; }
 .chip-count { font-size: var(--fs-xs); color: var(--c-muted); }
 .chip { text-decoration: none; }
-a.chip:hover { border-color: var(--c-ink); }
+a.chip:hover { border-color: var(--c-accent); }
 .flag-best { background: var(--c-accent-weak); color: var(--c-accent); margin-left: 6px; }
 
 /* 横にスクロールする商品列（スマホ）。PC では普通のグリッド */
@@ -260,20 +260,22 @@ a.chip:hover { border-color: var(--c-ink); }
 
 /* ---------- ブランド・ショップ一覧 */
 .directory-tools { display: grid; gap: var(--sp-3); background: var(--c-bg); padding: var(--sp-2) 0; }
-.page-search { font-size: 16px; border-color: var(--c-ink); border-radius: 0; }
+.page-search { font-size: 16px; border-radius: var(--radius-pill); padding-left: 18px; background: var(--c-raise); }
+.page-search:focus-visible { outline: none; border-color: var(--c-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 22%, transparent); }
 .letter-bar { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; }
 .letter {
   flex: none; min-width: 36px; min-height: 40px; border: 0; background: none; color: var(--c-ink);
   font-size: .9rem; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
 }
-.letter[aria-pressed="true"] { border-bottom-color: var(--c-ink); font-weight: 700; }
+.letter[aria-pressed="true"] { border-bottom-color: var(--c-accent); color: var(--c-accent); font-weight: 700; }
+.letter:hover:not(:disabled) { color: var(--c-accent); }
 .letter:disabled { color: var(--c-line); cursor: default; }
 .directory-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .directory-options .hint { margin-right: auto; }
 .directory-options select { width: auto; }
 .directory { display: grid; gap: var(--sp-5); }
 .directory-group { display: grid; gap: var(--sp-2); }
-.directory-letter { font-size: 1.6rem; font-weight: 800; letter-spacing: .04em; color: var(--c-ink); border-bottom: 1px solid var(--c-ink); }
+.directory-letter { font-size: 1.6rem; font-weight: 800; letter-spacing: .04em; color: var(--c-ink); border-bottom: 1px solid var(--c-line); }
 .directory-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .directory-item { display: flex; align-items: center; border-bottom: 1px solid var(--c-line); }
 .directory-link { flex: 1; display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: var(--sp-3); min-height: 68px; padding: 8px 0; text-decoration: none; color: var(--c-ink); min-width: 0; }
@@ -288,8 +290,8 @@ a.chip:hover { border-color: var(--c-ink); }
 .brand-chips .chip { gap: 8px; }
 
 /* ---------- ブランド詳細 */
-.brand-hero { display: grid; gap: var(--sp-4); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--c-ink); }
-.brand-hero-media { aspect-ratio: 16 / 10; background: #fff; overflow: hidden; }
+.brand-hero { display: grid; gap: var(--sp-4); padding-bottom: var(--sp-4); border-bottom: 1px solid var(--c-line); }
+.brand-hero-media { aspect-ratio: 4 / 3; max-height: 360px; background: var(--c-photo); overflow: hidden; }
 .brand-hero-media img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .brand-hero-copy { display: grid; gap: var(--sp-3); align-content: center; }
 .brand-hero-title { display: flex; align-items: center; gap: var(--sp-2); }
@@ -326,11 +328,12 @@ a.chip:hover { border-color: var(--c-ink); }
 .sale-legend dt { font-weight: 700; }
 .sale-legend dd { margin: 0; color: var(--c-muted); }
 .sale-filters { display: grid; gap: var(--sp-3); }
-.segmented { display: flex; overflow-x: auto; border: 1px solid var(--c-ink); scrollbar-width: none; }
+.segmented { display: flex; overflow-x: auto; border: 1px solid var(--c-line); border-radius: var(--radius-sm); scrollbar-width: none; }
 .segmented button {
-  flex: 1 0 auto; min-height: var(--tap); padding: 6px 14px; border: 0; border-right: 1px solid var(--c-ink);
-  background: var(--c-surface); color: var(--c-ink); font-size: var(--fs-sm); cursor: pointer; white-space: nowrap;
+  flex: 1 0 auto; min-height: var(--tap); padding: 6px 14px; border: 0; border-right: 1px solid var(--c-line);
+  background: var(--c-raise); color: var(--c-text); font-size: var(--fs-sm); cursor: pointer; white-space: nowrap;
 }
+.segmented button:hover { color: var(--c-ink); }
 .segmented button:last-child { border-right: 0; }
 .segmented button[aria-pressed="true"] { background: var(--c-accent); color: var(--c-on-accent); }
 .sale-selects { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-3); }
@@ -349,3 +352,7 @@ a.chip:hover, button.chip:hover { border-color: var(--c-accent); }
 .product-brand { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
 .product-hide-btn { letter-spacing: .02em; text-transform: none; font-weight: 500; border: 1px solid var(--c-line); border-radius: var(--radius-pill); padding: 2px 10px; }
 .product-hide-btn[aria-pressed="true"] { color: var(--c-sale); border-color: currentColor; }
+/* タッチ端末: 非表示・お気に入りの的を大きく（よく押すので） */
+@media (hover: none) {
+  .card-hide-btn { min-height: 36px; padding: 4px 10px; margin: -4px -6px -4px 0; }
+}

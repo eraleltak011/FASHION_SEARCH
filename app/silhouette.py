@@ -114,7 +114,7 @@ def judge(
     if hem is not None:
         if hem >= rules.wide_min_hem:
             value = "wide"
-        elif hem <= rules.slim_max_hem and thigh is not None and thigh <= rules.slim_max_thigh:
+        elif hem <= rules.slim_max_hem and (thigh is None or thigh <= rules.slim_max_thigh):
             value = "slim"
         elif thigh and hem / thigh < rules.tapered_max_ratio:
             value = "tapered"
