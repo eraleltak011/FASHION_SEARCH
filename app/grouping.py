@@ -9,6 +9,8 @@
 - 判断記録（Decision）で「同じ」とされた組   → まとめる（method=decision）
 - 型番の欄が空でも、別の店どうしで商品名に同じ型番らしき語があり、
   商品名もかなり似ていて（AUTO_NAME_SIMILARITY 以上）価格も近い → 自動（method=name_model）
+  両方の商品名の型番らしき語（6文字以上）がその1語だけなら、商品名が似ていなくても自動
+  （片方にだけ「別注」等があるときは除く）
 - 同じブランドで、型番の片方がもう片方の頭に一致（色コード付きなど）、
   商品名に同じ型番らしき語がある、または（別の店どうしで）商品名が似ていて価格も近い
                                            → 候補（自動ではまとめない）
@@ -178,6 +180,10 @@ def name_model_tokens(name: str | None) -> frozenset[str]:
         if len(tok) >= 5:
             out.add(tok)
     return frozenset(out)
+
+
+# 片方にだけあれば別の商品のことがある語（別注は型番が同じでも色・仕様が違う）
+_SPECIAL_RE = re.compile(r"別注|エクスクルーシブ|exclusive", flags=re.IGNORECASE)
 
 
 def field_model(item: Item) -> str | None:
@@ -359,6 +365,8 @@ def build_groups(
         grams = {it.key: _name_grams(it.product_name, words) for it in group_items}
         models = {it.key: fmodel[it.key] for it in group_items}
         toks = {it.key: tokens[it.key] | ({models[it.key]} - {None}) for it in group_items}
+        long_toks = {k: {t for t in v if len(t) >= MIN_NAME_MODEL_LEN} for k, v in toks.items()}
+        special = {it.key: bool(_SPECIAL_RE.search(it.product_name or "")) for it in group_items}
         n = len(group_items)
         if n * (n - 1) // 2 > MAX_PAIRS_PER_BRAND:
             continue
@@ -393,7 +401,16 @@ def build_groups(
                 shared = toks[x.key] & toks[y.key]
                 if shared:
                     tok = max(shared, key=len)
-                    if other_shop and s >= AUTO_NAME_SIMILARITY:
+                    # 両方の商品名にある型番らしき語（6文字以上）がこの1語だけなら、言い回しが
+                    # 違っても同じ商品（「01-6144-81」「FN-THCL-202」等）。
+                    # 2語以上はセット等のため除く
+                    only = (
+                        len(tok) >= MIN_NAME_MODEL_LEN
+                        and long_toks[x.key] == {tok}
+                        and long_toks[y.key] == {tok}
+                        and special[x.key] == special[y.key]
+                    )
+                    if other_shop and (s >= AUTO_NAME_SIMILARITY or only):
                         if decisions.get(_pair(x.key, y.key)) != "different":
                             link([x.key, y.key], "name_model", f"item:{min(x.key, y.key)}")
                         continue

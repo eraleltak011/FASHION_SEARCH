@@ -290,3 +290,19 @@ def test_other_category_is_compared_with_any_category():
     )
     assert r.candidates or len(r.groups) == 1
     assert not diff.candidates and len(diff.groups) == 2
+
+
+def test_same_single_model_token_in_both_names_is_automatic():
+    # 言い回しは違うが、両方の商品名の型番らしき語が同じ1語だけ
+    r = build_groups(
+        [
+            item("y:1", name="FICTION WORKS ウールライナー カバーオール (01-6144-81)"),
+            item("y:2", name="FICTION WORKS 01-6144-81 Wool Liner Relax Fit Coverall メンズ"),
+            # 型番らしき語が2つある商品名はまとめない（候補にはなる）
+            item("y:3", name="FICTION WORKS 上下 01-6144-81 / 01-7000-81"),
+        ],
+        R,
+    )
+    g = groups_of(r)
+    assert g[("y:1", "y:2")] == "name_model"
+    assert g[("y:3",)] == "single"
