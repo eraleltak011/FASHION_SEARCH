@@ -15,9 +15,13 @@ from typing import Any
 
 PID_RE = re.compile(r"[?&]pid=(\d+)")
 CHARSET_RE = re.compile(rb"""<meta[^>]+charset=["']?([A-Za-z0-9_-]+)""", re.I)
-# 説明文の枠: class の単語が exp / explain / description で終わるもの（テンプレートごとに違う）
-# 例: product_exp / product__explain / p-product-explain__body / product-order-exp / description
-DESC_CLASS_RE = re.compile(r"(?:^|[-_])(?:exp|explain|description)(?:__body)?$")
+# 説明文の枠: class の単語が exp / explain / explanation / description で終わるもの、または
+# product__info / product_info そのもの（テンプレートごとに違う。foot_info などは対象外）
+# 例: product_exp / product__explain / p-product-explain__body / product-order-exp / description /
+#     explanation（Stripe-inc）/ product__info（INS・JIMS CITY・SPECS）
+DESC_CLASS_RE = re.compile(
+    r"(?:^|[-_])(?:exp|explain|explanation|description)(?:__body)?$|^product_{1,2}info$"
+)
 CATE_LINK_RE = re.compile(
     r"mode=cate&(?:amp;)?cbid=(\d+)&(?:amp;)?csid=(\d+)[^>]*>\s*([^<]{1,60}?)\s*<"
 )
@@ -184,8 +188,15 @@ def parse_product(html: str) -> ProductPage | None:
     p = _DescParser()
     p.feed(html)
     p.close()
-    # PC用・スマホ用で同じ枠が2つある店もあるので、いちばん長いものを使う
-    desc = max(p.blocks, key=len) if p.blocks else None
+    # 説明文が複数の枠に分かれる店（Stripe-inc: 素材・サイズの枠とブランド紹介の枠）があるので
+    # 全部つなぐ。PC用・スマホ用で同じ枠が2つある店もあるので、ほかの枠に含まれる枠は除く
+    blocks = [b for b in p.blocks if b.strip()]
+
+    def covered(i: int, b: str) -> bool:  # 別の枠に含まれる（同じ枠なら先のものを残す）
+        return any(b in o and (len(o) > len(b) or j < i) for j, o in enumerate(blocks) if j != i)
+
+    kept = [b for i, b in enumerate(blocks) if not covered(i, b)]
+    desc = "<br>".join(kept) if kept else None
     cats: dict[str, str] = {}
     for big, small, name in CATE_LINK_RE.findall(html):
         if small == "0" and name.strip():

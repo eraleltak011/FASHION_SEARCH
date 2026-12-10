@@ -99,6 +99,14 @@ def test_parse_product_and_hit():
 def test_sitemap_pids_and_missing_json():
     assert sitemap_pids(sitemap(3, 1, 3)) == ["3", "1"]
     assert parse_product("<html>商品ではない</html>") is None
+    # 説明文の枠のテンプレート違い（product__info / explanation）。foot_info は説明文ではない
+    for box in ("product__info", "product_info", "explanation"):
+        html = product_html(5, "P", desc="着丈 70cm").replace("product__explain", box)
+        html = html.replace(
+            "<nav>", '<div class="foot_info">住所と電話番号と営業時間のご案内です</div><nav>'
+        )
+        page = parse_product(decode(html.encode("euc-jp"), "text/html; charset=EUC-JP"))
+        assert page is not None and "着丈 70cm" in (page.description or ""), box
 
 
 @respx.mock
