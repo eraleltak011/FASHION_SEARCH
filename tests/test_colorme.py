@@ -415,3 +415,15 @@ def test_unpublished_product_is_removed(db):
     proc.run(force=True)
     with db.connect() as conn:
         assert conn.execute("SELECT count(*) FROM products").fetchone()[0] == 0
+
+
+def test_og_description_is_used_when_desc_box_is_broken():
+    """説明文の枠が崩れて読めないページは og:description を使う。枠が読めるときは枠を使う。"""
+    good = product_html(1, "TEST PANTS")
+    broken = good.replace('<div class="product__explain">', '<div class="other">').replace(
+        "</head>",
+        '<meta property="og:description" content="架空のパンツ 【1】ウエスト:70cm 股下:60cm">'
+        "</head>",
+    )
+    assert "架空のパンツです" in parse_product(good).description
+    assert parse_product(broken).description == "架空のパンツ 【1】ウエスト:70cm 股下:60cm"

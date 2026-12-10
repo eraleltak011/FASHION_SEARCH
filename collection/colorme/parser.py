@@ -185,6 +185,9 @@ class ProductPage:
     categories: dict[str, str] = field(default_factory=dict)
 
 
+_OG_DESC_RE = re.compile(r'<meta\s+property="og:description"\s+content="([^"]*)"', re.IGNORECASE)
+
+
 def parse_product(html: str) -> ProductPage | None:
     """商品ページ → ProductPage。埋め込み JSON がない（商品ページでない・削除済み）なら None。"""
     obj = colorme_json(html)
@@ -203,6 +206,11 @@ def parse_product(html: str) -> ProductPage | None:
 
     kept = [b for i, b in enumerate(blocks) if not covered(i, b)]
     desc = "<br>".join(kept) if kept else None
+    if desc is None:
+        # 枠の HTML が崩れていて読めないページ（Auggie: alt="…” の閉じ引用符が全角）は、
+        # カラーミーが説明文から作る og:description（改行なしの本文）を使う
+        og = _OG_DESC_RE.search(html)
+        desc = _html.unescape(og.group(1)).strip() or None if og else None
     cats: dict[str, str] = {}
     for big, small, name in CATE_LINK_RE.findall(html):
         if small == "0" and name.strip():
