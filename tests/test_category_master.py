@@ -351,3 +351,10 @@ def test_mohair_crew_neck_is_knit_and_women_label_sets_gender():
     assert classify(m, [], "HEAVY CREW NECK").primary.id == "sweat"
     w = m.classify(genre_names_leaf_to_root=[], genre_ids=[], product_name="TEST WOMAN TEE")
     assert w.gender == "women"
+
+
+def test_sweat_zip_parka_is_hoodie():
+    m = get_master()
+    for genres in ([], ["メンズトレーナー"]):
+        c = classify(m, genres, "HIGH-TWIST COMPACT SWEAT ZIP PARKA(BLACK)")
+        assert c.primary.id == "hoodie" and "sweat" not in c.ids

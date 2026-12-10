@@ -135,7 +135,7 @@ keyword_rules:
   - {category: tapered, within: pants, keywords: [テーパード, tapered]}
   - {category: shorts, within: pants, keywords: [ショーツ, ショートパンツ, ハーフパンツ, shorts]}
   # 商品名が HOODIE / HOODY ならスウェットではなくパーカー（2026-12-11 ユーザー指示）
-  - {category: hoodie, within: tops, keywords: [パーカ, フーディ, hoodie, hoody, hooded sweat, hooded pullover, hooded zip], replaces: [sweat]}
+  - {category: hoodie, within: tops, keywords: [パーカ, フーディ, hoodie, hoody, parka, hooded sweat, hooded pullover, hooded zip], replaces: [sweat]}  # トップスの中の PARKA はパーカー
   - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー], ignore: [sweater]}  # SWEATER はニット
   - {category: cardigan, within: tops, keywords: [カーディガン, cardigan]}
   - {category: mountain, within: outer, keywords: [マウンテンパーカー, シェルジャケット, mountain parka]}
