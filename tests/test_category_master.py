@@ -327,3 +327,10 @@ def test_parka_without_long_vowel_is_hoodie():
     """「パーカ」（長音なし）もパーカー。"""
     c = classify(get_master(), [], "SP加工3飛び裏毛パーカ(TEST)")
     assert c.primary.id == "hoodie" and "sweat" not in c.ids
+
+
+def test_crew_neck_t_is_tshirt():
+    """「CREW NECK T」は T シャツ（「CREW NECK」だけのスウェット扱いにしない）。"""
+    m = get_master()
+    assert classify(m, [], "STILL TEST CREW NECK T [AB01][BLACK]").primary.id == "tshirt"
+    assert classify(m, [], "HEAVY CREW NECK TOPS").primary.id != "tshirt"
