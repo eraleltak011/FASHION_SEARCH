@@ -12,7 +12,7 @@ import {
 const root = $("#main");
 
 // ---------------------------------------------------------------- 共通の部品
-function setTitle(text) { document.title = text ? `${text} | FASHION SEARCH 服検索` : "FASHION SEARCH 服検索"; }
+function setTitle(text) { document.title = text ? `${text} | KLEP 服検索` : "KLEP 服検索 — ブランド・素材・実寸から探す"; }
 
 function sectionHead(en, ja, link) {
   return el("div", { class: "section-head" },
@@ -305,7 +305,7 @@ async function renderBrands() {
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["ブランド"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Brand Directory"), el("h1", { class: "page-title" }, "ブランド一覧"),
-      el("p", { class: "page-lead" }, "収録しているブランドの一覧です。タグ・頭文字・名前で絞り込めます。☆でお気に入りに登録、「ブランド非表示」で検索・一覧から外せます。")),
+      el("p", { class: "page-lead" }, "収録しているブランドの一覧です。タグ・頭文字・名前で絞り込めます。☆でお気に入りに登録、「非表示」で検索・一覧から外せます（このブラウザだけ）。")),
     el("div", { class: "directory-tools" }, search, tagBar, letterBar,
       el("div", { class: "directory-options" }, countLine,
         el("label", { class: "check" }, stockChk, "掲載中の商品があるブランドのみ"), sortSel)),
@@ -798,7 +798,7 @@ async function renderFavorites() {
           drawHidden();
         },
       }, "表示に戻す"))));
-    if (!list.length) hiddenBox.append(el("li", { class: "hint" }, "ブランド一覧・検索結果の「ブランド非表示」で追加できます"));
+    if (!list.length) hiddenBox.append(el("li", { class: "hint" }, "商品カードやブランド一覧の「非表示」で追加できます"));
   };
   drawHidden();
   // 保存した検索条件（この端末のブラウザだけ。検索画面の「条件を保存」で追加）

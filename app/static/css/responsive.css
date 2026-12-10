@@ -85,7 +85,8 @@
   .material-board { grid-template-columns: 1fr 1fr; }
   .product { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
   .product-media { position: sticky; top: calc(var(--header-h) + var(--sp-3)); }
-  .brand-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  .brand-hero { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: var(--sp-6); }
+  .brand-hero-media { max-width: 480px; width: 100%; }
   .site-footer-inner { grid-template-columns: 1fr 1fr; }
   .footer-note, .credit { grid-column: 1 / -1; }
 }
@@ -116,7 +117,7 @@
   .brand-feature-grid { grid-template-columns: repeat(4, 1fr); }
   .brand-feature-grid.compact { grid-template-columns: repeat(6, 1fr); }
   .style-grid { grid-template-columns: repeat(4, 1fr); border-top: 0; column-gap: var(--sp-5); }
-  .style-card { border-top: 1px solid var(--c-ink); border-bottom: 0; }
+  .style-card { border-top: 2px solid var(--c-accent); border-bottom: 0; }
   .shop-grid { grid-template-columns: repeat(3, 1fr); }
   .shop-grid.compact { grid-template-columns: repeat(4, 1fr); }
   .sale-filters { grid-template-columns: auto 1fr; align-items: end; }
