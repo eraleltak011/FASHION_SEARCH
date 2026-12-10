@@ -79,6 +79,7 @@ class KeywordRule:
     keywords: tuple[str, ...]
     refine_only: bool = False
     ignore: tuple[str, ...] = ()  # 先に商品名から消す語（sweat の規則で SWEATER を消す）
+    replaces: tuple[str, ...] = ()  # 当たったら主カテゴリにし、このカテゴリは外す（hoodie → sweat）
 
     def hit(self, name: str) -> str | None:
         for w in self.ignore:
@@ -141,6 +142,7 @@ class CategoryMaster:
                 tuple(norm(k) for k in r["keywords"]),
                 bool(r.get("refine_only", False)),
                 tuple(norm(k) for k in r.get("ignore", [])),
+                tuple(r.get("replaces", [])),
             )
             for r in doc.get("keyword_rules", [])
         ]
@@ -294,6 +296,13 @@ class CategoryMaster:
             if keyword_ids and generic:
                 primary_id, kw = keyword_ids[0]
                 matched_by = f"name_keyword:{kw} (genre:{raw})"
+            # 「スウェット」の取得元カテゴリでも、商品名が HOODIE ならパーカーにする（replaces）
+            rules = {r.category: r for r in self.keyword_rules}
+            for cid, kw in keyword_ids:
+                if primary_id in rules[cid].replaces:
+                    primary_id = cid
+                    matched_by = f"name_keyword:{kw} (genre:{raw})"
+                    break
 
         ids: list[str] = []
         keep_genre = genre is not None and not (
@@ -303,6 +312,9 @@ class CategoryMaster:
             for a in self.ancestors_and_self(cid):
                 if a not in ids:
                     ids.append(a)
+        if primary_id in {r.category for r in self.keyword_rules}:
+            drop = next(r for r in self.keyword_rules if r.category == primary_id).replaces
+            ids = [i for i in ids if i not in drop]
         gender = self.gender(genre_names_leaf_to_root, genre_ids, norm(product_name))
         source = None
         if gender is None and (fb := self.gender_fallback(ids, product_name, shop_category)):

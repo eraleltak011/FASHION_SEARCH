@@ -304,3 +304,26 @@ def test_sweater_is_not_tagged_as_sweat():
     assert knit.primary.id == "knit" and "sweat" not in knit.ids
     sweat = classify(m, ["ニット、セーター"], "SWEAT SHIRT KNIT")
     assert "sweat" in sweat.ids
+
+
+def test_hoodie_in_sweat_genre_becomes_hoodie():
+    """取得元がトレーナーでも、商品名が HOODIE / HOODY ならパーカー（スウェットから外す）。"""
+    m = get_master()
+    c = classify(m, ["メンズトレーナー"], "TECH SWEAT HOODIE BLACK")
+    assert c.primary.id == "hoodie" and "sweat" not in c.ids
+    c = classify(m, ["メンズトレーナー"], "SOLID BIG HEAVY ZIP HOODY")
+    assert c.primary.id == "hoodie" and "sweat" not in c.ids
+    plain = classify(m, ["メンズトレーナー"], "HEAVY CREW NECK SWEAT")
+    assert plain.primary.id == "sweat"
+
+
+def test_hooded_sweat_shirt_without_genre_is_hoodie():
+    m = get_master()
+    c = classify(m, [], "PULLOVER HOODED SWEAT SHIRT")
+    assert c.primary.id == "hoodie" and "sweat" not in c.ids
+
+
+def test_parka_without_long_vowel_is_hoodie():
+    """「パーカ」（長音なし）もパーカー。"""
+    c = classify(get_master(), [], "SP加工3飛び裏毛パーカ(TEST)")
+    assert c.primary.id == "hoodie" and "sweat" not in c.ids

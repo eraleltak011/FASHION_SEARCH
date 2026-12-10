@@ -134,7 +134,8 @@ keyword_rules:
   - {category: wide, within: pants, keywords: [ワイド, wide, バギー]}
   - {category: tapered, within: pants, keywords: [テーパード, tapered]}
   - {category: shorts, within: pants, keywords: [ショーツ, ショートパンツ, ハーフパンツ, shorts]}
-  - {category: hoodie, within: tops, keywords: [パーカー, フーディ, hoodie]}
+  # 商品名が HOODIE / HOODY ならスウェットではなくパーカー（2026-12-11 ユーザー指示）
+  - {category: hoodie, within: tops, keywords: [パーカ, フーディ, hoodie, hoody, hooded sweat, hooded pullover, hooded zip], replaces: [sweat]}
   - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー], ignore: [sweater]}  # SWEATER はニット
   - {category: cardigan, within: tops, keywords: [カーディガン, cardigan]}
   - {category: mountain, within: outer, keywords: [マウンテンパーカー, シェルジャケット, mountain parka]}
@@ -157,7 +158,7 @@ name_fallback:
     - {category: vest, keywords: [ベスト, ジレ, vest]}
     - {category: mountain, keywords: [マウンテンパーカー, シェルジャケット, レインジャケット, mountain parka]}
     - {category: jacket, keywords: [ジャケット, ブルゾン, アノラック, jacket, anorak]}
-    - {category: hoodie, keywords: [パーカー, フーディ, hoodie]}
+    - {category: hoodie, keywords: [パーカ, フーディ, hoodie, hoody]}
     - {category: sweat, keywords: [スウェット, トレーナー, sweat], ignore: [sweater]}
     - {category: tshirt, keywords: [tシャツ, ティーシャツ, ロンt, カットソー, タンクトップ, t-shirt]}
     - {category: polo, keywords: [ポロシャツ, polo shirt]}
@@ -197,9 +198,9 @@ no_genre:
     - {category: skirt, words: [skirt, スカート]}
     - {category: dress, words: ['dress(?! ?shirt)(?! ?shoes)', 'one ?piece', 'robe(?! ?de peau)', ワンピース]}
     - {category: allinone, words: ['overalls?', 'jump ?suit', salopette, オーバーオール, サロペット, つなぎ]}
-    - {category: mountain, words: [mountain parka, shell jacket, rain jacket, マウンテンパーカー]}
+    - {category: mountain, words: [mountain parka, shell jacket, rain jacket, 'マウンテンパーカー?']}
     - {category: down, words: ['down (?:jacket|jk|vest|coat|parka|blouson)', puffer, '(?<!ボタン)ダウン', 中綿]}
-    - {category: hoodie, words: [hoodie, hoody, parker, 'sweat ?parka', 'zip ?parka', pullover parka, フーディ, パーカー]}
+    - {category: hoodie, words: ['hoodies?', hoody, parker, 'sweat ?parka', 'zip ?parka', pullover parka, 'hooded (?:sweat|pull ?over|zip)', フーディ, パーカ]}
     - {category: vest, words: [vest, gilet, ベスト, ジレ]}
     - {category: coat, words: [coat, overcoat, trench, chesterfield, mackintosh, コート]}
     - {category: tailored, words: [blazer, tailored jacket, 'sports? jacket', テーラード, ブレザー]}
@@ -231,7 +232,7 @@ no_genre:
     - {category: denim, words: [ジーンズ, デニムパンツ]}
     - {category: pants_other, words: [パンツ]}
     - {category: down, words: [ダウンジャケット, ダウンベスト, ダウンコート]}
-    - {category: hoodie, words: ['フーディー?', パーカー]}
+    - {category: hoodie, words: ['フーディー?', 'パーカー?']}
     - {category: vest, words: [ベスト]}
     - {category: coat, words: [コート]}
     - {category: jacket, words: [ジャケット, ブルゾン]}
