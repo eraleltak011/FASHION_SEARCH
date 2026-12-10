@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FASHION SEARCH 服検索</title>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=20261210-p2b">
+  <link rel="stylesheet" href="/static/css/base.css?v=20261210-p2b">
+  <link rel="stylesheet" href="/static/css/components.css?v=20261210-p2b">
+  <link rel="stylesheet" href="/static/css/layout.css?v=20261210-p2b">
+  <link rel="stylesheet" href="/static/css/editorial.css?v=20261210-p2b">
+  <link rel="stylesheet" href="/static/css/responsive.css?v=20261210-p2b">
+  <script type="module" src="/static/js/pages.js?v=20261210-p2b"></script>
+</head>
+<body class="page-body">
+  <a class="skip-link" href="#main">本文へ移動</a>
+
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="logo" href="/" aria-label="FASHION SEARCH 服検索 ホーム">
+        <span class="logo-en">Fashion Search</span><span class="logo-ja">服検索</span>
+      </a>
+      <nav class="header-nav" aria-label="メイン">
+        <a href="/search" data-nav="/search">Search<span>検索</span></a>
+        <a href="/brands" data-nav="/brands">Brands<span>ブランド</span></a>
+        <a href="/shops" data-nav="/shops">Shops<span>ショップ</span></a>
+        <a href="/sale" data-nav="/sale" class="nav-sale">Sale<span>セール</span></a>
+        <a href="/favorites" data-nav="/favorites">Favorites<span>お気に入り<b class="nav-count" data-fav-count hidden></b></span></a>
+      </nav>
+      <form id="keyword-form" class="keyword-form" action="/search" method="get" role="search" autocomplete="off">
+        <label class="visually-hidden" for="q">キーワード</label>
+        <input type="search" id="q" name="q" maxlength="100" placeholder="ブランド・アイテム・素材で探す">
+        <button type="submit" class="icon-btn" aria-label="検索"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z"/><path d="m15.5 15.5 5 5"/></svg></button>
+      </form>
+    </div>
+  </header>
+
+  <main id="main" class="page-root" tabindex="-1">
+    <div class="page-loading" aria-hidden="true"></div>
+  </main>
+
+  <nav class="bottom-nav" aria-label="メイン">
+    <a href="/" data-nav="/"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>ホーム</a>
+    <a href="/search" data-nav="/search" id="nav-search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z"/><path d="m15.5 15.5 5 5"/></svg>検索</a>
+    <a href="/brands" data-nav="/brands"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v6H4zM13 14h7v6h-7z"/></svg>ブランド</a>
+    <a href="/sale" data-nav="/sale"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 12.5 11.5 4.5H19.5V12.5L11.5 20.5z"/><path d="M15.5 8.5h.01"/></svg>セール</a>
+    <a href="/favorites" data-nav="/favorites"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>お気に入り</a>
+  </nav>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <div class="footer-brand">
+        <p class="logo-en">Fashion Search</p>
+        <p class="hint">国内の独立系ブランドを、素材・生地・実寸で横断検索する個人向けのサービスです。</p>
+      </div>
+      <nav class="footer-nav" aria-label="サイト内">
+        <a href="/">ホーム</a><a href="/search">検索</a><a href="/brands">ブランド</a><a href="/shops">ショップ</a><a href="/sale">セール</a><a href="/favorites">お気に入り</a>
+      </nav>
+      <p class="hint footer-note">価格・在庫は取得時点のものです。購入前に各ショップの商品ページでご確認ください。掲載データは取得から7日で自動削除されます。素材・生地・実寸は商品説明文からの自動抽出です。</p>
+      <!-- Begin Yahoo! JAPAN Web Services Attribution Snippet -->
+      <p class="credit">Webサービス by Yahoo! JAPAN （https://developer.yahoo.co.jp/sitemap/）</p>
+      <!-- End Yahoo! JAPAN Web Services Attribution Snippet -->
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,743 @@
+// 検索画面（/search）。保存データの API だけを呼ぶ（Yahoo! API は呼ばない）。
+// - 検索条件は1つの状態（S.query）で持ち、URL のクエリと相互に変換する（再読み込み・戻る・共有）。
+// - フォーム（スマホのドロワー）で編集中の条件は readForm() で読むまで適用しない（適用済みは S.query）。
+// - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
+import {
+  $, $$, el, debounce, norm, store, fav, getJSON, yen, ageText, productCard, refreshFavButtons,
+  skeletonCards, favStar, initChrome, MATERIALS, FABRICS,
+} from "./core.js";
+
+// 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
+const MEASURES = {
+  waist: ["waist_cm", "ウエスト"], rise: ["rise_cm", "股上"], inseam: ["inseam_cm", "股下"],
+  thigh: ["thigh_width_cm", "わたり幅"], hem: ["hem_width_cm", "裾幅"], length: ["length_cm", "着丈"],
+  chest: ["chest_width_cm", "身幅"], shoulder: ["shoulder_cm", "肩幅"], sleeve: ["sleeve_cm", "袖丈"],
+};
+// カテゴリ（最上位）ごとに使う実寸の項目
+const MEASURE_SETS = {
+  pants: ["waist", "rise", "inseam", "thigh", "hem"],
+  tops: ["length", "chest", "shoulder", "sleeve"],
+  outer: ["length", "chest", "shoulder", "sleeve"],
+};
+const PAGE_SIZE = 30;
+const MAX_BRANDS = 100;  // タグにまとめられない個別ブランドの上限（URL の長さ対策）
+const RESTORE_KEY = "fs:search-restore";
+const DESKTOP = window.matchMedia("(min-width: 1024px)");
+
+const S = {
+  brands: [], brandByName: new Map(), tags: [], tagNames: {}, tagBrands: new Map(), shops: [],
+  categories: [], categoryById: new Map(),
+  query: null,  // 適用済みの検索条件
+  draftBrands: new Set(),  // 検索条件フォームで編集中のブランド
+  seq: 0,
+  res: null,
+  previewCtrl: null,
+};
+
+// ================================================================= 検索条件 ⇔ URL
+function defaultQuery() {
+  return {
+    q: "", gender: "men", category: "", brands: new Set(), brand_unknown: false,
+    price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
+    seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
+  };
+}
+
+function cloneQuery(q) { return { ...q, brands: new Set(q.brands), measures: { ...q.measures } }; }
+
+// ブランドの選択を「タグ全体」と「個別ブランド」に分ける（全選択で URL が長くならないように）
+function splitBrands(set) {
+  const tags = [];
+  const covered = new Set();
+  for (const [tag, names] of S.tagBrands) {
+    if (names.length >= 2 && names.every((n) => set.has(n))) {
+      tags.push(tag);
+      names.forEach((n) => covered.add(n));
+    }
+  }
+  return { tags, names: [...set].filter((n) => !covered.has(n)).sort() };
+}
+
+function queryToParams(q, { forApi = false } = {}) {
+  const p = new URLSearchParams();
+  if (q.q) p.set("q", q.q);
+  const { tags, names } = splitBrands(q.brands);
+  tags.forEach((t) => p.append("brand_tag", t));
+  names.forEach((n) => p.append("brand", n));
+  if (q.brand_unknown) p.set("brand_unknown", "true");
+  if (q.category) p.set("category", q.category);
+  if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
+    if (q[k]) p.set(k, q[k]);
+  }
+  for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
+  if (forApi) { if (q.condition) p.set("condition", q.condition); } else if (q.condition !== "new") p.set("condition", q.condition || "any");
+  if (forApi) { if (q.in_stock) p.set("in_stock", "true"); } else if (!q.in_stock) p.set("in_stock", "false");
+  if (!q.grouped) p.set("grouped", "false");
+  if (q.sort !== "new") p.set("sort", q.sort);
+  return p;
+}
+
+function paramsToQuery(p) {
+  const q = defaultQuery();
+  q.q = (p.get("q") || "").slice(0, 100);
+  for (const tag of p.getAll("brand_tag")) (S.tagBrands.get(tag) || []).forEach((n) => q.brands.add(n));
+  for (const name of p.getAll("brand")) if (name) q.brands.add(name);
+  q.brand_unknown = p.get("brand_unknown") === "true";
+  q.category = S.categoryById.has(p.get("category")) ? p.get("category") : "";
+  const g = p.get("gender");
+  q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
+  for (const key of measureKeys(q.category)) {
+    for (const suffix of ["_min", "_max"]) {
+      const v = p.get(key + suffix);
+      if (v && Number.isFinite(Number(v))) q.measures[key + suffix] = v;
+    }
+  }
+  const c = p.get("condition");
+  q.condition = c === "any" ? "" : (c === "used" ? "used" : "new");
+  q.in_stock = p.get("in_stock") !== "false";
+  q.grouped = p.get("grouped") !== "false";
+  const sort = p.get("sort");
+  if ([...$("#sort-select").options].some((o) => o.value === sort)) q.sort = sort;
+  return q;
+}
+
+const queryKey = (q) => queryToParams(q).toString();
+const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || Object.keys(q.measures).length);
+
+// ================================================================= カテゴリ・実寸
+function topCategory(id) {
+  if (!id) return "";
+  for (const g of S.categories) {
+    if (g.id === id || g.children.some((c) => c.id === id)) return g.id;
+  }
+  return "";
+}
+
+function measureKeys(category) { return MEASURE_SETS[topCategory(category)] || []; }
+
+function categoryLabel(n) { return n.count ? `${n.name}（${n.count.toLocaleString()}）` : n.name; }
+
+function fillCategoryDetail(groupId, selected = "") {
+  const sel = $("#category-detail");
+  const group = S.categories.find((g) => g.id === groupId);
+  sel.replaceChildren(el("option", { value: "" }, "すべて"));
+  for (const c of group ? group.children : []) sel.append(el("option", { value: c.id }, categoryLabel(c)));
+  sel.disabled = !group || !group.children.length;
+  sel.value = selected;
+}
+
+function renderMeasureFields(category, values) {
+  const box = $("#measure-fields");
+  const keys = measureKeys(category);
+  $("#measure-hint").hidden = keys.length > 0;
+  box.replaceChildren();
+  for (const key of keys) {
+    const [, label] = MEASURES[key];
+    const input = (suffix, text) => el("input", {
+      type: "number", name: `${key}${suffix}`, min: "0", max: "300", step: "0.5", inputmode: "decimal",
+      "aria-label": `${label}の${text}（cm）`, placeholder: text, value: values[key + suffix] ?? null,
+    });
+    box.append(el("div", { class: "measure-row" },
+      el("span", { class: "measure-label" }, label),
+      input("_min", "下限"), el("span", { class: "measure-sep", "aria-hidden": "true" }, "〜"), input("_max", "上限")));
+  }
+}
+
+// ================================================================= フォーム ⇔ 状態
+function writeForm(q) {
+  const f = $("#filter-form");
+  f.elements.gender.value = q.gender;
+  const top = topCategory(q.category);
+  $("#category-group").value = top;
+  fillCategoryDetail(top, q.category !== top ? q.category : "");
+  renderMeasureFields(q.category, q.measures);
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id", "condition"]) {
+    f.elements[k].value = q[k];
+  }
+  f.elements.brand_unknown.checked = q.brand_unknown;
+  f.elements.in_stock.checked = q.in_stock;
+  f.elements.grouped.checked = q.grouped;
+  $("#q").value = q.q;
+  $("#sort-select").value = q.sort;
+  S.draftBrands = new Set(q.brands);
+  renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
+}
+
+function readForm() {
+  const f = $("#filter-form");
+  const q = cloneQuery(S.query || defaultQuery());
+  q.gender = f.elements.gender.value;
+  q.category = $("#category-detail").value || $("#category-group").value || "";
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
+  q.color = f.elements.color.value.trim();
+  q.brand_unknown = f.elements.brand_unknown.checked;
+  q.in_stock = f.elements.in_stock.checked;
+  q.grouped = f.elements.grouped.checked;
+  q.brands = new Set(S.draftBrands);
+  q.measures = {};
+  for (const input of $$("#measure-fields input")) {
+    if (input.value !== "" && Number.isFinite(Number(input.value))) q.measures[input.name] = input.value;
+  }
+  return q;
+}
+
+// ================================================================= 選択中の条件（チップ）
+function activeConditions(q) {
+  const out = [];
+  const add = (label, remove) => out.push({ label, remove });
+  if (q.q) add(`「${q.q}」`, (x) => { x.q = ""; });
+  const { tags, names } = splitBrands(q.brands);
+  for (const t of tags) add(`${S.tagNames[t] || t}（全ブランド）`, (x) => { S.tagBrands.get(t).forEach((n) => x.brands.delete(n)); });
+  for (const n of names) add(n, (x) => { x.brands.delete(n); });
+  if (q.brand_unknown) add("ブランド未登録", (x) => { x.brand_unknown = false; });
+  if (q.category) add(S.categoryById.get(q.category)?.name || q.category, (x) => { x.category = ""; x.measures = {}; });
+  if (q.gender !== "men") add(q.gender === "women" ? "レディース" : "性別すべて", (x) => { x.gender = "men"; });
+  for (const [key, [, label]] of Object.entries(MEASURES)) {
+    const lo = q.measures[`${key}_min`], hi = q.measures[`${key}_max`];
+    if (lo || hi) add(`${label} ${lo || ""}〜${hi || ""}cm`, (x) => { delete x.measures[`${key}_min`]; delete x.measures[`${key}_max`]; });
+  }
+  if (q.material) add(MATERIALS[q.material] || q.material, (x) => { x.material = ""; });
+  if (q.fabric) add(FABRICS[q.fabric] || q.fabric, (x) => { x.fabric = ""; });
+  if (q.color) add(`カラー: ${q.color}`, (x) => { x.color = ""; });
+  if (q.price_from || q.price_to) add(`${q.price_from ? yen(Number(q.price_from)) : ""}〜${q.price_to ? yen(Number(q.price_to)) : ""}`, (x) => { x.price_from = ""; x.price_to = ""; });
+  if (q.sale) add(q.sale === "price" ? "値引きあり" : "SALE表記を含む", (x) => { x.sale = ""; });
+  if (q.seller_id) add(S.shops.find((s) => s.seller_id === q.seller_id)?.name || q.seller_id, (x) => { x.seller_id = ""; });
+  if (q.condition !== "new") add(q.condition === "used" ? "中古" : "新品・中古", (x) => { x.condition = "new"; });
+  if (!q.in_stock) add("在庫なしも表示", (x) => { x.in_stock = true; });
+  if (!q.grouped) add("同じ商品をまとめない", (x) => { x.grouped = true; });
+  return out;
+}
+
+function renderActiveChips() {
+  const conds = activeConditions(S.query);
+  const list = $("#active-chips");
+  list.replaceChildren(...conds.map((c) => el("li", {}, el("button", {
+    type: "button", class: "chip chip-remove", "aria-label": `${c.label} を解除`,
+    onclick: () => { const q = cloneQuery(S.query); c.remove(q); applyQuery(q); },
+  }, c.label, el("span", { "aria-hidden": "true" }, "×")))));
+  $("#active-filters").hidden = !conds.length;
+  const badge = $("#filter-count");
+  badge.hidden = !conds.length;
+  badge.textContent = String(conds.length);
+}
+
+function resultsHeading(q) {
+  const names = [...q.brands];
+  if (names.length === 1) return names[0];
+  if (q.q) return `「${q.q}」の検索結果`;
+  if (q.category) return S.categoryById.get(q.category)?.name || "検索結果";
+  return activeConditions(q).length ? "検索結果" : "新着アイテム";
+}
+
+// ================================================================= 検索の実行
+function freshBucket() { return { items: [], groups: {}, sizes: {}, next: 1, total: 0, ctrl: null, loaded: false }; }
+
+function applyQuery(q, { push = true } = {}) {
+  S.query = q;
+  writeForm(q);
+  renderActiveChips();
+  if (push) {
+    const p = queryToParams(q);
+    const url = p.toString() ? `/search?${p}` : "/search";
+    if (url !== location.pathname + location.search) history.pushState({}, "", url);
+  }
+  runSearch("match");
+}
+
+async function runSearch(verdict, { append = false, target = 0, onDone = null } = {}) {
+  if (!append && verdict === "match") {
+    S.seq += 1;
+    if (S.res) { S.res.match.ctrl?.abort(); S.res.unknown.ctrl?.abort(); }
+    S.res = { match: freshBucket(), unknown: freshBucket(), counts: { match: 0, unknown: 0 }, latest: null };
+    resetUnknownSection();
+    renderSkeleton($("#results"));
+    $("#results-heading").textContent = resultsHeading(S.query);
+    $("#results-count").textContent = "検索中…";
+  }
+  const seq = S.seq;
+  const bucket = S.res[verdict];
+  bucket.ctrl?.abort();
+  const ctrl = new AbortController();
+  bucket.ctrl = ctrl;
+  const params = queryToParams(S.query, { forApi: true });
+  params.set("verdict", verdict);
+  params.set("start", String(bucket.next));
+  // 一覧に戻ったときは、前に読み込んでいた件数まで続けて読む（最大100件ずつ）
+  const want = target ? Math.min(100, Math.max(PAGE_SIZE, target - bucket.items.length)) : PAGE_SIZE;
+  params.set("results", String(want));
+  const grid = verdict === "match" ? $("#results") : $("#unknown-results");
+  const more = verdict === "match" ? $("#more-button") : $("#unknown-more");
+  more.disabled = true;
+  grid.setAttribute("aria-busy", "true");
+  hideNotice();
+  try {
+    const data = await getJSON(`/api/search?${params}`, ctrl.signal);
+    if (seq !== S.seq) return;  // 古い検索の結果は捨てる
+    S.res.counts = data.counts;
+    S.res.latest = data.latest_fetched_at;
+    if (!bucket.loaded) grid.replaceChildren();
+    bucket.loaded = true;
+    bucket.items.push(...data.products);
+    Object.assign(bucket.groups, data.groups || {});
+    Object.assign(bucket.sizes, data.matched_sizes || {});
+    bucket.total = data.total;
+    bucket.next += data.returned;
+    for (const p of data.products) grid.append(searchCard(p, bucket, verdict));
+    more.hidden = bucket.next > bucket.total;
+    if (verdict === "match") renderSummary();
+    else $("#unknown-toggle").textContent = "閉じる";
+    if (target && bucket.items.length < target && bucket.next <= bucket.total) {
+      bucket.ctrl = null;
+      runSearch(verdict, { append: true, target, onDone });
+      return;
+    }
+    onDone?.();
+  } catch (e) {
+    if (e.name === "AbortError" || seq !== S.seq) return;
+    if (!bucket.loaded) grid.replaceChildren();
+    if (verdict === "match" && !append) $("#results-count").textContent = "";
+    showNotice(e.message, () => runSearch(verdict, { append }));
+  } finally {
+    if (bucket.ctrl === ctrl) { bucket.ctrl = null; more.disabled = false; grid.setAttribute("aria-busy", "false"); }
+  }
+}
+
+function renderSummary() {
+  const { match, unknown } = S.res.counts;
+  const unit = S.query.grouped ? "件" : "件の出品";
+  let text = `${match.toLocaleString()}${unit}`;
+  if (hasRefinement(S.query) && unknown) text += `（ほかに条件を判定できなかった商品 ${unknown.toLocaleString()}件）`;
+  $("#results-count").textContent = text;
+  renderFreshness();
+  if (!match) renderEmpty();
+  const section = $("#unknown-section");
+  section.hidden = !(hasRefinement(S.query) && unknown);
+  if (!section.hidden && !S.res.unknown.loaded) $("#unknown-toggle").textContent = `${unknown.toLocaleString()}件を表示する`;
+}
+
+function renderFreshness() {
+  $("#freshness").textContent = S.res.latest ? `価格・在庫は取得時点の情報です（最新の取得: ${ageText(S.res.latest)}）` : "";
+}
+
+function renderEmpty() {
+  const conds = activeConditions(S.query);
+  const box = el("div", { class: "empty-state" },
+    el("p", { class: "empty-title" }, "条件に合う商品が見つかりませんでした"),
+    el("p", { class: "hint" }, conds.length ? "条件を外すと見つかるかもしれません。" : "保存済みの商品がありません。"));
+  if (conds.length) {
+    box.append(el("ul", { class: "chip-list" }, ...conds.slice(0, 8).map((c) => el("li", {}, el("button", {
+      type: "button", class: "chip chip-remove",
+      onclick: () => { const q = cloneQuery(S.query); c.remove(q); applyQuery(q); },
+    }, `${c.label} を外す`)))));
+    const actions = el("div", { class: "empty-actions" },
+      el("button", { type: "button", class: "btn btn-outline", onclick: clearAll }, "条件をすべて解除"));
+    if (hasRefinement(S.query) && S.res.counts.unknown) {
+      actions.append(el("button", { type: "button", class: "btn btn-outline", onclick: () => toggleUnknown(true) }, "判定できなかった商品を見る"));
+    }
+    box.append(actions);
+  }
+  $("#results").replaceChildren(box);
+}
+
+function renderSkeleton(grid) { grid.replaceChildren(...skeletonCards(6)); }
+
+function resetUnknownSection() {
+  $("#unknown-section").hidden = true;
+  $("#unknown-results").hidden = true;
+  $("#unknown-results").replaceChildren();
+  $("#unknown-more").hidden = true;
+  $("#unknown-toggle").setAttribute("aria-expanded", "false");
+}
+
+function toggleUnknown(force) {
+  const grid = $("#unknown-results");
+  const open = force ?? grid.hidden;
+  grid.hidden = !open;
+  $("#unknown-toggle").setAttribute("aria-expanded", String(open));
+  $("#unknown-more").hidden = !open || S.res.unknown.next > S.res.unknown.total;
+  if (open && !S.res.unknown.loaded) {
+    $("#unknown-section").hidden = false;
+    renderSkeleton(grid);
+    runSearch("unknown");
+  } else {
+    $("#unknown-toggle").textContent = open ? "閉じる" : `${S.res.counts.unknown.toLocaleString()}件を表示する`;
+  }
+  if (open) $("#unknown-section").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function showNotice(message, retry) {
+  const box = $("#notice");
+  box.replaceChildren(el("span", {}, message));
+  if (retry) box.append(el("button", { type: "button", class: "btn btn-outline", onclick: retry }, "再試行"));
+  box.hidden = false;
+}
+function hideNotice() { $("#notice").hidden = true; }
+
+function clearAll() {
+  const q = defaultQuery();
+  q.sort = S.query.sort;
+  applyQuery(q);
+}
+
+// ================================================================= モーダル共通（背景スクロールの固定）
+function openModal(dialog) {
+  dialog.showModal();
+  document.documentElement.classList.add("scroll-lock");
+}
+function onModalClosed() {
+  if (!$$("dialog").some((d) => d.open && d.matches(":modal"))) document.documentElement.classList.remove("scroll-lock");
+}
+
+// ================================================================= 検索条件パネル（PC は常設・スマホはドロワー）
+function syncFilterMode() {
+  const d = $("#filters");
+  const modal = d.open && d.matches(":modal");
+  if (DESKTOP.matches) {
+    if (modal) { d.close(); }
+    if (!d.open) d.show();
+    if (S.query) writeForm(S.query);
+  } else if (d.open && !modal) {
+    d.close();
+  }
+}
+
+function openFilters() {
+  const d = $("#filters");
+  if (DESKTOP.matches) { $("#q").focus(); return; }
+  writeForm(S.query);  // 適用していない変更は捨てる
+  updateApplyLabel(null);
+  openModal(d);
+  $("#filters-close").focus();
+}
+
+const previewCount = debounce(async () => {
+  S.previewCtrl?.abort();
+  const ctrl = new AbortController();
+  S.previewCtrl = ctrl;
+  const params = queryToParams(readForm(), { forApi: true });
+  params.set("results", "1");
+  try {
+    const data = await getJSON(`/api/search?${params}`, ctrl.signal);
+    updateApplyLabel(data.counts.match);
+  } catch { updateApplyLabel(null); }
+}, 350);
+
+function updateApplyLabel(n) {
+  $("#filters-apply").textContent = n === null ? "この条件で表示" : `${n.toLocaleString()}件を表示`;
+}
+
+const applyFromFormSoon = debounce(() => applyQuery(readForm()), 450);
+function onFormChange(immediate) {
+  if (DESKTOP.matches) {
+    if (immediate) applyQuery(readForm()); else applyFromFormSoon();
+  } else {
+    previewCount();
+  }
+}
+
+// ================================================================= ブランド選択
+function renderSelectedBrands(box, set, onChange) {
+  const { tags, names } = splitBrands(set);
+  const items = [
+    ...tags.map((t) => [`${S.tagNames[t] || t}（全ブランド）`, () => S.tagBrands.get(t).forEach((n) => set.delete(n))]),
+    ...names.map((n) => [n, () => set.delete(n)]),
+  ];
+  box.replaceChildren();
+  if (!items.length) { box.append(el("p", { class: "hint" }, "すべてのブランド")); return; }
+  box.append(el("ul", { class: "chip-list" }, ...items.map(([label, remove]) => el("li", {}, el("button", {
+    type: "button", class: "chip chip-remove", "aria-label": `${label} を外す`,
+    onclick: () => { remove(); renderSelectedBrands(box, set, onChange); onChange(); },
+  }, label, el("span", { "aria-hidden": "true" }, "×"))))));
+}
+
+const brandUI = { draft: new Set(), tag: "", text: "" };
+
+function brandMatches(b, text, tag) {
+  if (tag === "_fav" && !fav.hasBrand(b.name)) return false;
+  if (tag && tag !== "_fav" && !b.tags.includes(tag)) return false;
+  if (!text) return true;
+  return [b.name, ...(b.aliases || [])].some((n) => norm(n).includes(text));
+}
+
+function renderTagFilter(box, current, onPick) {
+  const entries = [["", "すべて"], ["_fav", "☆ お気に入り"], ...S.tags.map((t) => [t, S.tagNames[t] || t])];
+  box.replaceChildren(...entries.map(([value, label]) => el("button", {
+    type: "button", class: "chip", "aria-pressed": String(value === current), onclick: () => onPick(value),
+  }, label)));
+}
+
+
+function renderBrandDialog() {
+  renderTagFilter($("#brand-tags"), brandUI.tag, (t) => { brandUI.tag = t; renderBrandDialog(); });
+  const shown = S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag));
+  $("#brand-shown").textContent = `${shown.length}ブランド`;
+  const list = $("#brand-options");
+  list.replaceChildren(...shown.map((b) => {
+    const input = el("input", { type: "checkbox", value: b.name });
+    input.checked = brandUI.draft.has(b.name);
+    input.addEventListener("change", () => {
+      if (input.checked) brandUI.draft.add(b.name); else brandUI.draft.delete(b.name);
+      renderBrandDraft();
+    });
+    const ja = (b.aliases || []).find((a) => /[぀-ヿ一-龯]/.test(a));
+    return el("li", { class: "brand-option" },
+      el("label", {}, input,
+        el("span", { class: "brand-option-name" }, b.name, ja ? el("span", { class: "brand-option-alias" }, ja) : null),
+        el("span", { class: "brand-option-count" }, `${b.count.toLocaleString()}件`)),
+      favStar(b.name, () => { if (brandUI.tag === "_fav") renderBrandDialog(); }));
+  }));
+  if (!shown.length) list.append(el("li", { class: "hint" }, "該当するブランドがありません"));
+  renderBrandDraft();
+}
+
+function renderBrandDraft() {
+  renderSelectedBrands($("#brand-draft"), brandUI.draft, () => {
+    for (const input of $$("#brand-options input")) input.checked = brandUI.draft.has(input.value);
+  });
+  // 同じブランドが複数のタグにあっても、選択は1つの Set なので表示がそろう
+  for (const input of $$("#brand-options input")) input.checked = brandUI.draft.has(input.value);
+}
+
+function openBrandDialog() {
+  brandUI.draft = new Set(S.draftBrands);
+  brandUI.text = "";
+  $("#brand-search").value = "";
+  renderBrandDialog();
+  openModal($("#brand-dialog"));
+  $("#brand-search").focus();
+}
+
+function applyBrandDialog() {
+  if (splitBrands(brandUI.draft).names.length > MAX_BRANDS) {
+    $("#brand-shown").textContent = `個別に選べるのは${MAX_BRANDS}ブランドまでです（タグごとの選択は上限なし）`;
+    return;
+  }
+  S.draftBrands = new Set(brandUI.draft);
+  $("#brand-dialog").close();
+  renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
+  onFormChange(true);
+}
+
+
+// ================================================================= 商品カード
+// 実寸条件に合ったサイズと、その実寸
+function fitText(p, sizes) {
+  if (!sizes || !sizes.length) return "";
+  const keys = Object.keys(MEASURES).filter((k) => S.query.measures[`${k}_min`] || S.query.measures[`${k}_max`]);
+  const m = (p.measurements || []).find((x) => x.size === sizes[0]);
+  const vals = m ? keys.map((k) => `${MEASURES[k][1]}${m[MEASURES[k][0]]}`).join("・") : "";
+  return `一致: ${sizes[0]}${vals ? `（${vals}）` : ""}${sizes.length > 1 ? ` ほか${sizes.length - 1}サイズ` : ""}`;
+}
+
+function searchCard(p, bucket, verdict) {
+  const sizes = bucket.sizes[p.source_product_id];
+  return productCard(p, {
+    group: bucket.groups[p.source_product_id],
+    fit: fitText(p, sizes),
+    fitSizes: sizes,
+    flags: verdict === "unknown" ? ["判定不可"] : [],
+    onBrand: (name) => {
+      const q = cloneQuery(S.query);
+      q.q = "";
+      q.brand_unknown = false;
+      q.brands = new Set([name]);
+      applyQuery(q);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+  });
+}
+
+// ================================================================= 一覧に戻ったときの復元（読み込み済みの件数・スクロール位置）
+function saveRestore() {
+  if (!S.res) return;
+  const data = {
+    url: location.pathname + location.search,
+    count: S.res.match.items.length,
+    unknown: !$("#unknown-results").hidden ? S.res.unknown.items.length : 0,
+    y: window.scrollY,
+  };
+  try { sessionStorage.setItem(RESTORE_KEY, JSON.stringify(data)); } catch { /* 保存できない環境 */ }
+}
+
+function takeRestore() {
+  let data = null;
+  try { data = JSON.parse(sessionStorage.getItem(RESTORE_KEY)); } catch { /* なし */ }
+  const nav = performance.getEntriesByType("navigation")[0];
+  if (!data || data.url !== location.pathname + location.search) return null;
+  if (nav && nav.type !== "back_forward" && nav.type !== "reload") return null;
+  return data;
+}
+
+// ================================================================= URL → 画面
+function route({ restore = null } = {}) {
+  const params = new URLSearchParams(location.search);
+  const item = params.get("item");
+  if (item && /^[A-Za-z0-9_-]+$/.test(item)) {  // 以前の共有URL（?item=）は商品ページへ
+    location.replace(`/products/${encodeURIComponent(item)}`);
+    return;
+  }
+  const q = paramsToQuery(params);
+  if (S.query && queryKey(q) === queryKey(S.query)) return;
+  S.query = q;
+  writeForm(q);
+  renderActiveChips();
+  if (restore && restore.count > PAGE_SIZE) {
+    runSearch("match", { target: restore.count, onDone: () => window.scrollTo(0, restore.y) });
+  } else {
+    runSearch("match", { onDone: restore ? () => window.scrollTo(0, restore.y) : null });
+  }
+}
+
+// ================================================================= 初期化
+async function loadOptions() {
+  try {
+    const data = await getJSON("/api/options");
+    S.tagNames = data.groups || {};
+    S.brands = data.brands.map((b) => ({ ...b, tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
+    S.brandByName = new Map(S.brands.map((b) => [b.name, b]));
+    const tagSet = new Set(Object.keys(S.tagNames));
+    S.brands.forEach((b) => b.tags.forEach((t) => tagSet.add(t)));
+    S.tags = [...tagSet];
+    S.tagBrands = new Map(S.tags.map((t) => [t, S.brands.filter((b) => b.tags.includes(t)).map((b) => b.name)]));
+    S.shops = data.shops;
+    const shopSel = $("#shop-select");
+    for (const s of data.shops) shopSel.append(el("option", { value: s.seller_id }, s.name));
+  } catch (e) {
+    showNotice(`ブランド・ショップの選択肢を読み込めませんでした（${e.message}）`, () => location.reload());
+  }
+  try {
+    S.categories = await getJSON("/api/categories");
+  } catch { S.categories = []; }
+  for (const g of S.categories) {
+    S.categoryById.set(g.id, g);
+    g.children.forEach((c) => S.categoryById.set(c.id, c));
+    $("#category-group").append(el("option", { value: g.id }, categoryLabel(g)));
+  }
+  $("#category-group").disabled = !S.categories.length;
+  for (const [k, v] of Object.entries(MATERIALS)) $("#material-select").append(el("option", { value: k }, v));
+  for (const [k, v] of Object.entries(FABRICS)) $("#fabric-select").append(el("option", { value: k }, v));
+}
+
+function setDensity(value) {
+  for (const grid of $$(".grid")) grid.dataset.density = value;
+  for (const b of $$(".density button")) b.setAttribute("aria-pressed", String(b.dataset.density === value));
+  store.set("fs:density", value);
+}
+
+// モーダルの中で Tab / Shift+Tab を循環させる（showModal の不活性化に加えた明示的なフォーカストラップ）
+function trapFocus(dialog) {
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !dialog.matches(":modal")) return;
+    const items = $$("a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), [tabindex]:not([tabindex='-1'])", dialog)
+      .filter((x) => x.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+}
+
+function bindEvents() {
+  $("#keyword-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = cloneQuery(S.query || defaultQuery());
+    q.q = $("#q").value.trim();
+    applyQuery(q);
+    $("#q").blur();
+  });
+  $("#sort-select").addEventListener("change", () => {
+    const q = cloneQuery(S.query);
+    q.sort = $("#sort-select").value;
+    applyQuery(q);
+  });
+
+  const form = $("#filter-form");
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    applyQuery(readForm());
+    if ($("#filters").matches(":modal")) $("#filters").close();
+    $("#results").focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  });
+  form.addEventListener("input", (e) => {
+    if (e.target.matches("input[type=number], input[type=text]")) onFormChange(false);
+  });
+  form.addEventListener("change", (e) => {
+    if (e.target.id === "category-group") {
+      fillCategoryDetail(e.target.value);
+      renderMeasureFields(e.target.value, readForm().measures);
+    } else if (e.target.id === "category-detail") {
+      renderMeasureFields(readForm().category, readForm().measures);
+    }
+    if (!e.target.matches("input[type=number], input[type=text]")) onFormChange(true);
+  });
+  // 検索条件をすべて初期値へ（実寸・素材などの詳細条件も含む。キーワードと並び順は残す）
+  $("#filters-reset").addEventListener("click", () => {
+    const q = defaultQuery();
+    q.sort = S.query.sort;
+    q.q = S.query.q;
+    writeForm(q);
+    onFormChange(true);
+  });
+  $("#filters-open").addEventListener("click", openFilters);
+  $("#filters-close").addEventListener("click", () => $("#filters").close());
+  $("#clear-all").addEventListener("click", clearAll);
+  $("#more-button").addEventListener("click", () => runSearch("match", { append: true }));
+  $("#unknown-more").addEventListener("click", () => runSearch("unknown", { append: true }));
+  $("#unknown-toggle").addEventListener("click", () => toggleUnknown());
+
+  $("#brand-open").addEventListener("click", openBrandDialog);
+  $("#brand-search").addEventListener("input", debounce(() => { brandUI.text = norm($("#brand-search").value); renderBrandDialog(); }, 120));
+  $("#brand-select-shown").addEventListener("click", () => {
+    S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag)).forEach((b) => brandUI.draft.add(b.name));
+    renderBrandDraft();
+  });
+  $("#brand-clear-shown").addEventListener("click", () => {
+    S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag)).forEach((b) => brandUI.draft.delete(b.name));
+    renderBrandDraft();
+  });
+  $("#brand-clear").addEventListener("click", () => { brandUI.draft.clear(); renderBrandDraft(); });
+  $("#brand-apply").addEventListener("click", applyBrandDialog);
+
+  for (const d of $$("dialog")) {
+    d.addEventListener("close", onModalClosed);
+    trapFocus(d);
+    for (const btn of $$("[data-close]", d)) btn.addEventListener("click", () => d.close());
+  }
+  // 背景（ダイアログの外側）をクリックしたら閉じる
+  for (const id of ["#brand-dialog", "#filters"]) {
+    $(id).addEventListener("click", (e) => {
+      const d = e.currentTarget;
+      if (e.target === d && d.matches(":modal")) d.close();
+    });
+  }
+  // 下部ナビの「検索」は、検索画面ではドロワーを開く
+  $("#nav-search").addEventListener("click", (e) => { e.preventDefault(); openFilters(); });
+  for (const b of $$(".density button")) b.addEventListener("click", () => setDensity(b.dataset.density));
+  window.addEventListener("popstate", () => route());
+  window.addEventListener("pagehide", saveRestore);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) refreshFavButtons(); });  // bfcache から戻ったとき
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest(".card a[href^='/products/']");
+    if (!a) return;
+    saveRestore();
+    // 商品ページの「一覧に戻る」用（Referrer-Policy: no-referrer なので referrer は使えない）
+    try { sessionStorage.setItem("fs:came-from", JSON.stringify({ to: new URL(a.href).pathname, from: location.pathname + location.search })); } catch { /* 保存できない環境 */ }
+  });
+  DESKTOP.addEventListener("change", syncFilterMode);
+}
+
+async function init() {
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  initChrome();
+  bindEvents();
+  const saved = store.get("fs:density", "2");
+  setDensity(["1", "2", "3"].includes(saved) ? saved : "2");
+  await loadOptions();
+  route({ restore: takeRestore() });
+  syncFilterMode();
+}
+
+init();

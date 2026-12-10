@@ -3,7 +3,8 @@
   --c-bg: #f5f3ee;          /* 生成り */
   --c-surface: #fffefa;     /* 白 */
   --c-surface-2: #efece4;
-  --c-text: #232822;
+  --c-text: #1d211c;
+  --c-ink: #111412;         /* 黒（見出し・ナビ） */
   --c-muted: #676d64;
   --c-line: #dcdcd2;
   --c-accent: #2f5444;      /* 深緑 */
@@ -17,6 +18,7 @@
   --c-overlay: rgba(20, 24, 20, .45);
   --c-skeleton: #e8e5dc;
 
+  --font-serif: "Didot", "Bodoni 72", "Bodoni MT", "Playfair Display", "Times New Roman", "Hiragino Mincho ProN", "Yu Mincho", serif;
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
   --fs-xs: .72rem;
   --fs-sm: .82rem;
@@ -31,13 +33,13 @@
   --sp-5: 24px;
   --sp-6: 32px;
 
-  --radius-sm: 8px;
-  --radius: 12px;
+  --radius-sm: 3px;
+  --radius: 4px;
   --radius-pill: 999px;
   --shadow: 0 4px 18px rgba(35, 45, 35, .06);
   --shadow-lift: 0 12px 34px rgba(25, 35, 25, .18);
   --tap: 44px;               /* モバイルの操作領域の目安 */
-  --header-h: 64px;
+  --header-h: 60px;
   --sidebar-w: 300px;
   --content-max: 1680px;
   color-scheme: light;
@@ -49,6 +51,7 @@
     --c-surface: #1f221e;
     --c-surface-2: #282c27;
     --c-text: #ecebe6;
+    --c-ink: #f4f2ec;
     --c-muted: #aeb1a8;
     --c-line: #383c35;
     --c-accent: #a6cbb2;

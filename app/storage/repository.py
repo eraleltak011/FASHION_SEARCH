@@ -371,6 +371,8 @@ class Repository:
         brand_tags: list[str] | None = None,
         brand_unknown: bool = False,
         sale: str | None = None,
+        sale_kinds: list[str] | None = None,
+        min_discount: int | None = None,
         material: str | None = None,
         fabric: str | None = None,
         color: str | None = None,
@@ -429,6 +431,16 @@ class Repository:
             where.append(f"sale_kind IN ('sale', 'below_list') AND {active}")
         elif sale == "any":  # 商品名の「SALE」表記だけのものも含む
             where.append(f"sale_kind IS NOT NULL AND {active}")
+        if (
+            sale_kinds
+        ):  # sale=通常価格からの値引き / below_list=定価より安い / label_only=SALE表記のみ
+            where.append(f"sale_kind = ANY(%s) AND {active}")
+            args.append(list(sale_kinds))
+        if min_discount:  # 割引率の下限（価格の根拠があり、期間内のものだけ）
+            where.append(
+                f"sale_kind IN ('sale', 'below_list') AND {active} AND discount_rate >= %s"
+            )
+            args.append(min_discount)
         if shop_id:
             where.append("shop_id = %s")
             args.append(shop_id)
@@ -472,7 +484,9 @@ class Repository:
             "new": "fetched_at DESC, source_product_id",
             "+price": "price ASC NULLS LAST, source_product_id",
             "-price": "price DESC NULLS LAST, source_product_id",
-            "-discount": "discount_rate DESC NULLS LAST, fetched_at DESC, source_product_id",
+            # 終了したセール・SALE表記だけのものは割引率がないものとして後ろへ
+            "-discount": f"CASE WHEN sale_kind IN ('sale', 'below_list') AND {active} "
+            "THEN discount_rate END DESC NULLS LAST, fetched_at DESC, source_product_id",
             # 値引き中（価格の根拠あり・期間内）を先に、その中を価格の安い順
             "+sale": "(sale_kind IN ('sale', 'below_list') AND (sale_period_end IS NULL "
             "OR sale_period_end > now())) IS TRUE DESC, price ASC NULLS LAST, source_product_id",
@@ -506,14 +520,21 @@ class Repository:
             ).fetchone()
             rows = conn.execute(
                 f"SELECT r.product, r.source_product_id, r.group_id, r.offers, r.minp, r.maxp, "  # noqa: S608
-                f"g.shop_count, {sizes_sql} "
+                f"g.shop_count, {sizes_sql}, g.offer_count "
                 f"FROM ({ranked}) r LEFT JOIN product_groups g ON g.id = r.group_id "
                 f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
                 [*sizes_args, *base_args, target, offset, limit],
             ).fetchall()
         info = {
-            sid: {"group_id": gid, "offers": n, "min_price": lo, "max_price": hi, "shops": shops}
-            for _, sid, gid, n, lo, hi, shops, _ in rows
+            sid: {
+                "group_id": gid,
+                "offers": n,  # 条件に合う出品数
+                "total_offers": total_n,  # グループ全体の出品数（条件によらない）
+                "min_price": lo,
+                "max_price": hi,
+                "shops": shops,
+            }
+            for _, sid, gid, n, lo, hi, shops, _, total_n in rows
             if gid is not None
         }
         matched = {r[1]: r[7] for r in rows if r[7] is not None}
@@ -536,6 +557,87 @@ class Repository:
                 (list(ids),),
             ).fetchall()
         return [(Product.model_validate(p), f) for p, f in rows]
+
+    def brand_stats(self) -> dict[str, dict]:
+        """ブランドごとの件数・セール件数・取扱ショップ・代表画像（新品・在庫ありの最新）。"""
+        active = "(sale_period_end IS NULL OR sale_period_end > now())"
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT master_brand, count(*),
+                       count(*) FILTER (WHERE sale_kind IN ('sale', 'below_list') AND {active}),
+                       array_agg(DISTINCT shop_id) FILTER (WHERE shop_id IS NOT NULL)
+                FROM products WHERE master_brand IS NOT NULL GROUP BY 1
+                """  # noqa: S608
+            ).fetchall()
+            covers = dict(
+                conn.execute(
+                    "SELECT DISTINCT ON (master_brand) master_brand, product->>'image_url' "
+                    "FROM products WHERE master_brand IS NOT NULL AND product->>'image_url' "
+                    "LIKE 'https://%' ORDER BY master_brand, in_stock IS TRUE DESC, "
+                    "condition = 'new' DESC, fetched_at DESC"
+                ).fetchall()
+            )
+        return {
+            name: {
+                "count": n,
+                "sale_count": sale_n,
+                "shops": shops or [],
+                "cover": covers.get(name),
+            }
+            for name, n, sale_n, shops in rows
+        }
+
+    def shop_stats(self) -> dict[str, dict]:
+        """ショップごとの名前（保存データで最も多い表記）・件数・ブランド数・セール件数・主なブランド。"""
+        active = "(sale_period_end IS NULL OR sale_period_end > now())"
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT shop_id, mode() WITHIN GROUP (ORDER BY product->'shop'->>'name'),
+                       mode() WITHIN GROUP (ORDER BY product->'shop'->>'url'),
+                       count(*), count(DISTINCT master_brand),
+                       count(*) FILTER (WHERE sale_kind IN ('sale', 'below_list') AND {active})
+                FROM products WHERE shop_id IS NOT NULL GROUP BY 1
+                """  # noqa: S608
+            ).fetchall()
+            brands = conn.execute(
+                "SELECT shop_id, master_brand, count(*) FROM products "
+                "WHERE shop_id IS NOT NULL AND master_brand IS NOT NULL GROUP BY 1, 2 "
+                "ORDER BY 1, 3 DESC, 2"
+            ).fetchall()
+        by_shop: dict[str, list] = {}
+        for sid, name, n in brands:
+            by_shop.setdefault(sid, []).append({"name": name, "count": n})
+        return {
+            sid: {
+                "name": name,
+                "url": url,
+                "count": n,
+                "brand_count": bn,
+                "sale_count": sale_n,
+                "brands": by_shop.get(sid, []),
+            }
+            for sid, name, url, n, bn, sale_n in rows
+        }
+
+    def brand_shop_counts(self, brand: str) -> list[tuple[str, int]]:
+        with self.connect() as conn:
+            return conn.execute(
+                "SELECT shop_id, count(*) FROM products WHERE master_brand = %s "
+                "AND shop_id IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1",
+                (brand,),
+            ).fetchall()
+
+    def category_covers(self) -> dict[str, str]:
+        """独自カテゴリ（最上位）ごとの代表画像（新品・在庫ありの最新）。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT ON (c) c, product->>'image_url' FROM products, "
+                "unnest(own_category_ids) c WHERE product->>'image_url' LIKE 'https://%' "
+                "ORDER BY c, in_stock IS TRUE DESC, condition = 'new' DESC, fetched_at DESC"
+            ).fetchall()
+        return dict(rows)
 
     def master_brand_counts(self) -> dict[str, int]:
         with self.connect() as conn:

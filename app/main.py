@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
 from app.config import MissingCredentialsError, get_settings
 from app.logging_setup import setup_logging
@@ -113,6 +114,9 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     if not request.url.path.startswith(("/docs", "/redoc", "/openapi.json")):
         response.headers["Content-Security-Policy"] = CSP
+    if request.url.path.startswith("/static/"):
+        # 使うたびに ETag で確認する（ES モジュールの import が古いまま残らないように）
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -150,9 +154,34 @@ def get_service() -> SearchService:
     return _service
 
 
+def _page(name: str) -> FileResponse:
+    return FileResponse(STATIC_DIR / name, headers={"Cache-Control": "no-cache"})
+
+
+# 画面。/search は検索画面、そのほかは共通の page.html を JS（static/js/pages.js）が描き分ける
 @app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+def page_home() -> FileResponse:
+    return _page("page.html")
+
+
+@app.get("/search", include_in_schema=False)
+def page_search() -> FileResponse:
+    return _page("search.html")
+
+
+@app.get("/brands", include_in_schema=False)
+@app.get("/shops", include_in_schema=False)
+@app.get("/sale", include_in_schema=False)
+@app.get("/favorites", include_in_schema=False)
+def page_simple() -> FileResponse:
+    return _page("page.html")
+
+
+@app.get("/brands/{slug}", include_in_schema=False)
+@app.get("/shops/{slug}", include_in_schema=False)
+@app.get("/products/{slug}", include_in_schema=False)
+def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
+    return _page("page.html")
 
 
 @app.get("/health")
@@ -176,6 +205,7 @@ def storage_stats() -> dict[str, object]:
 
 class BrandOption(BaseModel):
     name: str  # マスタの正式名。画面ではこれをブランド共通IDとして使う
+    slug: str = ""  # ブランドページの URL（/brands/{slug}）
     aliases: list[str] = []  # 英語・日本語の別名（ブランド検索用）
     brand_ids: list[int]
     group: str | None = None
@@ -213,6 +243,7 @@ def options() -> Options:
         brands=[
             BrandOption(
                 name=b["name"],
+                slug=brand_slug(b["name"]),
                 aliases=[a for a in b.get("aliases") or [] if a != b["name"]],
                 brand_ids=b["yahoo_brand_ids"],
                 group=b.get("group"),
@@ -261,6 +292,7 @@ def categories() -> list[CategoryOption]:
 class GroupSummary(BaseModel):
     group_id: int
     offers: int  # 条件に合う同じ商品の出品数（この商品を含む）
+    total_offers: int | None = None  # 同じ商品の全出品数（条件によらない）
     min_price: int | None
     max_price: int | None
     shops: int | None = None  # 同じ商品を扱う店舗数（条件によらない）
@@ -347,6 +379,15 @@ def api_search(
     ] = None,
     brand_unknown: bool = False,
     sale: Literal["price", "any"] | None = None,
+    sale_kind: Annotated[
+        list[Literal["sale", "below_list", "label_only"]] | None,
+        Query(
+            description=(
+                "sale=通常価格から値引き / below_list=定価より安い / label_only=SALE表記のみ"
+            )
+        ),
+    ] = None,
+    min_discount: int | None = Query(default=None, ge=1, le=99, description="割引率の下限（%）"),
     material: str | None = Query(default=None, max_length=40),
     fabric: str | None = Query(default=None, max_length=40),
     color: str | None = Query(default=None, max_length=20),
@@ -376,6 +417,8 @@ def api_search(
             brand_tags=[t[:40] for t in brand_tag or [] if t][:20],
             brand_unknown=brand_unknown,
             sale=sale,
+            sale_kinds=list(dict.fromkeys(sale_kind or [])),
+            min_discount=min_discount,
             material=material,
             fabric=fabric,
             color=color,
@@ -470,3 +513,202 @@ def api_group(group_id: int = PathParam(ge=1)) -> list[Product]:
     except (psycopg.Error, MissingCredentialsError) as e:
         logger.warning("database error: %s", type(e).__name__)
         raise HTTPException(503, "DBに接続できません") from None
+
+
+# ---------------------------------------------------------------- ブランド・ショップ・HOME
+class BrandSummary(BaseModel):
+    name: str
+    slug: str
+    aliases: list[str] = []
+    tags: list[str] = []
+    priority: str = "normal"
+    count: int = 0  # 保存済みの商品数
+    sale_count: int = 0  # 値引き中（価格の根拠あり・期間内）の商品数
+    shop_count: int = 0
+    cover: str | None = None  # 代表画像（保存済みの商品画像URL）
+    description: str | None = None  # マスタに登録された紹介文（未登録は None。自動生成しない）
+    feature: str | None = None  # マスタに登録された特徴メモ
+
+
+class ShopLink(BaseModel):
+    seller_id: str
+    name: str
+    count: int
+
+
+class BrandDetail(BrandSummary):
+    shops: list[ShopLink] = []
+    similar: list[BrandSummary] = []
+
+
+class ShopSummary(BaseModel):
+    seller_id: str
+    name: str
+    registered: bool  # 店舗マスタ（config/shops.yaml）にあるか
+    url: str | None = None
+    count: int = 0
+    brand_count: int = 0
+    sale_count: int = 0
+    top_brands: list[str] = []
+    description: str | None = None  # マスタに登録された紹介文（未登録は None）
+    focus: str | None = None  # マスタに登録された特徴メモ
+
+
+class BrandCount(BaseModel):
+    name: str
+    slug: str
+    count: int
+
+
+class ShopDetail(ShopSummary):
+    brands: list[BrandCount] = []
+
+
+def _brand_summaries() -> tuple[list[BrandSummary], dict[str, dict]]:
+    master = brand_master()
+    repo = _db_call(lambda: get_service().repo)
+    stats = _db_call(repo.brand_stats)
+    try:
+        repo.seed_brand_tags(
+            yaml.safe_load((ROOT / "config/brands.yaml").read_text(encoding="utf-8"))["brands"]
+        )
+        tags = repo.brand_tags()
+    except psycopg.Error:
+        tags = {}
+    out = []
+    for b in master["brands"]:
+        st = stats.get(b["name"], {})
+        out.append(
+            BrandSummary(
+                name=b["name"], slug=b["slug"], aliases=b["aliases"],
+                tags=tags.get(b["name"], [b["group"]] if b["group"] else []),
+                priority=b["priority"], count=st.get("count", 0),
+                sale_count=st.get("sale_count", 0),
+                shop_count=len(st.get("shops", [])), cover=st.get("cover"),
+                description=b["description"], feature=b["feature"],
+            )
+        )  # fmt: skip
+    return out, stats
+
+
+@app.get("/api/brands", response_model=list[BrandSummary])
+def api_brands() -> list[BrandSummary]:
+    """ブランドマスタと保存データの件数（Yahoo! API は呼ばない）。"""
+    return _brand_summaries()[0]
+
+
+@app.get("/api/brands/{slug}", response_model=BrandDetail)
+def api_brand(slug: str = PathParam(max_length=200)) -> BrandDetail:
+    brands, stats = _brand_summaries()
+    me = next((b for b in brands if b.slug == slug), None)
+    if me is None:
+        raise HTTPException(404, "ブランドが見つかりません")
+    repo = _db_call(lambda: get_service().repo)
+    shops = _db_call(repo.shop_stats)
+    shop_counts = _db_call(repo.brand_shop_counts, me.name)
+    registered = {x["seller_id"]: x["name"] for x in shop_master()}
+    names = {b.name: b for b in brands}
+    similar = similar_brands(
+        me.name,
+        {b.name: b.tags for b in brands},
+        {n: set(st.get("shops", [])) for n, st in stats.items()},
+    )
+    return BrandDetail(
+        **me.model_dump(),
+        shops=[
+            ShopLink(
+                seller_id=sid,
+                name=registered.get(sid) or (shops.get(sid) or {}).get("name") or sid,
+                count=n,
+            )
+            for sid, n in shop_counts
+        ],
+        similar=[names[n] for n in similar if n in names and names[n].count],
+    )
+
+
+def _shop_summaries() -> list[ShopSummary]:
+    stats = _db_call(lambda: get_service().repo.shop_stats())
+    registered = {s["seller_id"]: s for s in shop_master()}
+    out = []
+    for sid in [*registered, *sorted(set(stats) - set(registered))]:
+        st, reg = stats.get(sid, {}), registered.get(sid)
+        out.append(
+            ShopSummary(
+                seller_id=sid, name=(reg or {}).get("name") or st.get("name") or sid,
+                registered=reg is not None, url=st.get("url"), count=st.get("count", 0),
+                brand_count=st.get("brand_count", 0), sale_count=st.get("sale_count", 0),
+                top_brands=[b["name"] for b in st.get("brands", [])[:5]],
+                description=(reg or {}).get("description"), focus=(reg or {}).get("focus"),
+            )
+        )  # fmt: skip
+    return out
+
+
+@app.get("/api/shops", response_model=list[ShopSummary])
+def api_shops() -> list[ShopSummary]:
+    """店舗マスタの店舗と、保存データに出てくる店舗（Yahoo! API は呼ばない）。"""
+    return _shop_summaries()
+
+
+@app.get("/api/shops/{seller_id}", response_model=ShopDetail)
+def api_shop(seller_id: str = PathParam(max_length=64, pattern=r"^[a-z0-9\-]+$")) -> ShopDetail:
+    me = next((s for s in _shop_summaries() if s.seller_id == seller_id), None)
+    if me is None:
+        raise HTTPException(404, "ショップが見つかりません")
+    stats = _db_call(lambda: get_service().repo.shop_stats()).get(seller_id, {})
+    return ShopDetail(
+        **me.model_dump(),
+        brands=[
+            BrandCount(name=b["name"], slug=brand_slug(b["name"]), count=b["count"])
+            for b in stats.get("brands", [])
+        ],
+    )
+
+
+class CategoryTile(BaseModel):
+    id: str
+    name: str
+    count: int
+    cover: str | None = None
+
+
+class HomeData(BaseModel):
+    new_items: list[Product]
+    sale_items: list[Product]
+    categories: list[CategoryTile]
+    tags: dict[str, str]  # タグID → 表示名
+    brands: list[BrandSummary]  # 件数のあるブランド（優先度・件数順）
+    shops: list[ShopSummary]  # 件数のある店舗（件数順）
+    latest_fetched_at: datetime | None
+
+
+@app.get("/api/home", response_model=HomeData)
+def api_home() -> HomeData:
+    """HOME に必要なものを1回で返す（DB だけ。Yahoo! API は呼ばない）。"""
+    repo = _db_call(lambda: get_service().repo)
+    base = {"condition": "new", "in_stock": True, "gender": "men", "grouped": True}
+    new = _db_call(lambda: repo.search_products(**base, limit=12))
+    sale = _db_call(lambda: repo.search_products(**base, sale="price", sort="-discount", limit=12))
+    counts = _db_call(repo.category_counts)
+    covers = _db_call(repo.category_covers)
+    rank = {"top": 0, "pick": 1, "normal": 2}
+    brands = sorted(
+        (b for b in _brand_summaries()[0] if b.count),
+        key=lambda b: (rank.get(b.priority, 2), -b.count),
+    )
+    return HomeData(
+        new_items=new.products,
+        sale_items=sale.products,
+        categories=[
+            CategoryTile(
+                id=g["id"], name=g["name"], count=counts.get(g["id"], 0), cover=covers.get(g["id"])
+            )
+            for g in get_master().tree()
+            if counts.get(g["id"])
+        ],
+        tags=brand_master()["groups"],
+        brands=brands,
+        shops=sorted((s for s in _shop_summaries() if s.count), key=lambda s: -s.count),
+        latest_fetched_at=new.latest,
+    )

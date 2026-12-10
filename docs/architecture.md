@@ -4,7 +4,7 @@
 
 ```
 compose.yaml ── app（python:3.12-slim、非root uid 10001）
-             │   ├─ FastAPI（/ 検索画面, /api/search, /api/products, /api/groups, /api/options, /api/categories, /api/storage, /health）127.0.0.1:8000 のみに公開
+             │   ├─ FastAPI（/ /search /brands /shops /products /sale /favorites の画面, /api/search, /api/products, /api/groups, /api/options, /api/categories, /api/home, /api/brands, /api/shops, /api/storage, /health）127.0.0.1:8000 のみに公開
              │   └─ scripts/*.py（docker compose run --rm app python ...）
              └── db（postgres:18.7-alpine。ポート非公開、volume pgdata）
 
@@ -27,10 +27,14 @@ app/
 │   └─ service.py     DB → なければ API → 生JSON → DB
 ├─ grouping.py        同じ商品のまとめ（JAN・型番・商品名。純粋なロジック）
 ├─ masters.py / normalize_extra.py  ブランドマスタ・色の系統・型番補完・セール情報
-└─ static/            検索画面（ビルド不要の素のJS）
-    ├─ index.html     画面の骨組み（検索・ブランド発見・お気に入り、ダイアログ）
-    ├─ app.js         状態管理・URL同期・描画
-    └─ css/           tokens（色・余白）/ base / components / layout / responsive
+├─ catalog.py         ブランド・ショップのマスタ（slug・紹介文・特徴メモ）と近いブランド
+└─ static/            画面（ビルド不要の素のJS。ES モジュール）
+    ├─ page.html      HOME・ブランド・ショップ・商品・セール・お気に入りの共通の骨組み
+    ├─ search.html    検索画面の骨組み（検索条件パネル・ブランド選択ダイアログ）
+    ├─ js/core.js     共通部品（API 呼び出し・商品カード・価格・お気に入り・アイコン・ヘッダー）
+    ├─ js/search.js   検索の状態管理・URL同期・一覧の復元
+    ├─ js/pages.js    検索以外のページ（パスで描き分ける）
+    └─ css/           tokens（色・余白・書体）/ base / components / layout（検索）/ editorial（サイト共通・各ページ）/ responsive
 ```
 
 ## 設計判断と理由
@@ -90,7 +94,8 @@ app/
 ### 画面の状態管理
 - 検索条件は1つの状態（`S.query`）に持ち、URL のクエリと相互に変換する（`queryToParams` / `paramsToQuery`）。`history.pushState` と `popstate` で戻る・進むに対応
 - ブランドの選択はマスタの正式名をキーにした1つの `Set`。タグをまたいで同じブランドが出ても選択はそろう。URL・API へは、タグのブランドがすべて選ばれていれば `brand_tag` にまとめる（個別は100ブランドまで）
-- 商品詳細はダイアログ（`<dialog>`）で開き、URL に `item=` を足す。閉じると `history.back()` で一覧に戻るので、一覧の DOM・読み込み済みページ・スクロール位置はそのまま
+- 商品詳細は `/products/{id}` の別ページ（2026-12-10 Phase 2 で変更）。一覧に戻ったときは、bfcache が効けばそのまま、効かなければ sessionStorage の `{url, count, unknown, y}` から読み込み済みの件数（最大100件ずつ）を読み直してスクロール位置へ戻す（`history.scrollRestoration = "manual"`）
+- 検索条件フォーム（スマホのドロワー）の値は下書きで、`readForm()` して「この条件で表示」で `S.query` に適用する。閉じたら `writeForm(S.query)` で捨てる
 - 検索条件パネルは PC（1024px〜）では非モーダルで常設、スマホではモーダルのドロワー。モーダルは `showModal()` でフォーカスを閉じ込め、ESC で閉じ、背景のスクロールを止める
 - 通信は `AbortController` と検索ごとの番号で、古い結果を捨てる
 - お気に入りは localStorage に ID だけを持ち、表示時に `/api/products?ids=` で DB から読む（API の商品データを端末に長く残さない）
@@ -101,3 +106,19 @@ app/
 | 実寸の複数条件を同じサイズで判定する | 「裾幅はSで合うがわたりはLで合う」商品を一致にしないため |
 | 素の JS と CSS のまま、CSS を役割ごとのファイルに分けた | ビルドを増やさずに、上書きの重なりをなくすため |
 | 列数の切り替えはスマホだけ | タブレット以上は画面幅で3〜5列に決めるため、ボタンの「n列」と実際がずれないように |
+
+
+## サイトのページ構成（2026-12-10 Phase 2）
+
+- サーバーは `/`, `/brands`, `/shops`, `/sale`, `/favorites`, `/brands/{slug}`, `/shops/{id}`, `/products/{id}` に同じ `page.html` を返し、`js/pages.js` がパスで描き分ける。`/search` は `search.html`
+- データはすべて保存データの API（`/api/home`, `/api/brands`, `/api/shops`, `/api/search`, `/api/products`）から。Yahoo! API は呼ばない
+- 見た目: 生成り・白・黒・深緑を基調に、赤はセールだけ。英字見出しはセリフ体、細い罫線、商品写真を主役にする。アイコンは `core.js` の `icon()` の SVG にそろえた
+- `/static/` には `Cache-Control: no-cache` を付ける（ETag で確認）。ES モジュールの import（`./core.js`）にはバージョンを付けないので、古いファイルが残らないようにするため
+- 期限切れのセールは、セールの絞り込み・割引率順の両方で除く（`sale_period_end IS NULL OR > now()`）
+
+| 判断 | 理由 |
+|---|---|
+| ブランド・ショップの紹介文は登録されたものだけ | 推測で文章を作ると誤った情報になるため。未登録は「未登録」と表示する |
+| ページごとに HTML を分けず、1つの page.html を JS で描き分けた | ビルドなしのまま、ヘッダー・フッターの重複を2ファイル（page / search）にとどめるため |
+| セールページは新品・在庫ありだけ | 中古品の定価比の割引率は、値引きとして誤解されやすいため |
+| 一覧の復元は件数とスクロール位置だけを sessionStorage に保存 | 商品データを端末に残さないため（タブを閉じると消える） |

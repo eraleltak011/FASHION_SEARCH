@@ -1,23 +1,5 @@
 /* 画面レイアウト（スマホを基準に書き、広い画面は responsive.css で上書きする） */
 
-/* ---------- ヘッダー */
-.site-header {
-  position: sticky; top: 0; z-index: 30; background: color-mix(in srgb, var(--c-bg) 92%, transparent);
-  backdrop-filter: blur(8px); border-bottom: 1px solid var(--c-line);
-}
-.site-header-inner {
-  max-width: var(--content-max); margin: 0 auto; display: flex; align-items: center; gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-}
-.logo { display: flex; flex-direction: column; text-decoration: none; color: var(--c-text); flex: none; line-height: 1.1; }
-.logo-eyebrow { font-size: .55rem; letter-spacing: .2em; color: var(--c-accent); font-weight: 700; }
-.logo-name { font-size: 1.1rem; font-weight: 700; letter-spacing: .06em; }
-.keyword-form { flex: 1; display: flex; gap: var(--sp-2); min-width: 0; }
-.keyword-form input { font-size: 16px; border-radius: var(--radius-pill); padding-left: 16px; }
-.keyword-form .btn { border-radius: var(--radius-pill); padding: 8px 16px; }
-.header-nav { display: none; }
-.nav-count { margin-left: 4px; font-size: var(--fs-xs); background: var(--c-accent); color: var(--c-on-accent); border-radius: var(--radius-pill); padding: 0 6px; }
-
 /* ---------- 検索画面 */
 .layout { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--sp-3); }
 .results { min-width: 0; padding-bottom: var(--sp-6); }
@@ -81,31 +63,5 @@
 }
 .filters-footer .btn-primary { flex: 1; }
 
-/* ---------- ブランド発見・お気に入り */
-.page { max-width: var(--content-max); margin: 0 auto; padding: var(--sp-4) var(--sp-3) var(--sp-6); display: grid; gap: var(--sp-4); align-content: start; }
-.page-head { display: grid; gap: var(--sp-1); }
-.page-head h1 { font-size: var(--fs-xl); }
-.page h2 { font-size: var(--fs-md); margin-bottom: var(--sp-2); }
-.page-search { font-size: 16px; }
-.brand-directory { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
-.brand-card { display: grid; gap: var(--sp-2); align-content: start; padding: var(--sp-4); background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--radius); }
-.brand-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.brand-card-head h2 { font-size: var(--fs-md); margin: 0; overflow-wrap: anywhere; }
-.fav-brand { display: inline-flex; align-items: center; }
-
-/* ---------- 下部ナビ（スマホ） */
-.bottom-nav {
-  position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr);
-  background: var(--c-surface); border-top: 1px solid var(--c-line); padding-bottom: env(safe-area-inset-bottom);
-}
-.bottom-nav a {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px;
-  color: var(--c-muted); text-decoration: none; font-size: .68rem; font-weight: 600;
-}
-.bottom-nav a svg { font-size: 22px; }
-.bottom-nav a[aria-current="page"] { color: var(--c-accent); }
 body { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
 
-/* ---------- フッター */
-.site-footer { max-width: var(--content-max); margin: 0 auto; padding: var(--sp-5) var(--sp-3) var(--sp-6); border-top: 1px solid var(--c-line); display: grid; gap: var(--sp-2); }
-.credit { font-size: var(--fs-sm); }

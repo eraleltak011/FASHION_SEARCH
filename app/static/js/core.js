@@ -1,0 +1,324 @@
+// 共通の部品（全ページで使う）。保存データの API（/api/*）だけを呼ぶ。Yahoo! API は呼ばない。
+// DOM は textContent で組み立てる（innerHTML は使わない）。リンクと画像は https のみ。
+
+export const MATERIALS = {
+  cotton: "コットン", nylon: "ナイロン", polyester: "ポリエステル", wool: "ウール",
+  linen: "リネン", polyurethane: "ポリウレタン", rayon: "レーヨン", acrylic: "アクリル",
+  cupro: "キュプラ", silk: "シルク",
+};
+export const FABRICS = {
+  ripstop: "リップストップ", twill: "ツイル", oxford: "オックスフォード", satin: "サテン",
+  jersey: "ジャージー", french_terry: "裏毛", brushed_back: "裏起毛", weather: "ウェザー",
+  denim: "デニム", corduroy: "コーデュロイ", seersucker: "シアサッカー", taffeta: "タフタ",
+  grosgrain: "グログラン",
+};
+export const TABLE_COLUMNS = [
+  ["waist_cm", "ウエスト"], ["rise_cm", "股上"], ["inseam_cm", "股下"], ["thigh_width_cm", "わたり"],
+  ["hem_width_cm", "裾幅"], ["length_cm", "丈"], ["chest_width_cm", "身幅"], ["shoulder_cm", "肩幅"],
+  ["sleeve_cm", "袖丈"],
+];
+export const PLATFORM = "Yahoo!ショッピング";  // 現在の取得元（将来、楽天などが増えたら商品ごとに持つ）
+const FAV_LIMIT = 200;
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) if (c !== null && c !== undefined && c !== false) node.append(c);
+  return node;
+}
+
+// ---------------------------------------------------------------- アイコン（線のSVGで統一）
+const ICONS = {
+  search: ["M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z", "m15.5 15.5 5 5"],
+  home: ["M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"],
+  brands: ["M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v6H4zM13 14h7v6h-7z"],
+  shop: ["M4 9.5 5.5 4h13L20 9.5", "M4 9.5h16v.5a3 3 0 0 1-5.3 1.9A3 3 0 0 1 12 13a3 3 0 0 1-2.7-1.1A3 3 0 0 1 4 10z", "M5.5 13v7h13v-7", "M10 20v-4h4v4"],
+  sale: ["M3.5 12.5 11.5 4.5H19.5V12.5L11.5 20.5z", "M15.5 8.5h.01"],
+  heart: ["M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"],
+  arrow: ["M5 12h14", "m13 6 6 6-6 6"],
+  back: ["M19 12H5", "m11 6-6 6 6 6"],
+  external: ["M14 4h6v6", "M20 4 10 14", "M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"],
+  star: ["m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"],
+  filter: ["M4 6h16", "M7 12h10", "M10 18h4"],
+};
+export function icon(name, cls = "icon") {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", cls);
+  for (const d of ICONS[name] || []) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// ---------------------------------------------------------------- 書式
+export const isHttps = (url) => { try { return new URL(url).protocol === "https:"; } catch { return false; } };
+export const yen = (v) => (typeof v === "number" ? `¥${v.toLocaleString()}` : "価格不明");
+export const fmtDate = (s) => (s ? new Date(s).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "不明");
+export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+export function ageText(iso) {
+  if (!iso) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return minutes < 1 ? "1分以内" : minutes < 60 ? `${minutes}分前`
+    : minutes < 2880 ? `${Math.round(minutes / 60)}時間前` : `${Math.round(minutes / 1440)}日前`;
+}
+
+// 検索用の正規化（全角半角・大小・ひらがな/カタカナ・記号の違いを無視）
+export function norm(s) {
+  return (s || "").normalize("NFKC").toLowerCase()
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(/[\s・.\-_/'’&]/g, "");
+}
+
+// ブランドページの ID。app/catalog.py の brand_slug と同じ規則
+export function brandSlug(name) {
+  return (name || "").normalize("NFKC").toLowerCase()
+    .replace(/[^a-z0-9぀-ヿ一-鿿]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+// ---------------------------------------------------------------- 保存（この端末のブラウザだけ）
+export const store = {
+  get(key, fallback) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; } catch { return fallback; }
+  },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 保存できない環境 */ } },
+};
+
+export const fav = {
+  items: () => store.get("fs:fav-items", []),
+  brands: () => store.get("fs:fav-brands", []),
+  hasItem: (id) => fav.items().includes(id),
+  hasBrand: (name) => fav.brands().includes(name),
+  toggleItem(id) {
+    const list = fav.items();
+    const i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1); else list.unshift(id);
+    store.set("fs:fav-items", list.slice(0, FAV_LIMIT));
+    updateFavCount();
+    return i < 0;
+  },
+  toggleBrand(name) {
+    const list = fav.brands();
+    const i = list.indexOf(name);
+    if (i >= 0) list.splice(i, 1); else list.push(name);
+    store.set("fs:fav-brands", list);
+    return i < 0;
+  },
+};
+
+export function updateFavCount() {
+  const n = fav.items().length;
+  for (const badge of $$("[data-fav-count]")) { badge.hidden = !n; badge.textContent = String(n); }
+}
+
+// ---------------------------------------------------------------- API
+export async function getJSON(url, signal) {
+  let res;
+  try {
+    res = await fetch(url, { signal });
+  } catch (e) {
+    if (e.name === "AbortError") throw e;
+    throw new Error("通信できませんでした。接続を確認して再試行してください。");
+  }
+  let body = null;
+  try { body = await res.json(); } catch { /* 本文なし */ }
+  if (!res.ok) {
+    const err = new Error(`読み込めませんでした（${res.status}）`);
+    err.status = res.status;
+    if (res.status === 503) err.message = "データベースに接続できません。時間をおいて再試行してください。";
+    else if (body && typeof body.detail === "string") err.message = body.detail;
+    else if (res.status === 422) err.message = "条件の値が正しくありません（数値の範囲などを確認してください）。";
+    throw err;
+  }
+  return body;
+}
+
+// ---------------------------------------------------------------- 商品の表示部品
+// Yahoo!ショッピングの画像URLは /i/<サイズ記号>/... で、記号を変えると別サイズになる
+// （2026-12-10 実測: g=146px, j=300px, l=600px。仕様書には記載なし）。保存済みのURLから大きい画像を表示する。
+export function largeImageUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname !== "item-shopping.c.yimg.jp") return url;
+    u.pathname = u.pathname.replace(/^\/i\/[a-z]\//, "/i/l/");
+    return u.toString();
+  } catch { return url; }
+}
+
+export function productImage(url, alt = "", { large = true, eager = false } = {}) {
+  const placeholder = () => el("span", { class: "img-placeholder" }, "NO IMAGE");
+  if (!url || !isHttps(url)) return placeholder();
+  const img = el("img", {
+    src: large ? largeImageUrl(url) : url, alt, loading: eager ? "eager" : "lazy",
+    decoding: "async", referrerpolicy: "no-referrer",
+  });
+  let fallback = large;  // 大きい画像がなければ1回だけ元のURLに戻し、それも失敗したら代わりの表示
+  img.addEventListener("error", () => {
+    if (fallback) { fallback = false; img.src = url; } else img.replaceWith(placeholder());
+  });
+  return img;
+}
+
+export function activeSale(p) {
+  const s = p.sale;
+  if (!s || (s.period_end && new Date(s.period_end).getTime() < Date.now())) return null;
+  return s;
+}
+
+// 値引きの根拠: sale=通常価格からの値引き / below_list=定価（メーカー希望小売価格）との差 / label_only=表記だけ
+export const SALE_BASIS = { sale: "通常価格から", below_list: "定価から", label_only: "SALE表記のみ" };
+
+export function priceNodes(p, { prefix = "", basis = false } = {}) {
+  const box = el("span", { class: "price" });
+  if (typeof p.price !== "number") { box.textContent = "価格不明"; return box; }
+  box.append(el("span", { class: "price-now" }, `${prefix}${yen(p.price)}`));
+  const s = activeSale(p);
+  const was = s && (s.kind === "sale" ? s.regular_price : s.kind === "below_list" ? s.list_price : null);
+  if (typeof was === "number" && was > p.price) {
+    box.classList.add("on-sale");
+    box.append(
+      el("s", { class: "price-was" }, el("span", { class: "visually-hidden" }, "元の価格 "), yen(was)),
+      el("span", { class: "price-off" }, `${s.discount_rate}%OFF`));
+    if (basis) box.append(el("span", { class: "price-basis" }, SALE_BASIS[s.kind]));
+  } else if (s && s.kind === "label_only") {
+    box.append(el("span", { class: "price-label", title: "商品名に SALE 等の表記がありますが、値引き額は分かりません" }, "SALE表記"));
+  }
+  return box;
+}
+
+export function mainTags(p) {
+  const tags = [];
+  const mats = [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  for (const m of mats) {
+    const name = MATERIALS[m.material] || m.material;
+    if (!tags.includes(name)) tags.push(name);
+    if (tags.length >= 2) break;
+  }
+  const fabric = (p.fabric_structure || [])[0];
+  if (fabric) tags.push(FABRICS[fabric.name] || fabric.name);
+  return tags;
+}
+
+export function productHref(p, fitSizes) {
+  const base = `/products/${encodeURIComponent(p.source_product_id)}`;
+  return fitSizes && fitSizes.length ? `${base}?fit=${encodeURIComponent(fitSizes.join(","))}` : base;
+}
+
+export function brandName(p) {
+  return p.master_brand || (p.brand && p.brand !== "ブランド登録なし" ? p.brand : null);
+}
+
+/**
+ * 商品カード。
+ * opts.group: {offers, total_offers, shops}（同じ商品のまとめ）/ opts.fit: 一致した実寸の文 / opts.fitSizes
+ * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
+ */
+export function productCard(p, opts = {}) {
+  const id = p.source_product_id;
+  const href = productHref(p, opts.fitSizes);
+  const card = el("article", { class: "card" });
+  const media = el("div", { class: "card-media" },
+    el("a", { class: "card-image", href, "aria-label": `${p.product_name || "商品"}の詳細` }, productImage(p.image_url, p.product_name || "")));
+  const flags = [...(opts.flags || [])];
+  if (p.condition === "used") flags.push("中古");
+  if (p.availability && p.availability.item_in_stock === false) flags.push("在庫なし");
+  if (flags.length) media.append(el("span", { class: "card-flags" }, ...flags.map((f) => el("span", { class: "flag" }, f))));
+  const favBtn = el("button", { type: "button", class: "fav-btn" }, icon("heart"));
+  const syncFav = () => {
+    const on = fav.hasItem(id);
+    favBtn.setAttribute("aria-pressed", String(on));
+    favBtn.setAttribute("aria-label", on ? "お気に入りから外す" : "お気に入りに追加");
+  };
+  syncFav();
+  favBtn.addEventListener("click", () => { fav.toggleItem(id); syncFav(); });
+  media.append(favBtn);
+
+  const name = brandName(p);
+  let brandNode;
+  if (!name) brandNode = el("span", { class: "muted" }, "ブランド不明");
+  else if (opts.onBrand && (p.master_brand || Number.isInteger(p.brand_id))) {
+    brandNode = el("button", { type: "button", class: "brand-link", onclick: () => opts.onBrand(p.master_brand || name) }, name);
+  } else if (p.master_brand) {
+    brandNode = el("a", { class: "brand-link", href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}` }, name);
+  } else brandNode = el("span", {}, name);
+
+  const g = opts.group;
+  const shopName = (p.shop && p.shop.name) || "ショップ不明";
+  let shopText = shopName;
+  if (g && g.offers > 1) shopText = `${shopName} ほか${g.offers - 1}出品`;
+  if (g && g.total_offers && g.total_offers > g.offers) shopText += `（全${g.total_offers}出品）`;
+  const tags = mainTags(p);
+  card.append(media, el("div", { class: "card-body" },
+    el("p", { class: "card-brand" }, brandNode),
+    el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
+    el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
+    el("p", { class: "card-shop" }, shopText),
+    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", {}, t))) : null,
+    opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));
+  return card;
+}
+
+export function refreshFavButtons(root = document) {
+  for (const card of $$(".card", root)) {
+    const link = $(".card-image", card);
+    const btn = $(".fav-btn", card);
+    if (!link || !btn) continue;
+    const id = decodeURIComponent(new URL(link.href).pathname.split("/").pop());
+    const on = fav.hasItem(id);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", on ? "お気に入りから外す" : "お気に入りに追加");
+  }
+}
+
+export function skeletonCards(n = 6) {
+  return Array.from({ length: n }, () => el("div", { class: "card skeleton", "aria-hidden": "true" },
+    el("div", { class: "sk-media" }), el("div", { class: "sk-line" }), el("div", { class: "sk-line short" })));
+}
+
+export function notice(message, retry) {
+  return el("div", { class: "notice", role: "alert" }, el("span", {}, message),
+    retry ? el("button", { type: "button", class: "btn btn-outline", onclick: retry }, "再試行") : null);
+}
+
+export function emptyState(title, text, ...actions) {
+  return el("div", { class: "empty-state" }, el("p", { class: "empty-title" }, title),
+    text ? el("p", { class: "hint" }, text) : null,
+    actions.length ? el("div", { class: "empty-actions" }, ...actions) : null);
+}
+
+export function favStar(name, onToggle) {
+  const btn = el("button", { type: "button", class: "star-btn" }, icon("star"));
+  const sync = () => {
+    const on = fav.hasBrand(name);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", on ? `${name} をお気に入りから外す` : `${name} をお気に入りに追加`);
+  };
+  sync();
+  btn.addEventListener("click", (e) => { e.preventDefault(); fav.toggleBrand(name); sync(); onToggle?.(); });
+  return btn;
+}
+
+// ---------------------------------------------------------------- 共通のヘッダー・ナビ
+export function initChrome() {
+  const path = location.pathname;
+  for (const a of $$("[data-nav]")) {
+    const target = a.getAttribute("data-nav");
+    const current = target === "/" ? path === "/" : path === target || path.startsWith(`${target}/`);
+    if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  updateFavCount();
+  window.addEventListener("storage", updateFavCount);
+}

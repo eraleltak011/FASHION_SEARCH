@@ -417,7 +417,7 @@ def test_index_page_has_credit_and_csp(web_client):
     assert "Webサービス by Yahoo! JAPAN" in r.text
     assert "script-src 'self'" in r.headers["content-security-policy"]
     assert r.headers["x-content-type-options"] == "nosniff"
-    assert web_client.get("/static/app.js").status_code == 200
+    assert web_client.get("/static/js/search.js").status_code == 200
 
 
 def test_options_only_confirmed_ids(web_client):
