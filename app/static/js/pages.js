@@ -4,7 +4,7 @@
 import {
   productList, productKey, $, $$, el, icon, getJSON, yen, fmtDate, ageText, norm, debounce, fav, store, isHttps,
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
-  notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons,
+  notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
   PLATFORM, SALE_BASIS,
 } from "./core.js";
@@ -622,10 +622,28 @@ async function renderFavorites() {
     if (!list.length) hiddenBox.append(el("li", { class: "hint" }, "ブランド一覧・検索結果の「ブランド非表示」で追加できます"));
   };
   drawHidden();
+  // 保存した検索条件（この端末のブラウザだけ。検索画面の「条件を保存」で追加）
+  const savedBox = el("ul", { class: "saved-list" });
+  const drawSaved = () => {
+    const list = savedSearches.list();
+    savedBox.replaceChildren(...list.map((x) => el("li", { class: "saved-item" },
+      el("a", { href: x.params ? `/search?${x.params}` : "/search" }, x.name),
+      el("button", {
+        type: "button", class: "saved-remove", "aria-label": `「${x.name}」を削除`,
+        onclick: () => {
+          savedSearches.remove(x.id);
+          drawSaved();
+          showToast("保存した条件を削除しました", { label: "元に戻す", run: () => { savedSearches.restore(x); drawSaved(); } });
+        },
+      }, "×"))));
+    if (!list.length) savedBox.append(el("li", { class: "hint" }, "検索画面の「条件を保存」で追加できます"));
+  };
+  drawSaved();
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["お気に入り"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Favorites"), el("h1", { class: "page-title" }, "お気に入り"),
       el("p", { class: "page-lead" }, "お気に入りはこの端末のブラウザにだけ保存されます。商品データは取得から7日で削除されるため、古い商品は表示できなくなります。")),
+    el("section", { class: "page-section" }, sectionHead("Searches", "保存した検索条件"), savedBox),
     el("section", { class: "page-section" }, sectionHead("Brands", "ブランド"), brandsBox),
     el("section", { class: "page-section" }, sectionHead("Hidden", "ブランド非表示"),
       el("p", { class: "hint" }, "検索結果・ブランド一覧に出さないブランドです（全端末共通）。"), hiddenBox),

@@ -231,7 +231,7 @@ class Repository:
         measures: dict[str, tuple[float | None, float | None]] | None = None,
         verdict: str = "match",
         shop_id: str | None = None,
-        category: str | None = None,
+        category: str | list[str] | None = None,
         length: str | None = None,
         gender: str | None = None,
         condition: str | None = None,
@@ -302,9 +302,11 @@ class Repository:
         if shop_id:
             where.append("shop_id = %s")
             args.append(shop_id)
-        if category:
-            where.append("own_category_ids @> ARRAY[%s]::text[]")
-            args.append(category)
+        # カテゴリは複数指定できる（どれかに当たれば対象。例: カーゴ・ワークパンツ）
+        cats = [category] if isinstance(category, str) else list(category or [])
+        if cats:
+            where.append("own_category_ids && %s::text[]")
+            args.append(cats)
         # パンツの丈（ショーツ = shorts カテゴリ。商品名・取得元カテゴリ・股下の実寸で付く）
         if length == "shorts":
             where.append("own_category_ids @> ARRAY['shorts']::text[]")

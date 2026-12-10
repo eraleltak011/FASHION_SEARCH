@@ -54,3 +54,29 @@ def test_search_length_filter(db):
     assert ids(length="shorts") == {"short"}
     assert ids(length="full") == {"full"}
     assert ids(category="pants") == {"full", "short"}
+
+
+def test_search_multiple_categories(db):
+    _insert(db, "cargo", categories=("pants", "cargo"))
+    _insert(db, "chino", categories=("pants", "chino"))
+    _insert(db, "denim", categories=("pants", "denim"))
+    ids = lambda **kw: {p.source_product_id for p in db.search_products(**kw).products}  # noqa: E731
+    assert ids(category=["cargo", "chino"]) == {"cargo", "chino"}  # どれかに当たる商品
+    assert ids(category="denim") == {"denim"}
+
+
+def test_api_accepts_repeated_category(monkeypatch, db):
+    from fastapi.testclient import TestClient
+
+    import app.main as m
+
+    _insert(db, "cargo", categories=("pants", "cargo"))
+    _insert(db, "chino", categories=("pants", "chino"))
+    _insert(db, "denim", categories=("pants", "denim"))
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    with TestClient(m.app) as c:
+        r = c.get("/api/search?category=cargo&category=chino&in_stock=false&grouped=false")
+        assert r.status_code == 200
+        assert {p["source_product_id"] for p in r.json()["products"]} == {"cargo", "chino"}
+        assert c.get("/api/search?category=cargo&category=nope").status_code == 400

@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, productKey, MATERIALS, FABRICS,
+  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -39,13 +39,18 @@ const S = {
 // ================================================================= 検索条件 ⇔ URL
 function defaultQuery() {
   return {
-    q: "", gender: "men", category: "", length: "", brands: new Set(), brand_unknown: false,
+    // categories: 最上位カテゴリ1つ、または同じ最上位の詳細カテゴリ（複数可。どれかに当たる商品）
+    q: "", gender: "men", categories: [], length: "", brands: new Set(), brand_unknown: false,
     price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
     seller_id: "", condition: "new", in_stock: true, grouped: true, sort: "new",
   };
 }
 
-function cloneQuery(q) { return { ...q, brands: new Set(q.brands), measures: { ...q.measures } }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), measures: { ...q.measures } }; }
+
+// 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
+const queryTop = (q) => topCategory(q.categories[0]);
+const categoryName = (id) => S.categoryById.get(id)?.name || id;
 
 // ブランドの選択を「タグ全体」と「個別ブランド」に分ける（全選択で URL が長くならないように）
 function splitBrands(set) {
@@ -67,7 +72,7 @@ function queryToParams(q, { forApi = false } = {}) {
   tags.forEach((t) => p.append("brand_tag", t));
   names.forEach((n) => p.append("brand", n));
   if (q.brand_unknown) p.set("brand_unknown", "true");
-  if (q.category) p.set("category", q.category);
+  q.categories.forEach((c) => p.append("category", c));
   if (q.length) p.set("length", q.length);
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
@@ -87,13 +92,16 @@ function paramsToQuery(p) {
   for (const tag of p.getAll("brand_tag")) (S.tagBrands.get(tag) || []).forEach((n) => q.brands.add(n));
   for (const name of p.getAll("brand")) if (name) q.brands.add(name);
   q.brand_unknown = p.get("brand_unknown") === "true";
-  q.category = S.categoryById.has(p.get("category")) ? p.get("category") : "";
+  // カテゴリ: 最上位を1つ、または同じ最上位の詳細カテゴリを複数（最初のものの最上位にそろえる）
+  const cats = [...new Set(p.getAll("category"))].filter((c) => S.categoryById.has(c));
+  const top = topCategory(cats[0]);
+  q.categories = cats.includes(top) ? [top] : cats.filter((c) => topCategory(c) === top);
   // 丈（フルレングス / ショーツ）はパンツを選んでいるときだけ
-  q.length = topCategory(q.category) === "pants" && ["full", "shorts"].includes(p.get("length")) ? p.get("length") : "";
+  q.length = top === "pants" && ["full", "shorts"].includes(p.get("length")) ? p.get("length") : "";
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
-  for (const key of measureKeys(q.category)) {
+  for (const key of measureKeys(top)) {
     for (const suffix of ["_min", "_max"]) {
       const v = p.get(key + suffix);
       if (v && Number.isFinite(Number(v))) q.measures[key + suffix] = v;
@@ -124,14 +132,18 @@ function measureKeys(category) { return MEASURE_SETS[topCategory(category)] || [
 
 function categoryLabel(n) { return n.count ? `${n.name}（${n.count.toLocaleString()}）` : n.name; }
 
-function fillCategoryDetail(groupId, selected = "") {
-  const sel = $("#category-detail");
+// 詳細カテゴリ（チェックボックス。複数選べる。何も選ばなければ最上位カテゴリのすべて）
+function fillCategoryDetail(groupId, selected = []) {
+  const box = $("#category-detail");
   const group = S.categories.find((g) => g.id === groupId);
-  sel.replaceChildren(el("option", { value: "" }, "すべて"));
-  for (const c of group ? group.children : []) sel.append(el("option", { value: c.id }, categoryLabel(c)));
-  sel.disabled = !group || !group.children.length;
-  sel.value = selected;
+  const children = group ? group.children : [];
+  box.replaceChildren(...children.map((c) => el("label", { class: "check-item" },
+    el("input", { type: "checkbox", name: "category_detail", value: c.id, checked: selected.includes(c.id) }),
+    el("span", {}, categoryLabel(c)))));
+  $("#category-detail-field").hidden = !children.length;
 }
+
+function checkedDetails() { return $$("#category-detail input:checked").map((i) => i.value); }
 
 // パンツを選んだときだけ「丈（すべて / フルレングス / ショーツ）」を出す
 function syncLengthField(top, value) {
@@ -161,11 +173,11 @@ function renderMeasureFields(category, values) {
 function writeForm(q) {
   const f = $("#filter-form");
   f.elements.gender.value = q.gender;
-  const top = topCategory(q.category);
+  const top = queryTop(q);
   $("#category-group").value = top;
-  fillCategoryDetail(top, q.category !== top ? q.category : "");
+  fillCategoryDetail(top, q.categories.filter((c) => c !== top));
   syncLengthField(top, q.length);
-  renderMeasureFields(q.category, q.measures);
+  renderMeasureFields(top, q.measures);
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
@@ -182,8 +194,10 @@ function readForm() {
   const f = $("#filter-form");
   const q = cloneQuery(S.query || defaultQuery());
   q.gender = f.elements.gender.value;
-  q.category = $("#category-detail").value || $("#category-group").value || "";
-  q.length = topCategory(q.category) === "pants" ? f.elements.pants_length.value : "";
+  const group = $("#category-group").value;
+  const details = checkedDetails();
+  q.categories = details.length ? details : (group ? [group] : []);
+  q.length = group === "pants" ? f.elements.pants_length.value : "";
   for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   q.color = f.elements.color.value.trim();
   q.brand_unknown = f.elements.brand_unknown.checked;
@@ -206,7 +220,12 @@ function activeConditions(q) {
   for (const t of tags) add(`${S.tagNames[t] || t}（全ブランド）`, (x) => { S.tagBrands.get(t).forEach((n) => x.brands.delete(n)); });
   for (const n of names) add(n, (x) => { x.brands.delete(n); });
   if (q.brand_unknown) add("ブランド未登録", (x) => { x.brand_unknown = false; });
-  if (q.category) add(S.categoryById.get(q.category)?.name || q.category, (x) => { x.category = ""; x.length = ""; x.measures = {}; });
+  for (const c of q.categories) {
+    add(categoryName(c), (x) => {
+      x.categories = x.categories.filter((y) => y !== c);
+      if (!x.categories.length) { x.length = ""; x.measures = {}; }
+    });
+  }
   if (q.length) add(q.length === "full" ? "フルレングス" : "ショーツ", (x) => { x.length = ""; });
   if (q.gender !== "men") add(q.gender === "women" ? "レディース" : "性別すべて", (x) => { x.gender = "men"; });
   for (const [key, [, label]] of Object.entries(MEASURES)) {
@@ -233,16 +252,71 @@ function renderActiveChips() {
     onclick: () => { const q = cloneQuery(S.query); c.remove(q); applyQuery(q); },
   }, c.label, el("span", { "aria-hidden": "true" }, "×")))));
   $("#active-filters").hidden = !conds.length;
+  renderSaved();
   const badge = $("#filter-count");
   badge.hidden = !conds.length;
   badge.textContent = String(conds.length);
+}
+
+// ================================================================= 検索条件の保存（この端末のブラウザだけ）
+// 並び順も含めて保存する。名前は選んでいる条件から自動で付ける
+function savedName(q) {
+  const labels = activeConditions(q).map((c) => c.label);
+  return labels.length ? labels.join("・") : "新着アイテム";
+}
+
+function renderSaveButton() {
+  const btn = $("#save-search");
+  const saved = savedSearches.find(queryKey(S.query));
+  btn.setAttribute("aria-pressed", String(Boolean(saved)));
+  btn.textContent = saved ? "保存済み" : "条件を保存";
+  btn.title = saved ? "保存を取り消す" : "この検索条件を保存する";
+}
+
+function toggleSaved() {
+  const params = queryKey(S.query);
+  const saved = savedSearches.find(params);
+  if (saved) {
+    savedSearches.remove(saved.id);
+    showToast("保存した条件から外しました", { label: "元に戻す", run: () => { savedSearches.restore(saved); renderSaved(); } });
+  } else {
+    savedSearches.add(savedName(S.query), params);
+    showToast("検索条件を保存しました");
+  }
+  renderSaved();
+}
+
+function renderSaved() {
+  const list = savedSearches.list();
+  const current = S.query ? queryKey(S.query) : null;
+  $("#saved-section").hidden = !list.length;
+  $("#saved-list").replaceChildren(...list.map((x) => el("li", { class: "saved-item" },
+    el("a", {
+      href: x.params ? `/search?${x.params}` : "/search",
+      "aria-current": x.params === current ? "true" : null,
+      onclick: (e) => {
+        e.preventDefault();
+        applyQuery(paramsToQuery(new URLSearchParams(x.params)));
+        if ($("#filters").matches(":modal")) $("#filters").close();
+        window.scrollTo({ top: 0 });
+      },
+    }, x.name),
+    el("button", {
+      type: "button", class: "saved-remove", "aria-label": `「${x.name}」を削除`,
+      onclick: () => {
+        savedSearches.remove(x.id);
+        renderSaved();
+        showToast("保存した条件を削除しました", { label: "元に戻す", run: () => { savedSearches.restore(x); renderSaved(); } });
+      },
+    }, "×"))));
+  if (S.query) renderSaveButton();
 }
 
 function resultsHeading(q) {
   const names = [...q.brands];
   if (names.length === 1) return names[0];
   if (q.q) return `「${q.q}」の検索結果`;
-  if (q.category) return S.categoryById.get(q.category)?.name || "検索結果";
+  if (q.categories.length) return q.categories.map(categoryName).join("・");
   return activeConditions(q).length ? "検索結果" : "新着アイテム";
 }
 
@@ -672,6 +746,13 @@ function searchCard(p, bucket, verdict) {
     fitSizes: sizes,
     flags: verdict === "unknown" ? ["判定不可"] : [],
     onHideBrand: (name) => hideBrand(name),
+    // 素材・生地のタグ（コットン・リップストップなど）を押すと、その条件で絞り込む
+    onTag: (t) => {
+      const q = cloneQuery(S.query);
+      q[t.kind] = t.value;
+      applyQuery(q);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
     onBrand: (name) => {
       const q = cloneQuery(S.query);
       q.q = "";
@@ -809,8 +890,6 @@ function bindEvents() {
       fillCategoryDetail(e.target.value);
       syncLengthField(e.target.value, $("#filter-form").elements.pants_length.value);
       renderMeasureFields(e.target.value, readForm().measures);
-    } else if (e.target.id === "category-detail") {
-      renderMeasureFields(readForm().category, readForm().measures);
     }
     if (!e.target.matches("input[type=number], input[type=text]")) onFormChange(true);
   });
@@ -825,6 +904,9 @@ function bindEvents() {
   $("#filters-open").addEventListener("click", openFilters);
   $("#filters-close").addEventListener("click", () => $("#filters").close());
   $("#clear-all").addEventListener("click", clearAll);
+  $("#save-search").addEventListener("click", toggleSaved);
+  // ほかのタブ（お気に入りページなど）で保存・削除したとき
+  window.addEventListener("storage", (e) => { if (e.key === "fs:saved-searches") renderSaved(); });
   $("#more-button").addEventListener("click", () => runSearch("match", { append: true }));
   $("#unknown-more").addEventListener("click", () => runSearch("unknown", { append: true }));
   $("#unknown-toggle").addEventListener("click", () => toggleUnknown());

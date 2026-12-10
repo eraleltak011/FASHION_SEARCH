@@ -9,6 +9,7 @@ import asyncio
 import base64
 import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
@@ -380,9 +381,10 @@ def api_search(
     brand: Annotated[
         list[str] | None, Query(max_length=200, description="マスタのブランド正式名（複数可）")
     ] = None,
-    category: str | None = Query(
-        default=None, max_length=40, pattern=r"^[a-z0-9_]+$", description="独自カテゴリID"
-    ),
+    category: Annotated[
+        list[str] | None,
+        Query(description="独自カテゴリID（複数可。どれかに当たる商品）"),
+    ] = None,
     gender: Literal["men", "women"] | None = None,
     # パンツの丈。shorts=ショーツ（ショートパンツ。股下30cm以下を含む）/ full=それ以外のパンツ
     length: Literal["full", "shorts"] | None = None,
@@ -423,8 +425,12 @@ def api_search(
     複数指定したときは、同じサイズがすべての条件を満たす商品だけが一致になる。
     """
     measures = _measure_ranges(request)
-    if category and category not in get_master().nodes:
-        raise HTTPException(400, f"不明なカテゴリです: {category}")
+    categories = list(dict.fromkeys(category or []))
+    if len(categories) > 30:
+        raise HTTPException(400, "category は30個までです")
+    for c in categories:
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", c) or c not in get_master().nodes:
+            raise HTTPException(400, f"不明なカテゴリです: {c}")
     terms = [t for t in (q or "").split() if t][:5]
     ids = list(_parse_ids(brand_ids))
     try:
@@ -443,7 +449,7 @@ def api_search(
             measures=measures,
             verdict=verdict,
             shop_id=seller_id,
-            category=category,
+            category=categories,
             length=length,
             gender=gender,
             condition=condition,

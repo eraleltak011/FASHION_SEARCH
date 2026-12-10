@@ -45,6 +45,11 @@
         </div>
 
         <div class="filters-body">
+          <section class="filter-section saved-section" id="saved-section" aria-labelledby="fs-saved" hidden>
+            <h3 id="fs-saved">保存した条件</h3>
+            <ul class="saved-list" id="saved-list"></ul>
+          </section>
+
           <section class="filter-section" aria-labelledby="fs-category">
             <h3 id="fs-category">カテゴリ</h3>
             <div class="field-grid">
@@ -58,9 +63,10 @@
               <label class="field"><span>カテゴリ</span>
                 <select id="category-group"><option value="">すべて</option></select>
               </label>
-              <label class="field field-wide"><span>詳細カテゴリ</span>
-                <select id="category-detail" disabled><option value="">すべて</option></select>
-              </label>
+              <fieldset class="field field-wide category-detail" id="category-detail-field" hidden>
+                <legend>詳細カテゴリ<small>（複数選べます。選ばなければすべて）</small></legend>
+                <div class="check-list" id="category-detail"></div>
+              </fieldset>
               <fieldset class="field field-wide length-field" id="length-field" hidden>
                 <legend>丈</legend>
                 <div class="choice-row">
@@ -176,6 +182,7 @@
 
       <div class="active-filters" id="active-filters" hidden>
         <ul class="chip-list" id="active-chips" aria-label="選択中の条件"></ul>
+        <button type="button" class="btn btn-outline btn-sm save-search" id="save-search" aria-pressed="false">条件を保存</button>
         <button type="button" class="link-btn" id="clear-all">すべて解除</button>
       </div>
 

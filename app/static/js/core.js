@@ -132,6 +132,28 @@ export const fav = {
   },
 };
 
+// 保存した検索条件（この端末のブラウザだけ）: [{id, name, params, saved_at}]
+// params は /search の URL のクエリ（例: category=cargo&material=cotton）
+const SAVED_LIMIT = 50;
+export const savedSearches = {
+  list() {
+    const list = store.get("fs:saved-searches", []);
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.params === "string" && typeof x.name === "string") : [];
+  },
+  find: (params) => savedSearches.list().find((x) => x.params === params) || null,
+  add(name, params) {
+    const list = savedSearches.list().filter((x) => x.params !== params);
+    const item = { id: `s${Date.now().toString(36)}`, name: name.slice(0, 80), params, saved_at: new Date().toISOString() };
+    store.set("fs:saved-searches", [item, ...list].slice(0, SAVED_LIMIT));
+    return item;
+  },
+  restore(item) {
+    const list = savedSearches.list().filter((x) => x.id !== item.id && x.params !== item.params);
+    store.set("fs:saved-searches", [item, ...list].slice(0, SAVED_LIMIT));
+  },
+  remove(id) { store.set("fs:saved-searches", savedSearches.list().filter((x) => x.id !== id)); },
+};
+
 export function updateFavCount() {
   const n = fav.items().length;
   for (const badge of $$("[data-fav-count]")) { badge.hidden = !n; badge.textContent = String(n); }
@@ -263,16 +285,17 @@ export function priceNodes(p, { prefix = "", basis = false } = {}) {
   return box;
 }
 
+// カードの素材・生地のタグ: [{label, kind: "material" | "fabric", value}]（value は検索条件の値）
 export function mainTags(p) {
   const tags = [];
   const mats = [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   for (const m of mats) {
-    const name = MATERIALS[m.material] || m.material;
-    if (!tags.includes(name)) tags.push(name);
+    if (!m.material || tags.some((t) => t.value === m.material)) continue;
+    tags.push({ label: MATERIALS[m.material] || m.material, kind: "material", value: m.material });
     if (tags.length >= 2) break;
   }
   const fabric = (p.fabric_structure || [])[0];
-  if (fabric) tags.push(FABRICS[fabric.name] || fabric.name);
+  if (fabric && fabric.name) tags.push({ label: FABRICS[fabric.name] || fabric.name, kind: "fabric", value: fabric.name });
   return tags;
 }
 
@@ -289,6 +312,7 @@ export function brandName(p) {
  * 商品カード。
  * opts.group: {offers, total_offers, shops}（同じ商品のまとめ）/ opts.fit: 一致した実寸の文 / opts.fitSizes
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
+ * opts.onTag: 素材・生地のタグを押したときの処理（{label, kind, value} を受け取る。なければただの文字）
  */
 export function productCard(p, opts = {}) {
   const id = productKey(p);
@@ -332,7 +356,9 @@ export function productCard(p, opts = {}) {
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
-    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", {}, t))) : null,
+    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", {}, opts.onTag
+      ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
+      : t.label))) : null,
     opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));
   return card;
 }
