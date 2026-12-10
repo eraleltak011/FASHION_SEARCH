@@ -130,7 +130,10 @@ hits[]:
 ## 収集基盤での使い方（2026-12-10 リファクタリング）
 
 - 確認日: 2026-12-10。一次情報: https://developer.yahoo.co.jp/webapi/shopping/v3/itemsearch.html
-- 条件: `seller_id` ＋ `genre_category_id`（対象カテゴリのカンマ区切り OR）＋ `condition=new`。`in_stock` は指定しない
+- 条件: `seller_id` ＋ `genre_category_id`（対象カテゴリのカンマ区切り OR）＋ `condition=new` ＋ `in_stock=true`
+  （2026-12-11 ユーザー判断で変更。以前は在庫を指定せず在庫なしも取っていた。売り切れは画面に出さず、
+  リクエストも減る: s-musee は保存済み 35,489件のうち 24,551件が売り切れだった。`in_stock` の仕様は
+  上の表のとおり（2026-12-10 確認。実 API での動作は次の収集で確かめる）。一覧に出なくなった商品の扱いは `collection/README.md` の「在庫切れの更新」）
 - `results`: 50（既存の収集で実績あり）。仕様ページに上限の記載がないため、100 などは
   `python -m collection probe-page-size` で指定値・返却件数・エラーを確かめ、正常だった値だけを
   `config/collection.yaml` の `verified_page_sizes` に足す（未確認の値は設定できない）

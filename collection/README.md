@@ -41,14 +41,22 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 終了コード: 0 正常 / 1 設定・入力の誤り・移行の途中 / 2 中断（429・5xx。`resume`） / 3 別のプロセスが実行中 / 4 認証エラー
 
 `collect`・`run` の JSON: 対象店舗数・実リクエスト数（再試行を含む）・取得件数・新規・変更なし・価格在庫の変更・
-内容の変更・除外（理由別）・エラー・未収集範囲（`uncollected`）。`run` はさらに加工の結果（加工した件数・
+内容の変更・除外（理由別）・エラー・未収集範囲（`uncollected`）・一覧に出なかったので在庫切れにした件数
+（`stock_out`、店ごと）と、安全のため在庫切れにしなかった店（`stock_out_skipped`）。`run` はさらに加工の結果（加工した件数・
 掲載・判断待ち・未知ブランド）と DB・生JSONの使用量。
 
 ## 収集
 
-- 条件: `seller_id` ＋ 対象カテゴリ（`genre_category_id` の OR）＋ `condition=new`。在庫は指定しない
-  （在庫なしも取り、在庫の状態を更新する）。`results` は `config/collection.yaml` の `page_size`（50）。
+- 条件: `seller_id` ＋ 対象カテゴリ（`genre_category_id` の OR）＋ `condition=new` ＋ `in_stock=true`
+  （在庫ありだけ。`config/collection.yaml` の `in_stock_only`、2026-12-11 ユーザー判断。売り切れは画面に出さず、
+  リクエストも減る）。`results` は `config/collection.yaml` の `page_size`（50）。
   `verified_page_sizes` にない値は使えない（`probe-page-size` で確かめてから足す）
+- 在庫切れの更新: 店の条件がすべて正常に終わり、未収集範囲がない（使い回した分割の未収集範囲も含む）ときだけ、
+  対象カテゴリ（とその子孫）の在庫ありの商品のうち、今回の一覧に出なかったもの（`last_seen_at` が実行開始より前）を
+  在庫切れにする。RAW の `in_stock` と `raw_json.inStock` を false にし、理由と日時を `raw_json._stock_update`
+  （`not_listed_in_stock`）に残す。加工の価格・在庫の同期で products に反映される。件数が在庫ありの
+  `stock_out.max_ratio`（50%）を超えたら一覧の異常に備えて更新しない。条件の失敗・中断（429・5xx）の店も変えない。
+  再び一覧に出たら、新しい取得で在庫ありに戻る
 - 上限（`start + results <= 1000`）: 最初のページで総件数が 999 を超えたら、残りのページは取らずに分ける
   1. カテゴリ（OR を半分に → 1カテゴリは子カテゴリに）。子の合計が親より少なければ、その差は未収集範囲
   2. 価格帯（両端を含む範囲を、重ならず隙間なく分ける）

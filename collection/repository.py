@@ -144,6 +144,55 @@ class CollectionRepository:
         with self.connect() as c, c.transaction(), c.cursor() as cur:
             cur.executemany(sql, params)
 
+    # ------------------------------------------------------------ 在庫切れ（一覧に出なかった商品）
+    def in_stock_rows(self, provider: str, shop_id: str) -> list[tuple[str, list[int], datetime]]:
+        """店の在庫ありの RAW: [(product_id, [カテゴリID（自身・親）], last_seen_at)]。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT product_id, genre_id,
+                       ARRAY(SELECT (e->>'id')::int
+                             FROM jsonb_array_elements(
+                                 CASE WHEN jsonb_typeof(raw_json->'parentGenreCategories') = 'array'
+                                      THEN raw_json->'parentGenreCategories' ELSE '[]' END) e
+                             WHERE (e->>'id') ~ '^[0-9]+$'),
+                       last_seen_at
+                FROM raw_products
+                WHERE provider = %s AND external_shop_id = %s AND in_stock IS TRUE
+                """,
+                (provider, shop_id),
+            ).fetchall()
+        return [(pid, ([g] if g is not None else []) + list(parents), seen)
+                for pid, g, parents, seen in rows]  # fmt: skip
+
+    def mark_out_of_stock(
+        self, provider: str, product_ids: list[str], seen_before: datetime, at: datetime
+    ) -> int:
+        """一覧に出なかった商品を在庫切れにする（raw_json の inStock も変え、価格・在庫の同期で
+        products に反映する）。理由と日時は raw_json._stock_update に残す。
+        今回の実行で一覧に出た商品（last_seen_at >= seen_before）は変えない。"""
+        from collection.processors.common import market_hash
+
+        if not product_ids:
+            return 0
+        note = {"in_stock": False, "reason": "not_listed_in_stock", "at": at.isoformat()}
+        n = 0
+        with self.connect() as conn, conn.transaction():
+            rows = conn.execute(
+                "SELECT product_id, raw_json FROM raw_products WHERE provider = %s "
+                "AND product_id = ANY(%s) AND in_stock IS TRUE AND last_seen_at < %s",
+                (provider, product_ids, seen_before),
+            ).fetchall()
+            for pid, raw in rows:
+                hit = {**(raw or {}), "inStock": False, "_stock_update": note}
+                conn.execute(
+                    "UPDATE raw_products SET in_stock = FALSE, raw_json = %s, market_hash = %s "
+                    "WHERE provider = %s AND product_id = %s",
+                    (Jsonb(hit), market_hash(hit), provider, pid),
+                )
+                n += 1
+        return n
+
     # ------------------------------------------------------------ 加工
     def rows_to_process(
         self,

@@ -234,6 +234,9 @@ def collect_summary(stats: dict[str, Any], requests: int) -> dict[str, Any]:
         "errors": stats.get("errors") or {},
         "uncollected_count": len(unc),
         "uncollected": unc[:UNCOLLECTED_SHOWN],
+        # 一覧に出なかったので在庫切れにした件数（店ごと）と、安全のため更新しなかった店
+        "stock_out": stats.get("stock_out") or {},
+        "stock_out_skipped": stats.get("stock_out_skipped") or [],
     }
 
 
@@ -437,7 +440,8 @@ def probe(ctx: Context, shop_id: str, sizes: list[int]) -> dict[str, Any]:
             results.append({"results": size, "error": "1〜999 のみ"})
             continue
         try:
-            page = col.fetch(p.query(shop.seller_id, 1, size, ctx.cfg.image_size), shop=shop)
+            q = p.query(shop.seller_id, 1, size, ctx.cfg.image_size, ctx.cfg.in_stock_only or None)
+            page = col.fetch(q, shop=shop)
             results.append({"results": size, "returned": page.returned, "total": page.total})
         except ProviderError as e:
             results.append({"results": size, "error": f"{type(e).__name__}({e.status_code})"})

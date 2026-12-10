@@ -10,6 +10,13 @@ verified_page_sizes: [50]  # 2026-12-10 時点。results=50 は既存の収集�
 min_interval_sec: 3.0
 image_size: 300
 
+# 一覧（itemSearch）で在庫ありの商品だけを取る（in_stock=true。2026-12-11 ユーザー判断）
+# 売り切れは画面に出さないので取らない（musee は 35,489件中 24,551件が売り切れだった）。
+# 店の収集が最後まで完了し、未収集範囲がないときだけ、対象カテゴリ内で今回一覧に出なかった商品を在庫切れにする
+in_stock_only: true
+stock_out:
+  max_ratio: 0.5  # 在庫切れにする件数が在庫ありのこの割合を超えたら、更新せずに警告する（一覧の異常に備える）
+
 # 店舗の collection を省略したときの値
 defaults:
   strategy: shop_category  # 店舗 × 対象カテゴリ
