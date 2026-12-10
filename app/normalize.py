@@ -42,6 +42,31 @@ def classify_hit(
     product.gender_source = c.gender_source
 
 
+# 実寸を扱わない独自カテゴリ（服以外。2026-12-11 ユーザー判断: 服以外は採寸なし）
+NO_MEASURE_CATEGORIES = frozenset({"bags", "shoes", "hats", "goods"})
+
+
+def measurements_applicable(p: Product, master: CategoryMaster | None = None) -> bool:
+    """実寸を扱う商品か。主カテゴリが服以外（バッグ・靴・帽子・小物）なら False。
+
+    カテゴリ未決定（None・その他）は従来どおり扱う（服かどうか分からないため）。
+    """
+    if p.own_category is None:
+        return True
+    master = master or get_master()
+    if p.own_category.id not in master.nodes:
+        return True
+    return master.group(p.own_category.id) not in NO_MEASURE_CATEGORIES
+
+
+def apply_measure_scope(p: Product, master: CategoryMaster | None = None) -> bool:
+    """服以外の商品は実寸を持たない（not_applicable）。対象外にしたら True。"""
+    if measurements_applicable(p, master):
+        return False
+    p.measurements, p.measurements_status = [], "not_applicable"
+    return True
+
+
 def build_product(
     hit: YHit,
     fetched_at: datetime | None = None,
@@ -66,4 +91,5 @@ def build_product(
         p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master, shop_category)
     (master or get_master()).apply_length_rules(p)
+    apply_measure_scope(p, master)
     return p

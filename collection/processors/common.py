@@ -39,7 +39,7 @@ from app.models.product import (
     Measurement,
     Product,
 )
-from app.normalize import build_product
+from app.normalize import apply_measure_scope, build_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
@@ -275,6 +275,8 @@ def _unit(status: str, reason: str, source: str = "batch") -> dict[str, str]:
 
 
 def _extraction_unit(found: bool, status: str, conflict: bool, signal: str) -> dict[str, str]:
+    if status == "not_applicable":
+        return _unit("processed", "not_applicable")  # 服以外の実寸: 扱わない（判断に回さない）
     if found:
         return _unit("review", "conflict") if conflict else _unit("processed", "extracted")
     if status == "unknown":
@@ -290,7 +292,7 @@ def machine_units(p: Product, hit: dict[str, Any]) -> dict[str, dict[str, str]]:
     status: processed（決まった）/ unknown（情報がない・本文にない。判断に回さない）/
             review（情報はあるが読めない・矛盾 → 判断の候補）/ failed（技術的な失敗）
     reason: extracted / conflict / unparsed / absent / mention_only / see_image / no_text /
-            matched / unmatched / master / not_master
+            not_applicable / matched / unmatched / master / not_master
     """
     text = unit_text(hit)
     return {
@@ -430,6 +432,10 @@ class Processor:
         if events["applied"]:
             # 実寸・カテゴリの判断を反映したあとで、股下による丈（ショーツ）をもう一度判定する
             self.master.apply_length_rules(p)
+        # 服以外（バッグ・靴・帽子・小物）は実寸を扱わない。店舗固有の加工やカテゴリの判断の
+        # あとでもう一度確かめる（人が実寸を入れた商品は人の判断を優先する）
+        if units["measurements"].get("source") != "user" and apply_measure_scope(p, self.master):
+            units["measurements"] = _unit("processed", "not_applicable")
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
         return p, units, events

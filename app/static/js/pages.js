@@ -579,8 +579,12 @@ async function renderProduct(source, id) {
           el("p", {}, "サイズ別の在庫は取得できません。表示の在庫は商品全体のもので、すべてのサイズを購入できるとは限りません。"),
           el("p", {}, `価格・在庫は ${fmtDate(data.fetched_at)} 取得時点の情報です。送料は取得していません。`)),
         el("h2", { class: "product-h" }, "商品情報"), attrs,
-        el("h2", { class: "product-h" }, "サイズ別実寸"), measureTable(p, highlight),
-        el("p", { class: "hint" }, "素材・生地・実寸は商品説明文からの自動抽出です。購入前に商品ページでご確認ください。"),
+        // 服以外（バッグ・靴・帽子・小物）は実寸を扱わない（measurements_status = not_applicable）
+        p.measurements_status === "not_applicable" ? null : el("h2", { class: "product-h" }, "サイズ別実寸"),
+        p.measurements_status === "not_applicable" ? null : measureTable(p, highlight),
+        el("p", { class: "hint" }, p.measurements_status === "not_applicable"
+          ? "素材・生地は商品説明文からの自動抽出です。購入前に商品ページでご確認ください。"
+          : "素材・生地・実寸は商品説明文からの自動抽出です。購入前に商品ページでご確認ください。"),
         evidences.length ? el("details", { class: "evidence" }, el("summary", {}, `抽出の根拠（${evidences.length}件）`),
           el("ul", {}, ...evidences.map(([what, e]) => el("li", {}, el("b", {}, what), ` ${fieldName[e.source_field] || e.source_field}: …${e.snippet}…`)))) : null)),
     offers.length ? el("section", { class: "page-section" },

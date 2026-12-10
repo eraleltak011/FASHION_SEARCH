@@ -12,9 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-ExtractionStatus = Literal["found", "not_found", "unknown"]
+ExtractionStatus = Literal["found", "not_found", "unknown", "not_applicable"]
 # found: 根拠付きで抽出できた / not_found: 解析対象テキストはあったが該当なし
 # unknown: 解析対象テキスト自体が無い・取得元が提供しない
+# not_applicable: その項目を扱わない商品（服以外の実寸。2026-12-11 ユーザー判断）
 SourceField = Literal["api_field", "name", "headline", "description"]
 
 
