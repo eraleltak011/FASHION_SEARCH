@@ -139,6 +139,19 @@ class ColormeStore:
     def count_due(self, shop_id: str, pids: list[str], refetch_days: float) -> int:
         return len(self.due(shop_id, pids, refetch_days, len(pids) or 1))
 
+    def stored_sold_out(self, shop_id: str, pids: list[str]) -> set[str]:
+        """保存済みで在庫切れになっている商品。"""
+        if not pids:
+            return set()
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT external_product_code FROM raw_products WHERE provider = %s "
+                "AND external_shop_id = %s AND external_product_code = ANY(%s) "
+                "AND in_stock IS FALSE",
+                (PROVIDER, shop_id, pids),
+            ).fetchall()
+        return {r[0] for r in rows}
+
     def stored_in_stock(self, shop_id: str, pids: list[str]) -> list[str]:
         """保存済みで在庫ありになっている商品（一覧で在庫切れになったら取り直す）。"""
         if not pids:
@@ -205,6 +218,7 @@ class ShopResult:
     sitemap: int = 0
     rss_only: int = 0  # 一覧・sitemap にまだ載っていない新着（RSS だけにある）
     refresh: int = 0  # 保存済みで在庫ありだったが一覧で在庫切れ → 取り直した
+    known_sold_out: int = 0  # 在庫が一覧で分からず、保存済みで在庫切れ → 取り直さない
     due: int = 0
     fetched: int = 0
     stored: int = 0
@@ -224,6 +238,7 @@ class ShopResult:
             "sold_out": self.sold_out,
             "rss_only": self.rss_only,
             "refresh": self.refresh,
+            "known_sold_out": self.known_sold_out,
             "due": self.due,
             "fetched": self.fetched,
             "stored": self.stored,
@@ -266,6 +281,13 @@ class ShopCollector:
             res.listed = len(sold) - len(new)
             res.sold_out = sum(1 for v in sold.values() if v)
             candidates = [p for p, v in sold.items() if not v]
+            # 一覧で在庫が分からない商品（sitemap・RSS）は、一度在庫切れと分かったら取り直さない
+            # （2026-12-10 ユーザー判断: ドメブラは再入荷がほぼない。売り切れは画面に出さない）
+            known = self.store.stored_sold_out(
+                self.shop.id, [p for p, v in sold.items() if v is None]
+            )
+            res.known_sold_out = len(known)
+            candidates = [p for p in candidates if p not in known]
             gone = self.store.stored_in_stock(self.shop.id, [p for p, v in sold.items() if v])
             res.refresh = len(gone)
             n = min(limit or self.cfg.max_pages_per_shop, self.cfg.max_pages_per_shop)

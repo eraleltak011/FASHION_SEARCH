@@ -202,6 +202,24 @@ def test_sitemap_fallback_stores_raw_and_sizes(db):
     assert store.due("cm-test", ["1", "2", "3"], 5, 10) == ["3"]
 
 
+@respx.mock
+def test_sitemap_does_not_refetch_known_sold_out(db):
+    """在庫が一覧で分からない店（sitemap）は、一度売り切れと分かった商品を取り直さない。"""
+    import dataclasses
+
+    site({
+        "sitemap": httpx.Response(200, text=sitemap(1, 2)),
+        "pid1": page_resp(1, stocks=(0, 0)),
+        "pid2": page_resp(2),
+    })  # fmt: skip
+    cfg = dataclasses.replace(CFG, refetch_days=0)
+    store = ColormeStore(CollectionRepository(db))
+    first = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert first.stored == 2 and first.known_sold_out == 0
+    again = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert again.known_sold_out == 1 and again.due == 1  # 在庫ありの2だけ取り直す
+
+
 def test_listing_parser():
     html = listing_html((30, False), (20, True), (10, False))
     assert listing(html) == [("30", False), ("20", True), ("10", False)]
