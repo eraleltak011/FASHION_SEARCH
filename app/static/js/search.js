@@ -3,7 +3,7 @@
 // - フォーム（スマホのドロワー）で編集中の条件は readForm() で読むまで適用しない（適用済みは S.query）。
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
-  $, $$, el, debounce, norm, store, fav, getJSON, yen, ageText, productCard, refreshFavButtons,
+  $, $$, el, debounce, norm, store, fav, getJSON, sendJSON, yen, ageText, productCard, refreshFavButtons,
   skeletonCards, favStar, initChrome, productKey, MATERIALS, FABRICS,
 } from "./core.js";
 
@@ -26,6 +26,8 @@ const DESKTOP = window.matchMedia("(min-width: 1024px)");
 
 const S = {
   brands: [], brandByName: new Map(), tags: [], tagNames: {}, tagBrands: new Map(), shops: [],
+  hiddenBrands: [],  // 非表示ブランド（S.brands には入れない。ブランド選択の「非表示中」で解除できる）
+  order: new Map(),  // ブランドの元の並び（非表示を解除したときに戻す位置）
   categories: [], categoryById: new Map(),
   query: null,  // 適用済みの検索条件
   draftBrands: new Set(),  // 検索条件フォームで編集中のブランド
@@ -467,7 +469,7 @@ function renderSelectedBrands(box, set, onChange) {
   }, label, el("span", { "aria-hidden": "true" }, "×"))))));
 }
 
-const brandUI = { draft: new Set(), tag: "", text: "" };
+const brandUI = { draft: new Set(), tag: "", text: "", message: "" };
 
 function brandMatches(b, text, tag) {
   if (tag === "_fav" && !fav.hasBrand(b.name)) return false;
@@ -478,6 +480,7 @@ function brandMatches(b, text, tag) {
 
 function renderTagFilter(box, current, onPick) {
   const entries = [["", "すべて"], ["_fav", "☆ お気に入り"], ...S.tags.map((t) => [t, S.tagNames[t] || t])];
+  if (S.hiddenBrands.length) entries.push(["_hidden", `非表示中（${S.hiddenBrands.length}）`]);
   box.replaceChildren(...entries.map(([value, label]) => el("button", {
     type: "button", class: "chip", "aria-pressed": String(value === current), onclick: () => onPick(value),
   }, label)));
@@ -485,9 +488,15 @@ function renderTagFilter(box, current, onPick) {
 
 
 function renderBrandDialog() {
+  if (brandUI.tag === "_hidden" && !S.hiddenBrands.length) brandUI.tag = "";
   renderTagFilter($("#brand-tags"), brandUI.tag, (t) => { brandUI.tag = t; renderBrandDialog(); });
+  const hiddenMode = brandUI.tag === "_hidden";
+  $("#brand-select-shown").hidden = hiddenMode;
+  $("#brand-clear-shown").hidden = hiddenMode;
+  if (hiddenMode) { renderHiddenBrands(); return; }
   const shown = S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag));
-  $("#brand-shown").textContent = `${shown.length}ブランド`;
+  $("#brand-shown").textContent = brandUI.message || `${shown.length}ブランド`;
+  brandUI.message = "";
   const list = $("#brand-options");
   list.replaceChildren(...shown.map((b) => {
     const input = el("input", { type: "checkbox", value: b.name });
@@ -501,10 +510,103 @@ function renderBrandDialog() {
       el("label", {}, input,
         el("span", { class: "brand-option-name" }, b.name, ja ? el("span", { class: "brand-option-alias" }, ja) : null),
         el("span", { class: "brand-option-count" }, `${b.count.toLocaleString()}件`)),
-      favStar(b.name, () => { if (brandUI.tag === "_fav") renderBrandDialog(); }));
+      favStar(b.name, () => { if (brandUI.tag === "_fav") renderBrandDialog(); }),
+      el("button", {
+        type: "button", class: "link-btn brand-hide-btn", "aria-label": `${b.name} を非表示にする`,
+        onclick: () => hideBrand(b.name),
+      }, "非表示"));
   }));
   if (!shown.length) list.append(el("li", { class: "hint" }, "該当するブランドがありません"));
   renderBrandDraft();
+}
+
+// ================================================================= 非表示ブランド
+// 追加した時点で検索から除く（API 側）。商品を外す処理はサーバーで非同期に進む（status: pending → done）
+function hiddenStatusText(h) {
+  if (h.status === "done") return `商品${h.removed.toLocaleString()}件を外しました`;
+  if (h.status === "failed") return "商品を外す処理に失敗しました（もう一度「非表示」で再実行）";
+  return "商品を外す処理を実行中…";
+}
+
+function renderHiddenBrands() {
+  $("#brand-shown").textContent = brandUI.message || `非表示中 ${S.hiddenBrands.length}ブランド（検索・一覧に出しません）`;
+  brandUI.message = "";
+  $("#brand-options").replaceChildren(...S.hiddenBrands.map((h) => el("li", { class: "brand-option" },
+    el("span", { class: "brand-option-name hidden-brand-name" }, h.name,
+      el("span", { class: "brand-option-alias" }, hiddenStatusText(h))),
+    el("button", {
+      type: "button", class: "link-btn", "aria-label": `${h.name} を表示に戻す`,
+      onclick: () => unhideBrand(h.name),
+    }, "表示に戻す"))));
+  renderBrandDraft();
+}
+
+function removeBrandEverywhere(name) {
+  brandUI.draft.delete(name);
+  S.draftBrands.delete(name);
+  for (const names of S.tagBrands.values()) {
+    const i = names.indexOf(name);
+    if (i >= 0) names.splice(i, 1);
+  }
+  if (S.query && S.query.brands.has(name)) {
+    const q = cloneQuery(S.query);
+    q.brands.delete(name);
+    S.query = q;
+  }
+}
+
+async function hideBrand(name) {
+  let item;
+  try {
+    item = await sendJSON("POST", "/api/hidden-brands", { name });
+  } catch (e) {
+    brandUI.message = `非表示にできませんでした（${e.message}）`;
+    renderBrandDialog();
+    return;
+  }
+  const b = S.brandByName.get(name);
+  S.brands = S.brands.filter((x) => x.name !== name);
+  S.hiddenBrands = [item, ...S.hiddenBrands.filter((h) => h.name !== name)];
+  if (b) b.hidden = true;
+  removeBrandEverywhere(name);
+  renderSelectedBrands($("#selected-brands"), S.draftBrands, () => onFormChange(true));
+  brandUI.message = `${name} を非表示にしました。${hiddenStatusText(item)}`;
+  renderBrandDialog();
+  applyQuery(S.query);  // 今の一覧からも外す（URL のブランドも消す）
+  watchHidden();
+}
+
+async function unhideBrand(name) {
+  try {
+    await sendJSON("DELETE", `/api/hidden-brands?name=${encodeURIComponent(name)}`);
+  } catch (e) {
+    if (e.status !== 404) {
+      brandUI.message = `表示に戻せませんでした（${e.message}）`;
+      renderBrandDialog();
+      return;
+    }
+  }
+  S.hiddenBrands = S.hiddenBrands.filter((h) => h.name !== name);
+  const b = S.brandByName.get(name);
+  if (b) {
+    b.hidden = false;
+    S.brands = [...S.brands, b].sort((x, y) => S.order.get(x.name) - S.order.get(y.name));
+    b.tags.forEach((t) => { const names = S.tagBrands.get(t); if (names && !names.includes(name)) names.push(name); });
+  }
+  brandUI.message = `${name} を表示に戻しました（外した商品は次の加工で一覧に戻ります）`;
+  renderBrandDialog();
+  applyQuery(S.query);
+}
+
+// 外す処理の進み具合（実行中のものがあるあいだだけ、数秒おきに読み直す）
+let hiddenTimer = 0;
+function watchHidden() {
+  clearTimeout(hiddenTimer);
+  hiddenTimer = setTimeout(async () => {
+    try { S.hiddenBrands = await getJSON("/api/hidden-brands"); } catch { return; }
+    if ($("#brand-dialog").open && brandUI.tag === "_hidden") renderHiddenBrands();
+    if (S.hiddenBrands.some((h) => h.status === "pending")) watchHidden();
+  }, 2000);
 }
 
 function renderBrandDraft() {
@@ -610,13 +712,19 @@ async function loadOptions() {
   try {
     const data = await getJSON("/api/options");
     S.tagNames = data.groups || {};
-    S.brands = data.brands.map((b) => ({ ...b, tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
-    S.brandByName = new Map(S.brands.map((b) => [b.name, b]));
+    const all = data.brands.map((b) => ({ ...b, tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
+    S.order = new Map(all.map((b, i) => [b.name, i]));
+    S.brandByName = new Map(all.map((b) => [b.name, b]));
+    S.brands = all.filter((b) => !b.hidden);
     const tagSet = new Set(Object.keys(S.tagNames));
     S.brands.forEach((b) => b.tags.forEach((t) => tagSet.add(t)));
     S.tags = [...tagSet];
     S.tagBrands = new Map(S.tags.map((t) => [t, S.brands.filter((b) => b.tags.includes(t)).map((b) => b.name)]));
     S.shops = data.shops;
+    getJSON("/api/hidden-brands").then((list) => {
+      S.hiddenBrands = list;
+      if (list.some((h) => h.status === "pending")) watchHidden();
+    }).catch(() => {});
     const shopSel = $("#shop-select");
     for (const s of data.shops) shopSel.append(el("option", { value: s.seller_id }, s.name));
   } catch (e) {

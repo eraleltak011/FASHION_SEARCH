@@ -30,6 +30,12 @@ def _with_id(product: dict, source: str, sid: str) -> Product:
     return p
 
 
+# 非表示ブランド（hidden_brands）の商品を除く条件。products の列 master_brand を見る
+NOT_HIDDEN = "(master_brand IS NULL OR master_brand NOT IN (SELECT brand_name FROM hidden_brands))"
+# 非表示ブランドで掲載をやめた商品の product_processing.publish_reason
+HIDDEN_REASON = "hidden_brand"
+
+
 class LegacyWriteDisabledError(RuntimeError):
     """廃止した旧方式の書き込み（収集基盤 collection/ と二重に DB を書き換えないため）。"""
 
@@ -246,7 +252,8 @@ class Repository:
         - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
           グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
         """
-        where, args = ["TRUE"], []
+        # 非表示ブランドは、商品を外す処理（非同期）が終わる前から除く
+        where, args = [NOT_HIDDEN], []
         for t in terms or []:
             where.append(
                 "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
@@ -751,3 +758,120 @@ class Repository:
                 (group_id, limit),
             ).fetchall()
         return [Product.model_validate(r[0]) for r in rows]
+
+    # ------------------------------------------------------------ 非表示ブランド
+    def hidden_brands(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT brand_name, status, removed, hidden_at, finished_at FROM hidden_brands "
+                "ORDER BY hidden_at DESC, brand_name"
+            ).fetchall()
+        keys = ("name", "status", "removed", "hidden_at", "finished_at")
+        return [dict(zip(keys, r, strict=True)) for r in rows]
+
+    def hidden_brand_names(self) -> set[str]:
+        with self.connect() as conn:
+            return {r[0] for r in conn.execute("SELECT brand_name FROM hidden_brands")}
+
+    def add_hidden_brand(self, name: str) -> bool:
+        """非表示ブランドに加える（status=pending）。すでにあれば False（状態は変えない）。"""
+        with self.connect() as conn:
+            row = conn.execute(
+                "INSERT INTO hidden_brands (brand_name, status, hidden_at) "
+                "VALUES (%s, 'pending', now()) ON CONFLICT (brand_name) DO NOTHING "
+                "RETURNING brand_name",
+                (name,),
+            ).fetchone()
+        return row is not None
+
+    def pending_hidden_brands(self) -> list[str]:
+        """商品を外す処理が終わっていない非表示ブランド（起動時の再開用）。"""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT brand_name FROM hidden_brands WHERE status <> 'done' ORDER BY hidden_at"
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def apply_hidden_brand(self, name: str) -> int | None:
+        """非表示ブランドの商品を products から外す（非同期で呼ぶ）。外した件数を返す。
+
+        - 加工状態は publish=false（理由 hidden_brand）にする。収集基盤の加工でも掲載しない。
+        - 外した商品を含むグループの件数・価格帯を数え直し、出品のなくなったグループは消す。
+        - 外した商品を含む未確定の候補（group_candidates）は消す。判断記録は残す。
+        - 途中で解除されていたら何もしない（None）。
+        """
+        with self.connect() as conn, conn.transaction():
+            locked = conn.execute(
+                "SELECT 1 FROM hidden_brands WHERE brand_name = %s FOR UPDATE", (name,)
+            ).fetchone()
+            if locked is None:
+                return None
+            rows = conn.execute(
+                "DELETE FROM products WHERE master_brand = %s "
+                "RETURNING source, source_product_id, group_id",
+                (name,),
+            ).fetchall()
+            sources = [r[0] for r in rows]
+            ids = [r[1] for r in rows]
+            keys = [f"{src}:{sid}" for src, sid in zip(sources, ids, strict=True)]
+            gids = sorted({r[2] for r in rows if r[2] is not None})
+            conn.execute(
+                "UPDATE product_processing s SET publish = false, publish_reason = %s, "
+                "processed_at = now() FROM unnest(%s::text[], %s::text[]) k(src, sid) "
+                "WHERE s.source = k.src AND s.source_product_id = k.sid",
+                (HIDDEN_REASON, sources, ids),
+            )
+            if gids:
+                conn.execute(
+                    """
+                    UPDATE product_groups g SET offer_count = c.n, shop_count = c.shops,
+                        min_price = c.lo, max_price = c.hi, updated_at = now()
+                    FROM (SELECT group_id, count(*) AS n, count(DISTINCT shop_id) AS shops,
+                                 min(price) AS lo, max(price) AS hi
+                          FROM products WHERE group_id = ANY(%s) GROUP BY group_id) c
+                    WHERE g.id = c.group_id
+                    """,
+                    (gids,),
+                )
+                conn.execute(
+                    "DELETE FROM product_groups g WHERE g.id = ANY(%s) AND NOT EXISTS "
+                    "(SELECT 1 FROM products p WHERE p.group_id = g.id)",
+                    (gids,),
+                )
+            if keys:
+                conn.execute(
+                    "DELETE FROM group_candidates WHERE a_key = ANY(%s) OR b_key = ANY(%s)",
+                    (keys, keys),
+                )
+            conn.execute(
+                "UPDATE hidden_brands SET status = 'done', removed = removed + %s, "
+                "finished_at = now() WHERE brand_name = %s",
+                (len(rows), name),
+            )
+        return len(rows)
+
+    def mark_hidden_brand_failed(self, name: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE hidden_brands SET status = 'failed', finished_at = now() "
+                "WHERE brand_name = %s",
+                (name,),
+            )
+
+    def remove_hidden_brand(self, name: str) -> bool:
+        """非表示を解除する。外した商品は再加工の対象に戻す（python -m collection process）。
+
+        product_processing にブランド名はないので、理由 hidden_brand の商品をすべて再加工の
+        対象にする（ほかの非表示ブランドの商品は、加工でまた非掲載になる）。
+        """
+        with self.connect() as conn, conn.transaction():
+            row = conn.execute(
+                "DELETE FROM hidden_brands WHERE brand_name = %s RETURNING brand_name", (name,)
+            ).fetchone()
+            if row is None:
+                return False
+            conn.execute(
+                "UPDATE product_processing SET needs_process = true WHERE publish_reason = %s",
+                (HIDDEN_REASON,),
+            )
+        return True

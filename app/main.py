@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 
 import psycopg
 import yaml
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
@@ -57,7 +57,12 @@ async def _purge_loop() -> None:
 async def lifespan(_: FastAPI):
     setup_logging()
     task = asyncio.create_task(_purge_loop())  # 起動時と1時間ごとに期限切れデータを削除
+    # 非表示ブランドの商品を外す処理が途中で止まっていたら続ける
+    resume = asyncio.create_task(run_in_threadpool(_resume_hidden_brands))
     yield
+    resume.cancel()
+    with suppress(asyncio.CancelledError, Exception):
+        await resume
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task
@@ -219,6 +224,7 @@ class BrandOption(BaseModel):
     tags: list[str] = []
     priority: str = "normal"
     count: int = 0  # DB に保存済みの商品数
+    hidden: bool = False  # 非表示ブランド（検索・一覧に出さない。選択肢では解除用に返す）
 
 
 class ShopOption(BaseModel):
@@ -242,9 +248,11 @@ def options() -> Options:
         repo.seed_brand_tags(brands_doc["brands"])
         tags = repo.brand_tags()
         counts = repo.master_brand_counts()
+        hidden = repo.hidden_brand_names()
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
         tags = {}
+        hidden = set()
     return Options(
         groups=brands_doc.get("groups", {}),
         brands=[
@@ -257,10 +265,11 @@ def options() -> Options:
                 tags=tags.get(b["name"], [b["group"]] if b.get("group") else []),
                 priority=b.get("priority", "normal"),
                 count=counts.get(b["name"], 0),
+                hidden=b["name"] in hidden,
             )
             # ID のないブランドも、保存済みの商品があれば選べる（正式名 master_brand で絞り込む）
             for b in brands_doc["brands"]
-            if b.get("yahoo_brand_ids") or counts.get(b["name"])
+            if b.get("yahoo_brand_ids") or counts.get(b["name"]) or b["name"] in hidden
         ],
         shops=[
             ShopOption(name=s["name"], seller_id=s["yahoo_seller_id"])
@@ -593,8 +602,11 @@ def _brand_summaries() -> tuple[list[BrandSummary], dict[str, dict]]:
         tags = repo.brand_tags()
     except psycopg.Error:
         tags = {}
+    hidden = _db_call(repo.hidden_brand_names)
     out = []
     for b in master["brands"]:
+        if b["name"] in hidden:  # 非表示ブランドはブランド一覧・HOME・ブランドページに出さない
+            continue
         st = stats.get(b["name"], {})
         out.append(
             BrandSummary(
@@ -730,3 +742,80 @@ def api_home() -> HomeData:
         shops=sorted((s for s in _shop_summaries() if s.count), key=lambda s: -s.count),
         latest_fetched_at=new.latest,
     )
+
+
+# ================================================================= 非表示ブランド
+# 2026-12-10 ユーザー要望: 検索画面から非表示ブランドを追加する。
+# 追加した時点で検索・一覧から除き（repository.NOT_HIDDEN）、商品を products から外す処理は
+# レスポンスを返したあとに非同期で行う（件数が多くても画面を待たせない）。
+class HiddenBrand(BaseModel):
+    name: str
+    status: str  # pending（外す処理の待ち・実行中）/ done / failed
+    removed: int = 0  # products から外した件数
+    hidden_at: datetime
+    finished_at: datetime | None = None
+
+
+class HiddenBrandRequest(BaseModel):
+    name: str
+
+
+def _master_brand_name(name: str) -> str:
+    names = {b["name"] for b in brand_master()["brands"]}
+    if name not in names:
+        raise HTTPException(404, "ブランドマスタにないブランドです")
+    return name
+
+
+def _apply_hidden_brand(name: str) -> None:
+    """非表示ブランドの商品を products から外す（BackgroundTasks・起動時の再開から呼ぶ）。"""
+    repo = get_service().repo
+    try:
+        removed = repo.apply_hidden_brand(name)
+    except psycopg.Error as e:
+        logger.warning("hidden brand apply failed: %s", type(e).__name__)
+        with suppress(psycopg.Error):
+            repo.mark_hidden_brand_failed(name)
+        return
+    if removed is not None:
+        logger.info("hidden brand applied: %s removed=%d", name, removed)
+
+
+def _resume_hidden_brands() -> None:
+    try:
+        names = get_service().repo.pending_hidden_brands()
+    except (psycopg.Error, MissingCredentialsError) as e:
+        logger.warning("hidden brand resume skipped: %s", type(e).__name__)
+        return
+    for name in names:
+        _apply_hidden_brand(name)
+
+
+@app.get("/api/hidden-brands", response_model=list[HiddenBrand])
+def api_hidden_brands() -> list[HiddenBrand]:
+    repo = _db_call(lambda: get_service().repo)
+    return [HiddenBrand(**h) for h in _db_call(repo.hidden_brands)]
+
+
+@app.post("/api/hidden-brands", response_model=HiddenBrand, status_code=202)
+def api_hide_brand(body: HiddenBrandRequest, tasks: BackgroundTasks) -> HiddenBrand:
+    """ブランドを非表示にする。商品を外す処理は非同期（status は pending → done）。
+
+    すでに非表示で処理が失敗していたら、もう一度実行する。
+    """
+    name = _master_brand_name(body.name)
+    repo = _db_call(lambda: get_service().repo)
+    added = _db_call(repo.add_hidden_brand, name)
+    item = next(h for h in _db_call(repo.hidden_brands) if h["name"] == name)
+    if added or item["status"] != "done":
+        tasks.add_task(_apply_hidden_brand, name)
+    return HiddenBrand(**item)
+
+
+@app.delete("/api/hidden-brands", status_code=204)
+def api_unhide_brand(name: str = Query(max_length=200)) -> Response:
+    """非表示を解除する。外した商品は、次の加工（python -m collection process）で掲載に戻る。"""
+    repo = _db_call(lambda: get_service().repo)
+    if not _db_call(repo.remove_hidden_brand, name):
+        raise HTTPException(404, "非表示ブランドではありません")
+    return Response(status_code=204)

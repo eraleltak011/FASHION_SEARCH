@@ -138,10 +138,10 @@ export function updateFavCount() {
 }
 
 // ---------------------------------------------------------------- API
-export async function getJSON(url, signal) {
+export async function getJSON(url, signal, init = {}) {
   let res;
   try {
-    res = await fetch(url, { signal });
+    res = await fetch(url, { ...init, signal });
   } catch (e) {
     if (e.name === "AbortError") throw e;
     throw new Error("通信できませんでした。接続を確認して再試行してください。");
@@ -157,6 +157,16 @@ export async function getJSON(url, signal) {
     throw err;
   }
   return body;
+}
+
+// 書き込み（POST・DELETE など）。応答の扱いは getJSON と同じ（本文なしは null）
+export function sendJSON(method, url, body) {
+  const init = { method };
+  if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  return getJSON(url, undefined, init);
 }
 
 // ---------------------------------------------------------------- 商品の表示部品

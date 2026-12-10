@@ -195,3 +195,6 @@ dialog::backdrop { background: var(--c-overlay); }
 .attrs dd { margin: 0; overflow-wrap: anywhere; }
 .evidence summary { cursor: pointer; font-size: var(--fs-sm); color: var(--c-muted); min-height: 32px; }
 .evidence ul { margin: 6px 0 0; padding-left: 1.2em; font-size: var(--fs-xs); color: var(--c-muted); overflow-wrap: anywhere; }
+/* 非表示ブランド（ブランド選択の「非表示」・「非表示中」タブ） */
+.brand-hide-btn { flex: none; color: var(--c-muted); padding: 4px var(--sp-2); }
+.hidden-brand-name { min-height: 52px; justify-content: center; }

@@ -245,3 +245,14 @@ CREATE TABLE IF NOT EXISTS migration_snapshots (
     created_at         timestamptz NOT NULL,
     PRIMARY KEY (name, source, source_product_id)
 );
+
+-- 非表示ブランド（検索画面から追加。2026-12-10 ユーザー要望）
+-- 追加した時点で画面の検索・一覧から除く。商品を products から外す処理は非同期で行う
+-- （status: pending → done）。解除すると再加工の対象に戻る（python -m collection process）
+CREATE TABLE IF NOT EXISTS hidden_brands (
+    brand_name   text        PRIMARY KEY,  -- マスタ（brands.yaml）の正式名
+    status       text        NOT NULL DEFAULT 'pending',  -- pending / done / failed
+    removed      integer     NOT NULL DEFAULT 0,          -- products から外した件数
+    hidden_at    timestamptz NOT NULL,
+    finished_at  timestamptz
+);
