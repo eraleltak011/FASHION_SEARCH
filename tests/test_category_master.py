@@ -358,3 +358,11 @@ def test_sweat_zip_parka_is_hoodie():
     for genres in ([], ["メンズトレーナー"]):
         c = classify(m, genres, "HIGH-TWIST COMPACT SWEAT ZIP PARKA(BLACK)")
         assert c.primary.id == "hoodie" and "sweat" not in c.ids
+
+
+def test_gender_symbols_and_sleeve_t():
+    """♀ / ♂ の記号で性別を決める。「〜 SLEEVE T」は T シャツ。"""
+    m = get_master()
+    w = classify(m, [], "TESTBRAND ♀CREW NECK DOLMAN SLEEVE T [000][NAVY]")
+    assert w.gender == "women" and w.primary.id == "tshirt"
+    assert classify(m, [], "TESTBRAND ♂CREW NECK T").gender == "men"
