@@ -344,11 +344,12 @@ class Repository:
         ):
             if value:
                 match = (
-                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(product->'{field}') x "
+                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(product->'{field}') x "  # noqa: S608
                     f"WHERE x->>'{key}' = %s)"
                 )
                 known = f"coalesce(product->>'{status}', 'unknown') = 'found'"
-                where.append(f"(({known} AND {match})" + (f" OR NOT ({known}))" if include_unknown else ")"))
+                condition_sql = f"(({known} AND {match})"
+                where.append(condition_sql + (f" OR NOT ({known}))" if include_unknown else ")"))
                 args.append(value)
         if color:
             match = (
@@ -361,16 +362,18 @@ class Repository:
             unknown = "jsonb_array_length(coalesce(product->'colors', '[]'::jsonb)) = 0"
             where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))
             args.append(color)
+        if hem is not None or thigh is not None:
+            where.append("own_category_ids @> ARRAY['pants']::text[]")
         for field, limit in (("hem_width_cm", hem), ("thigh_width_cm", thigh)):
             if limit is None:
                 continue
             numeric = f"jsonb_typeof(m->'{field}') = 'number'"
             match = (
-                "EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "
+                "EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "  # noqa: S608
                 f"WHERE {numeric} AND (m->>'{field}')::numeric <= %s)"
             )
             unknown = (
-                "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "
+                "NOT EXISTS (SELECT 1 FROM jsonb_array_elements(product->'measurements') m "  # noqa: S608
                 f"WHERE {numeric})"
             )
             where.append(f"({match}" + (f" OR {unknown})" if include_unknown else ")"))

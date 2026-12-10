@@ -199,3 +199,43 @@ def test_hit_filter_drops_hits_from_raw_and_db(service, ok_payload):
     assert all("テスト リップストップ" not in (p.product_name or "") for p in out.products)
     doc = service.raw.read(next(service.raw.iter_files()))
     assert [h.get("index") for h in doc["response"]["hits"]] == [2]
+
+
+def test_refinements_search_all_products_before_pagination(db):
+    from psycopg.types.json import Jsonb
+
+    from app.models.product import Product
+
+    with db.connect() as conn:
+        for idx, hem in enumerate((25, 18, None)):
+            product = Product(source="test", source_product_id=str(idx))
+            data = product.model_dump(mode="json")
+            if hem is not None:
+                data["measurements"] = [{"size": "M", "hem_width_cm": hem}]
+            conn.execute(
+                "INSERT INTO products "
+                "(source, source_product_id, product, raw_hit, first_seen_at, fetched_at, own_category_ids) "
+                "VALUES (%s, %s, %s, %s, now(), now(), ARRAY['pants'])",
+                ("test", str(idx), Jsonb(data), Jsonb({})),
+            )
+
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO products "
+            "(source, source_product_id, product, raw_hit, first_seen_at, fetched_at) "
+            "VALUES (%s, %s, %s, %s, now(), now())",
+            (
+                "test",
+                "top",
+                Jsonb(Product(source="test", source_product_id="top").model_dump(mode="json")),
+                Jsonb({}),
+            ),
+        )
+
+    total, first, _, _ = db.search_products(hem=20, include_unknown=False, limit=1)
+    assert total == 1
+    assert first[0].source_product_id == "1"
+    total, _, _, _ = db.search_products(hem=20, include_unknown=True, limit=1)
+    assert total == 2
+    total, _, _, _ = db.search_products(hem=20, thigh=20, include_unknown=False)
+    assert total == 0
