@@ -70,6 +70,8 @@ class RawStore:
         self, retention_days: int, now: datetime | None = None, *, dry_run: bool = False
     ) -> int:
         """保持期間を過ぎたファイル（更新時刻 = 取得日時）を削除。dry_run なら数えるだけ。"""
+        if retention_days <= 0:  # 0 = 自動で削除しない
+            return 0
         now = now or datetime.now(UTC)
         cutoff = (now - timedelta(days=retention_days)).timestamp()
         removed = 0

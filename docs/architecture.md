@@ -58,7 +58,7 @@ app/
 | PostgreSQL を入れ、ORM は使わず psycopg 3 で SQL を直接書く | 2026-12-10 のユーザー判断で保存することになったため。テーブルが3つしかなく ORM は過剰 |
 | 生JSONをまずファイルに書き出し、そのファイルからDBのレコードを作る | 抽出ルールを改良したときに、API を呼ばずに `scripts/ingest_raw.py` で作り直せるようにするため |
 | products には正規化結果（jsonb）と API の hit（jsonb）を両方保存する | 表示はそのまま使い、再抽出は raw_hit から行えるようにするため |
-| 保持7日・再利用24時間で、起動中に1時間ごとに削除する | ユーザー判断。価格や在庫が古くなりすぎないようにし、規約が未確定な保存を最小限にするため |
+| 商品データは自動で削除しない（`RETENTION_DAYS=0`）・再利用24時間 | 2026-12-11 ユーザー判断（ローカル用に残す）。以前は保持7日で、起動中に1時間ごとに削除していた |
 | DBのポートはホストに公開せず、テストは別のDB（fashion_search_test）を使う | 最小権限にするため、また本番データを壊さないため |
 | コンテナは `read_only` + `cap_drop: ALL` + `no-new-privileges`、ポートは127.0.0.1にだけバインド、Dockerソケットはマウントしない | 要件どおり最小権限にするため |
 | `.env` は compose の `env_file` で実行時に注入し、`.dockerignore` でイメージから除外する | 認証情報をイメージに含めないため。将来はクラウドのシークレット管理から環境変数として注入すればよく、コードは変えなくて済む |
@@ -157,9 +157,9 @@ collection/
 
 | テーブル | 中身 | 保持 |
 |---|---|---|
-| `raw_products` | API の商品（商品ごとに1行。`external_product_code` = `hits.code`、`raw_json`、`content_hash`、`market_hash`、`first_seen_at` / `last_seen_at` / `fetched_at`） | 最終取得から7日 |
-| `products` | 加工済み（画面が読む。従来と同じ列。新しい行の `raw_hit` は NULL） | 最終取得から7日 |
-| `product_processing` | 加工状態（`input_hash`・`rules_version`・加工単位ごとの状態・掲載するか） | 最終取得から7日 |
+| `raw_products` | API の商品（商品ごとに1行。`external_product_code` = `hits.code`、`raw_json`、`content_hash`、`market_hash`、`first_seen_at` / `last_seen_at` / `fetched_at`） | 自動削除なし（`RETENTION_DAYS` が1以上ならその日数） |
+| `products` | 加工済み（画面が読む。従来と同じ列。新しい行の `raw_hit` は NULL） | 同上 |
+| `product_processing` | 加工状態（`input_hash`・`rules_version`・加工単位ごとの状態・掲載するか） | 同上 |
 | `product_overrides` | 人・LLM の判断（加工単位ごと。`input_hash` が変わったら使わない） | 商品と一緒 |
 | `collection_runs` / `collection_tasks` | 収集の実行と条件ごとの進捗（次の開始位置） | 30日 |
 | `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
@@ -195,7 +195,7 @@ collection/
   （itemLookup）で説明文とサイズ別在庫を取る（`python -m collection details`）。
 - 加工では RAW の説明文に詳細の文章を足して読む（`collection.repository.with_details`）。詳細のない商品は
   入力も `input_hash` も今までと同じなので、既存の判断記録はそのまま使える。
-- 詳細の文章が変わったときだけ `needs_process` を立てて加工し直す。保持は RAW と同じ7日。
+- 詳細の文章が変わったときだけ `needs_process` を立てて加工し直す。保持は RAW と同じ。
 
 ## ブランドの自動追加（brand_additions。2026-12-10）
 - ショップ駆動で取った商品（カラーミーの店舗）は、マスタにないブランドを自動で追加して表示する（ユーザー判断）。

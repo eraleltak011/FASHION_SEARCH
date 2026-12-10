@@ -26,7 +26,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from app.storage.repository import Repository
+from app.storage.repository import KEEP_FOREVER, Repository
 from collection.config import CollectionConfig, stable_hash
 from collection.processors.common import Processor, product_columns, raw_row_from_hit
 from collection.repository import CollectionRepository, RawRow
@@ -795,7 +795,7 @@ def verify(
         after,
         _legacy_info(repo),
         before_at=before_at,
-        expire_before=now - timedelta(days=retention_days),
+        expire_before=now - timedelta(days=retention_days) if retention_days > 0 else KEEP_FOREVER,
     )
     changed = res.pop("changed_keys")
     s_before = meta["summary"]

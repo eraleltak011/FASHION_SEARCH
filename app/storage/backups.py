@@ -1,6 +1,6 @@
 """DB バックアップ（pg_dump）のファイル。作成・復元は scripts/backup_db.sh・restore_db.sh。
 
-バックアップには API 由来のデータが入るので、生JSONと同じく保持期限（7日）で削除する。
+バックアップは DB の丸ごとのコピーなので、作成から7日で入れ替える（商品データ自体は残す設定でも）。
 置き場所は data/backups（Git 管理外。ローカルだけ）。
 """
 
@@ -28,7 +28,12 @@ def latest_backup(root: Path) -> tuple[Path, float] | None:
     return f, (time.time() - f.stat().st_mtime) / 3600
 
 
+BACKUP_RETENTION_DAYS = 7
+
+
 def purge_backups(root: Path, retention_days: int, *, dry_run: bool = False) -> int:
+    # バックアップは DB の丸ごとのコピーなので、商品データを残す設定（0）でも7日で入れ替える
+    retention_days = retention_days if retention_days > 0 else BACKUP_RETENTION_DAYS
     if not root.exists():
         return 0
     cutoff = time.time() - retention_days * 86400

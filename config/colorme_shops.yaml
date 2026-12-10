@@ -2,7 +2,7 @@
 # 2026-12-10 ユーザー判断:
 #   - 商品ページの HTML を取得してよい（robots.txt に従う。ショップ内検索 ?mode=srh は使わない）
 #   - 同じ店舗へは1秒間隔、店舗ごとに並列（カラーミーの利用規約・robots.txt に頻度の指定はない）
-#   - 保持は Yahoo! と同じ7日
+#   - 保持は Yahoo! と同じ（2026-12-11 ユーザー判断で自動削除しない）
 # condition: 新品(new)・中古(used)。ページからは分からないので店舗ごとに書く（未確認は new のまま。要確認）
 # brand_from: ブランド名の読み方（collection/colorme/brands.py）。マスタにないブランドは自動で追加して表示する
 #   （2026-12-10 ユーザー判断）。category / name_slash / name_bracket / name_paren / name_pipe / name_square。未設定の店は読まない
@@ -11,7 +11,7 @@ settings:
   user_agent: "fashion-search-personal/0.1 (non-commercial; low-rate)"
   min_interval_sec: 1.0   # 同じ店舗へのリクエストの間隔（1秒未満にはできない）
   max_parallel: 8         # 同時に取る店舗の数（2026-12-10 ユーザー判断で4→8。同じ店舗への1秒間隔は変えない）
-  refetch_days: 5         # 取ってからこの日数で取り直す（保持期限7日より前）
+  refetch_days: 5         # 取ってからこの日数で取り直す
   max_pages_per_shop: 3000  # 1回の実行で1店舗から取る商品ページの上限
   max_list_pages: 50        # 1カテゴリで見る一覧のページ数の上限（1ページ100件）
   # 商品の選び方（2026-12-10 ユーザー判断）: カテゴリ一覧（sort=n）で在庫ありの商品だけを、

@@ -19,7 +19,7 @@ services:
       - ./config:/app/config:ro
       - ./tests:/app/tests:ro
       - ./pyproject.toml:/app/pyproject.toml:ro
-      - ./data:/app/data        # 生JSON（Git管理外・7日で自動削除）
+      - ./data:/app/data        # 生JSON（Git管理外・ローカルに残す）
     depends_on:
       db:
         condition: service_healthy

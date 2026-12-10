@@ -2,7 +2,7 @@
 
 2026-12-10 ユーザー判断: 画面（フロント）からは Yahoo! API を呼ばない。
 データは裏側の収集スクリプト（scripts/collect.py）がマスタのブランドについて取得し、
-ローカルのDBと生JSONファイルに保存する（7日で自動削除）。画面はDBだけを検索する。
+ローカルのDBと生JSONファイルに保存する（自動では削除しない）。画面はDBだけを検索する。
 """
 
 import asyncio
@@ -531,7 +531,7 @@ def api_products(
         description="「取得元:ID」をカンマ区切り（例: yahoo:abc_123）",
     ),
 ) -> list[StoredProduct]:
-    """商品（お気に入りの表示用。最大100件）。保存期間（7日）を過ぎた商品は返らない。"""
+    """商品（お気に入りの表示用。最大100件）。削除された商品は返らない。"""
     wanted = list(dict.fromkeys(x for x in ids.split(",") if x))[:100]
     keys = [tuple(x.split(":", 1)) for x in wanted]
     found = {

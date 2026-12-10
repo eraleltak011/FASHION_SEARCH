@@ -8,7 +8,7 @@
 - 429・5xx で止まったら（終了コード 2）、15分以上あけて `resume`。
 - 取れない情報は推測しない（unknown のまま）。サイズ別の在庫を推測しない。
 - 削除（`maintenance --apply --remove-unpublished`）は、件数と例をユーザーに見せて承認を得てから。
-- 保持期限（RAW・加工済み7日、判断記録180日）を延ばす変更はユーザーに確認する。
+- 保持（RAW・加工済みは自動で削除しない＝2026-12-11 ユーザー判断、判断記録180日）を変えるときはユーザーに確認する。
 - 旧データの移行（`migrate copy|verify-copy|baseline|clear-raw-hit --apply`）はユーザーの許可を得てから。
   `clear-raw-hit --apply` は特に、`migrate verify` の結果と件数を見せてから。手順は README の「旧データからの移行」。
   移行が途中のあいだ collect・process は終了コード 1（`migration_pending`）で止まる。
@@ -33,7 +33,7 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
   在庫ありの商品ページだけを新しい順に → RAW（`provider = colorme`）。カテゴリのリンクがない店は sitemap.xml
 - 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
-- 取った商品ページの記録は `colorme_pages`（7日で削除）。オプション別の在庫は `product_sizes`
+- 取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は `product_sizes`
 - ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brand_additions` に自動で追加して表示する
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
   `brand_additions` から消す（消すのはユーザーに確認してから）
@@ -46,7 +46,7 @@ docker compose run --rm app python -m collection details             # 取得 �
 - 対象: 掲載中で実寸が取れていない、`details.categories`（既定 pants）の商品。取って
   `details.refetch_days`（5日）たったものは取り直す。20件で1リクエスト・最低3秒間隔・直列。
 - 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit）と
-  `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく7日で消える。
+  `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく自動では消さない。
 - 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`
   に出る（実寸 measurements は 2026-12-10 のユーザー判断で本文を渡す）。
 - 終了コード は collect と同じ（2 は 15分以上あけて再実行、4 は再実行しない）。

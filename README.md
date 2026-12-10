@@ -89,7 +89,7 @@ PC は左に検索条件を常設、スマホは「絞り込み」（または�
 - 条件は URL に入るので、再読み込み・戻る・URL の共有で同じ結果になる。商品ページから戻ると、読み込み済みの件数・判定不可の一覧の開閉と件数・スクロール位置を戻す（sessionStorage に URL・件数・位置だけを保存）
 - **ブランド選択**: 英語名・日本語名・別名で検索（ひらがな/カタカナ・全角半角の違いは無視）、タグで絞り込み、表示中をまとめて選択/解除、☆でお気に入り、件数表示。選択は正式名で1つにまとめているので、複数のタグに出るブランドも選択がそろう。タグのブランドをすべて選ぶと URL・API には `brand_tag` 1つで送る
 - ドロワーとブランド選択は `<dialog>` のモーダルで、Tab / Shift+Tab のフォーカスを中で循環させる
-- お気に入りはこの端末のブラウザ（localStorage）に ID だけを保存し、商品データは保存期間（7日）を過ぎると表示できない
+- お気に入りはこの端末のブラウザ（localStorage）に ID だけを保存し、商品データが削除されると表示できない
 - サイズ別の在庫は取得できないため、在庫は「商品全体」として表示し、購入できるサイズとは断定しない
 - 画面下部に Yahoo! のクレジットを表示している
 
@@ -112,7 +112,7 @@ API（すべて保存データのみ。Yahoo! API は呼ばない）:
 ## データの保存（ローカルDB）
 
 - 収集した API のレスポンスは、生JSONを `data/raw/yahoo/<日付>/` に書き出し、商品ごとに `raw_products`（RAW）へ保存する。画面は加工済みの `products` だけを読む
-- 最終取得から7日を過ぎた RAW・加工済みの商品と、取得から7日を過ぎた生JSONは自動で削除する（起動中は1時間ごと。`python -m collection maintenance --apply` でも）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
+- RAW・加工済みの商品と生JSONは自動では削除しない（2026-12-11 ユーザー判断。`RETENTION_DAYS=0`。1以上にするとその日数で削除）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
 - 設定: `.env` の `POSTGRES_PASSWORD`（必須）、`CACHE_TTL_HOURS`（既定24）、`RETENTION_DAYS`（既定7）
 - 一時的に外部へ共有するときは `.env` に `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` を入れると Basic 認証がかかる（`/health` は除く）
 
@@ -131,7 +131,7 @@ docker compose down -v                                     # DBのデータも�
 
 ## データの扱い
 
-- 規約に保存についての記載がないため、ユーザー判断で「ローカルのみ・7日で削除」としている（`docs/terms-of-use.md`）。Git や外部には送らない。
+- 規約に保存についての記載がないため、ユーザー判断で「ローカルのみ」とし、2026-12-11 から自動削除をやめた（`docs/terms-of-use.md`）。Git や外部には送らない。
 - UIを作る場合は、Yahoo! のクレジット表示（`Webサービス by Yahoo! JAPAN` → https://developer.yahoo.co.jp/sitemap/）が必要。
 
 <!-- Begin Yahoo! JAPAN Web Services Attribution Snippet -->

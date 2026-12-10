@@ -46,7 +46,7 @@ function loadingFailed(e, retry) {
 function notFound(what, back) {
   setTitle("見つかりません");
   root.replaceChildren(el("div", { class: "page-wrap" }, emptyState(`${what}が見つかりませんでした`,
-    "保存期間（7日）を過ぎたか、URLが正しくない可能性があります。",
+    "ショップで販売が終わったか、URLが正しくない可能性があります。",
     el("a", { class: "btn btn-outline", href: back[1] }, back[0]))));
 }
 
@@ -129,7 +129,7 @@ async function renderHome() {
 
   sections.push(el("section", { class: "home-section about" },
     el("p", { class: "eyebrow" }, "About the data"),
-    el("p", {}, "掲載している商品情報は、各ショップの販売ページの情報を取得して表示しています。素材・生地・実寸は商品説明文からの自動抽出で、読み取れなかったものは「不明」と表示します。価格・在庫は取得時点のもので、データは取得から7日で削除されます。")));
+    el("p", {}, "掲載している商品情報は、各ショップの販売ページの情報を取得して表示しています。素材・生地・実寸は商品説明文からの自動抽出で、読み取れなかったものは「不明」と表示します。価格・在庫は取得時点のものです。")));
 
   root.replaceChildren(el("div", { class: "home" }, ...sections));
 }
@@ -727,7 +727,7 @@ async function renderFavorites() {
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["お気に入り"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Favorites"), el("h1", { class: "page-title" }, "お気に入り"),
-      el("p", { class: "page-lead" }, "お気に入りはこの端末のブラウザにだけ保存されます。商品データは取得から7日で削除されるため、古い商品は表示できなくなります。")),
+      el("p", { class: "page-lead" }, "お気に入りはこの端末のブラウザにだけ保存されます。")),
     el("section", { class: "page-section" }, sectionHead("Searches", "保存した検索条件"), savedBox),
     el("section", { class: "page-section" }, sectionHead("Brands", "ブランド"), brandsBox),
     el("section", { class: "page-section" }, sectionHead("Hidden", "ブランド非表示"),
@@ -747,7 +747,7 @@ async function renderFavorites() {
     if (!items.length) g.replaceWith(emptyState("表示できる商品がありません", ""));
     if (missing.length) {
       expired.hidden = false;
-      expired.replaceChildren(`${missing.length}件は保存期間（7日）を過ぎたため表示できません。`,
+      expired.replaceChildren(`${missing.length}件は商品データが見つからないため表示できません。`,
         el("button", { type: "button", class: "link-btn", onclick: () => { store.set("fs:fav-items", fav.items().filter((x) => found.has(x))); renderFavorites(); } }, "お気に入りから外す"));
     }
   } catch (e) {

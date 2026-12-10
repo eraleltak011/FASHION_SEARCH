@@ -39,7 +39,7 @@ publish:
 details:
   categories: [pants]   # 独自カテゴリ（config/category_master.yaml の id）。空 [] なら全カテゴリ
   max_items: 2000       # 1回の実行で取る最大件数（20件で1リクエスト・最低3秒間隔 → 2000件で約5分）
-  refetch_days: 5       # 取ってからこの日数で取り直す（保持期限7日より前。在庫も新しくする）
+  refetch_days: 5       # 取ってからこの日数で取り直す（在庫も新しくする）
 
 # LLM の作業（python -m collection review）
 review:

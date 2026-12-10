@@ -35,9 +35,10 @@ class Settings(BaseSettings):
     postgres_user: str = "fashion"
     postgres_password: SecretStr | None = None
 
-    # 取得データの扱い（2026-12-10 ユーザー判断: ローカル保存・7日で削除）
+    # 取得データの扱い（ローカル保存。2026-12-11 ユーザー判断: 7日で消さず残す）
+    # retention_days: 0 = 自動で削除しない。1以上にするとその日数で削除する
     cache_ttl_hours: float = 24.0
-    retention_days: int = 7
+    retention_days: int = 0
     raw_dir: str = "/app/data/raw"
 
     def database_conninfo(self, dbname: str | None = None) -> str:

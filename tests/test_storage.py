@@ -78,6 +78,23 @@ def test_purge_removes_expired_rows_and_files(service, ok_payload):
     assert list(service.raw.iter_files()) == []
 
 
+def test_purge_with_zero_retention_keeps_products(service, ok_payload):
+    """RETENTION_DAYS=0（2026-12-11 ユーザー判断）: 商品データ・生JSONは消さない。バックアップは7日で入れ替え。"""
+    old_at = datetime.now(UTC) - timedelta(days=400)
+    assert seed(service.repo, ok_payload, at=old_at) == 1
+    path = service.raw.write("yahoo", "k" * 32, {"q": "x"}, {"hits": []}, old_at)
+    old = time.time() - 400 * 86400
+    os.utime(path, (old, old))
+    service.backups.mkdir(parents=True)
+    dump = service.backups / "fashion_search-old.dump"
+    dump.write_bytes(b"x")
+    os.utime(dump, (old, old))
+    counts = service.purge(retention_days=0)
+    assert counts["products"] == counts["raw_products"] == counts["raw_files"] == 0
+    assert counts["backups"] == 1 and not dump.exists()
+    assert service.repo.stats()["products"] == 1 and path.exists()
+
+
 def test_purge_keeps_recent(service):
     counts = service.purge(retention_days=7)
     assert {"search_requests", "products", "raw_products", "raw_files", "backups"} <= set(counts)

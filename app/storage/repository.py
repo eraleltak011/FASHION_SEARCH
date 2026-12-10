@@ -115,6 +115,8 @@ def _refinement_checks(
     return checks, args, sizes_sql, range_args
 
 
+# 保持期限なし（retention_days = 0）のときの削除の基準日時（これより古いデータはない）
+KEEP_FOREVER = datetime(1970, 1, 1, tzinfo=UTC)
 # 重複まとめの判断記録の保持日数（2026-12-10 ユーザー判断: 商品の7日より長く残してよい）
 DECISION_RETENTION_DAYS = 180
 # 収集の実行記録（件数・条件だけで、API の商品データは含まない）の保持日数
@@ -568,7 +570,8 @@ class Repository:
         - 収集の履歴（collection_runs / tasks）: HISTORY_RETENTION_DAYS
         """
         now = now or datetime.now(UTC)
-        cutoff = now - timedelta(days=retention_days)
+        # retention_days が 0 以下なら商品データは消さない（判断記録・履歴はそれぞれの期限で消す）
+        cutoff = now - timedelta(days=retention_days) if retention_days > 0 else KEEP_FOREVER
         counts: dict[str, int] = {}
         with self.connect() as conn, conn.transaction():
             counts = self._purge(conn, cutoff, now)
