@@ -236,6 +236,10 @@ def test_brand_rules():
     assert extract(("category",), "X", "ALL") is None
     assert extract(("name_slash",), "NICENESS / S.BORLAND - COAT (BLACK)", None) == "NICENESS"
     assert extract(("name_bracket",), "【MINE】REVERSIBLE JACKET", None) == "MINE"
+    assert (
+        extract(("name_paren",), "SUNDAYS BEST [サンデイズ ベスト] HAVE A NICE DAY", None)
+        == "SUNDAYS BEST"
+    )
     assert extract(("name_pipe",), "YAECA | UNISEX | COTTON SOCKS | KHAKI", None) == "YAECA"
     assert extract(("name_square",), "[RINEN][リネン][MILAN RIB CREW][BLUE]", None) == "RINEN"
     assert extract(("category",), None, "BATONER - MEN") == "BATONER"

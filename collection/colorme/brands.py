@@ -5,7 +5,9 @@
 - category      店のカテゴリ名がブランド（thread.:「Antwort[アントワート]」）
 - name_slash    商品名の「ブランド / 商品名」（TROUPE:「NICENESS / S.BORLAND …」）
 - name_bracket  商品名の先頭の【ブランド】（wax:「【MINE】REVERSIBLE …」）
-- name_paren    商品名の先頭の「Brand(カナ)」（Fresno:「Mossir(モシール) PARENT …」）
+- name_paren    商品名の先頭の「Brand(カナ)」「Brand [カナ]」
+                （Fresno:「Mossir(モシール) PARENT …」、
+                SUNDAYS BEST:「SUNDAYS BEST [サンデイズ ベスト] HAVE A NICE DAY」）
 - name_pipe     商品名の「ブランド | 商品名」（Stripe-inc:「YAECA | UNISEX | …」）
 - name_square   商品名の先頭の[ブランド]（eminent:「[RINEN][リネン][MILAN RIB …]」）
 
@@ -41,7 +43,9 @@ NAME_SLASH_RE = re.compile(r"^\s*([^/【】\[\]]{2,40}?)\s+/\s+\S")
 NAME_BRACKET_RE = re.compile(r"^\s*【([^】]{2,40})】")
 NAME_PIPE_RE = re.compile(r"^\s*([^|【】\[\]]{2,40}?)\s*\|\s*\S")
 NAME_SQUARE_RE = re.compile(r"^\s*\[([^\]]{2,40})\]")
-NAME_PAREN_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9&.'’\- ]{1,40}?)\s*[(（][ァ-ヶー・･ 　]+[)）]")
+NAME_PAREN_RE = re.compile(
+    r"^\s*([A-Za-z][A-Za-z0-9&.'’\- ]{1,40}?)\s*[(（\[［][ァ-ヶー・･ 　]+[)）\]］]"
+)
 NAME_RES = {
     "name_slash": NAME_SLASH_RE,
     "name_bracket": NAME_BRACKET_RE,

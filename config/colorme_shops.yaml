@@ -17,7 +17,7 @@ settings:
   # 商品の選び方（2026-12-10 ユーザー判断）: カテゴリ一覧（sort=n）で在庫ありの商品だけを、
   # pid の大きい順（新しい順）に取る。在庫切れは商品ページを取らない
 shops:
-  - {id: cm-sundaysbest, name: SUNDAYS BEST, url: "https://shop.thesundaysbest.com/", condition: new}
+  - {id: cm-sundaysbest, name: SUNDAYS BEST, url: "https://shop.thesundaysbest.com/", condition: new, brand_from: [name_paren]}
   - {id: cm-troupe, name: TROUPE, url: "https://shop.troupe-web.com/", condition: new, brand_from: [name_slash, category]}
   - {id: cm-specs, name: SPECS, url: "https://specs03.shop-pro.jp/", condition: new}
   - {id: cm-happygolucky, name: H-L, url: "https://happygolucky.shop-pro.jp/", condition: new}
