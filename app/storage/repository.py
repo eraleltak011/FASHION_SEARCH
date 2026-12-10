@@ -1,0 +1,528 @@
+"""PostgreSQL への保存・読み出し・期限切れ削除（psycopg 3、ORMなし）。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from app.models.product import Product
+
+# 重複まとめの判断記録の保持日数（2026-12-10 ユーザー判断: 商品の7日より長く残してよい）
+DECISION_RETENTION_DAYS = 180
+
+SCHEMA = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
+
+
+def cache_key(params: dict[str, str]) -> str:
+    """appid を含まないパラメータから決まるキー。"""
+    if "appid" in params:
+        raise ValueError("params must not contain appid")
+    canonical = json.dumps(params, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
+def storage_id(p: Product) -> str | None:
+    if p.source_product_id:
+        return p.source_product_id
+    if p.product_url:
+        return "url_" + hashlib.sha256(p.product_url.encode("utf-8")).hexdigest()[:24]
+    return None  # 識別できない商品は保存しない
+
+
+@dataclass
+class CachedSearch:
+    request_id: int
+    total: int
+    returned: int
+    first_position: int
+    fetched_at: datetime
+    products: list[Product]
+
+
+class Repository:
+    def __init__(self, conninfo: str) -> None:
+        self._conninfo = conninfo
+
+    def connect(self) -> psycopg.Connection:
+        return psycopg.connect(self._conninfo)
+
+    def migrate(self) -> None:
+        with self.connect() as conn:
+            conn.execute(SCHEMA)
+
+    def seed_brand_tags(self, brands: list[dict]) -> None:
+        """設定済みの分類を追加する。既存のタグは変更しない。"""
+        with self.connect() as conn:
+            for brand in brands:
+                tag = brand.get("group")
+                if tag:
+                    conn.execute(
+                        "INSERT INTO brand_tags (brand_name, tag) "
+                        "SELECT %s, %s WHERE NOT EXISTS "
+                        "(SELECT 1 FROM brand_tags WHERE brand_name = %s AND tag = %s)",
+                        (brand["name"], tag, brand["name"], tag),
+                    )
+
+    def brand_tags(self) -> dict[str, list[str]]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT DISTINCT brand_name, tag FROM brand_tags").fetchall()
+        tags: dict[str, list[str]] = {}
+        for name, tag in rows:
+            tags.setdefault(name, []).append(tag)
+        return tags
+
+    def ping(self) -> bool:
+        try:
+            with self.connect() as conn:
+                conn.execute("SELECT 1")
+            return True
+        except psycopg.Error:
+            return False
+
+    # ------------------------------------------------------------ 保存
+    def save_search(
+        self,
+        *,
+        provider: str,
+        key: str,
+        params: dict[str, str],
+        total: int,
+        returned: int,
+        first_position: int,
+        raw_path: str | None,
+        fetched_at: datetime,
+        items: list[tuple[Product, dict[str, Any]]],
+    ) -> int:
+        """1回の検索結果を1トランザクションで保存（商品は upsert）。"""
+        with self.connect() as conn, conn.transaction():
+            if raw_path:  # 同じ生JSONの再取り込みでは古い記録を置き換える
+                conn.execute("DELETE FROM search_requests WHERE raw_path = %s", (raw_path,))
+            request_id = conn.execute(
+                """
+                INSERT INTO search_requests
+                    (provider, cache_key, params, total, returned, first_position,
+                     raw_path, fetched_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    provider,
+                    key,
+                    Jsonb(params),
+                    total,
+                    returned,
+                    first_position,
+                    raw_path,
+                    fetched_at,
+                ),
+            ).fetchone()[0]
+            position = 0
+            for product, raw_hit in items:
+                sid = storage_id(product)
+                if sid is None:
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO products
+                        (source, source_product_id, brand, brand_id, shop_id, price,
+                         condition, in_stock, product, raw_hit, first_seen_at, fetched_at,
+                         own_category_id, own_category_ids, gender)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (source, source_product_id) DO UPDATE SET
+                        brand = EXCLUDED.brand, brand_id = EXCLUDED.brand_id,
+                        shop_id = EXCLUDED.shop_id, price = EXCLUDED.price,
+                        condition = EXCLUDED.condition, in_stock = EXCLUDED.in_stock,
+                        product = EXCLUDED.product, raw_hit = EXCLUDED.raw_hit,
+                        own_category_id = EXCLUDED.own_category_id,
+                        own_category_ids = EXCLUDED.own_category_ids,
+                        gender = EXCLUDED.gender,
+                        fetched_at = GREATEST(products.fetched_at, EXCLUDED.fetched_at)
+                    """,
+                    (
+                        product.source,
+                        sid,
+                        product.brand,
+                        product.brand_id,
+                        product.shop.shop_id if product.shop else None,
+                        product.price,
+                        product.condition,
+                        product.availability.item_in_stock,
+                        Jsonb(product.model_dump(mode="json")),
+                        Jsonb(raw_hit),
+                        fetched_at,
+                        fetched_at,
+                        product.own_category.id if product.own_category else None,
+                        product.own_category_ids,
+                        product.gender,
+                    ),
+                )
+                position += 1
+                conn.execute(
+                    "INSERT INTO search_results VALUES (%s, %s, %s, %s)",
+                    (request_id, position, product.source, sid),
+                )
+            return request_id
+
+    # ------------------------------------------------------------ 読み出し
+    def find_cached(
+        self, provider: str, key: str, max_age: timedelta, now: datetime | None = None
+    ) -> CachedSearch | None:
+        now = now or datetime.now(UTC)
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, total, returned, first_position, fetched_at
+                FROM search_requests
+                WHERE provider = %s AND cache_key = %s AND fetched_at > %s
+                ORDER BY fetched_at DESC LIMIT 1
+                """,
+                (provider, key, now - max_age),
+            ).fetchone()
+            if row is None:
+                return None
+            rows = conn.execute(
+                """
+                SELECT p.product FROM search_results r
+                JOIN products p USING (source, source_product_id)
+                WHERE r.request_id = %s ORDER BY r.position
+                """,
+                (row[0],),
+            ).fetchall()
+        return CachedSearch(
+            request_id=row[0],
+            total=row[1],
+            returned=row[2],
+            first_position=row[3],
+            fetched_at=row[4],
+            products=[Product.model_validate(r[0]) for r in rows],
+        )
+
+    def stats(self) -> dict[str, Any]:
+        with self.connect() as conn:
+            req, oldest = conn.execute(
+                "SELECT count(*), min(fetched_at) FROM search_requests"
+            ).fetchone()
+            prod = conn.execute("SELECT count(*) FROM products").fetchone()[0]
+        return {"search_requests": req, "products": prod, "oldest_fetched_at": oldest}
+
+    # ------------------------------------------------------------ 期限切れ削除
+    def reclassify(
+        self,
+        convert: Any,
+        after: str | None = None,
+        batch: int = 500,
+        progress: Any = None,
+    ) -> int:
+        """保存済みの raw_hit から product を作り直す（マスタ・抽出変更後用。APIなし）。
+
+        convert(raw_hit: dict) -> Product。source_product_id の順に batch 件ずつコミットするので、
+        収集と同時に動かしても長くロックしない。after を渡すとその ID の次から再開する。
+        progress(処理済み件数, 最後のID) はバッチごとに呼ぶ。
+        """
+        n = 0
+        last = after or ""
+        while True:
+            with self.connect() as conn, conn.transaction():
+                rows = conn.execute(
+                    "SELECT source, source_product_id, raw_hit FROM products "
+                    "WHERE source_product_id > %s ORDER BY source_product_id LIMIT %s",
+                    (last, batch),
+                ).fetchall()
+                if not rows:
+                    return n
+                self._reclassify_rows(conn, rows, convert)
+            n += len(rows)
+            last = rows[-1][1]
+            if progress:
+                progress(n, last)
+
+    @staticmethod
+    def _reclassify_rows(conn: Any, rows: list, convert: Any) -> None:
+        for source, sid, raw_hit in rows:
+            product: Product = convert(raw_hit)
+            conn.execute(
+                """
+                UPDATE products SET product = %s, own_category_id = %s,
+                    own_category_ids = %s, gender = %s
+                WHERE source = %s AND source_product_id = %s
+                """,
+                (
+                    Jsonb(product.model_dump(mode="json")),
+                    product.own_category.id if product.own_category else None,
+                    product.own_category_ids,
+                    product.gender,
+                    source,
+                    sid,
+                ),
+            )
+
+    def search_products(
+        self,
+        *,
+        terms: list[str] | None = None,
+        brand_ids: list[int] | None = None,
+        shop_id: str | None = None,
+        category: str | None = None,
+        gender: str | None = None,
+        condition: str | None = None,
+        in_stock: bool | None = None,
+        price_from: int | None = None,
+        price_to: int | None = None,
+        sort: str = "new",
+        offset: int = 0,
+        limit: int = 30,
+        grouped: bool = False,
+    ) -> tuple[int, list[Product], datetime | None, dict[str, dict]]:
+        """保存済みの商品を検索する（外部APIは呼ばない）。
+
+        戻り値: (総件数, 商品, 最新の取得時刻, グループ情報 {source_product_id: {...}})
+        grouped=True のときは同じグループの出品を1件（条件内で最安）にまとめ、総件数もグループ数。
+        グループ情報は条件内の出品数・最安・最高価格（まとめない場合も付ける）。
+        """
+        where, args = ["TRUE"], []
+        for t in terms or []:
+            where.append(
+                "(product->>'product_name' ILIKE %s OR brand ILIKE %s"
+                " OR raw_hit->>'headLine' ILIKE %s)"
+            )
+            like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            args += [like, like, like]
+        if brand_ids:
+            where.append("brand_id = ANY(%s)")
+            args.append(list(brand_ids))
+        if shop_id:
+            where.append("shop_id = %s")
+            args.append(shop_id)
+        if category:
+            where.append("own_category_ids @> ARRAY[%s]::text[]")
+            args.append(category)
+        if gender:
+            # ユニセックスはメンズ・レディースどちらにも出す
+            where.append("gender IN (%s, 'unisex')")
+            args.append(gender)
+        if condition:
+            where.append("condition = %s")
+            args.append(condition)
+        if in_stock:
+            where.append("in_stock IS TRUE")
+        if price_from is not None:
+            where.append("price >= %s")
+            args.append(price_from)
+        if price_to is not None:
+            where.append("price <= %s")
+            args.append(price_to)
+        order = {
+            "new": "fetched_at DESC, source_product_id",
+            "+price": "price ASC NULLS LAST, source_product_id",
+            "-price": "price DESC NULLS LAST, source_product_id",
+        }[sort]
+        cond = " AND ".join(where)
+        gk = "coalesce('g' || group_id, 'p' || source_product_id)"
+        # 条件に合う出品を、グループごとに数える（最安の出品が代表）
+        ranked = (
+            f"SELECT product, price, fetched_at, source_product_id, group_id, {gk} AS gk, "  # noqa: S608
+            f"row_number() OVER (PARTITION BY {gk} ORDER BY price ASC NULLS LAST, "
+            "fetched_at DESC, source_product_id) AS rn, "
+            f"count(*) OVER (PARTITION BY {gk}) AS offers, "
+            f"min(price) OVER (PARTITION BY {gk}) AS minp, "
+            f"max(price) OVER (PARTITION BY {gk}) AS maxp "
+            f"FROM products WHERE {cond}"
+        )
+        with self.connect() as conn:
+            total, groups_total, latest = conn.execute(
+                f"SELECT count(*), count(DISTINCT {gk}), max(fetched_at) "  # noqa: S608
+                f"FROM products WHERE {cond}",
+                args,
+            ).fetchone()
+            rows = conn.execute(
+                f"SELECT product, source_product_id, group_id, offers, minp, maxp "  # noqa: S608
+                f"FROM ({ranked}) r WHERE {'rn = 1' if grouped else 'TRUE'} "
+                f"ORDER BY {order} OFFSET %s LIMIT %s",
+                [*args, offset, limit],
+            ).fetchall()
+        info = {
+            sid: {"group_id": gid, "offers": n, "min_price": lo, "max_price": hi}
+            for _, sid, gid, n, lo, hi in rows
+            if gid is not None
+        }
+        return (
+            groups_total if grouped else total,
+            [Product.model_validate(r[0]) for r in rows],
+            latest,
+            info,
+        )
+
+    def brand_counts(self) -> dict[int, int]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT brand_id, count(*) FROM products WHERE brand_id IS NOT NULL GROUP BY 1"
+            ).fetchall()
+        return {b: n for b, n in rows}
+
+    def category_counts(self) -> dict[str, int]:
+        with self.connect() as conn, conn.transaction():
+            rows = conn.execute(
+                "SELECT c, count(*) FROM products, unnest(own_category_ids) c GROUP BY c"
+            ).fetchall()
+        return {c: n for c, n in rows}
+
+    def purge(self, retention_days: int, now: datetime | None = None) -> dict[str, int]:
+        cutoff = (now or datetime.now(UTC)) - timedelta(days=retention_days)
+        with self.connect() as conn, conn.transaction():
+            reqs = conn.execute(
+                "DELETE FROM search_requests WHERE fetched_at < %s", (cutoff,)
+            ).rowcount
+            prods = conn.execute("DELETE FROM products WHERE fetched_at < %s", (cutoff,)).rowcount
+            # 商品が消えたグループ・候補も消す。判断記録は DECISION_RETENTION_DAYS で消す
+            conn.execute(
+                "DELETE FROM product_groups g WHERE NOT EXISTS "
+                "(SELECT 1 FROM products p WHERE p.group_id = g.id)"
+            )
+            conn.execute(
+                "DELETE FROM group_candidates c WHERE NOT EXISTS (SELECT 1 FROM products p "
+                "WHERE p.source || ':' || p.source_product_id IN (c.a_key, c.b_key))"
+            )
+            decs = conn.execute(
+                "DELETE FROM group_decisions WHERE decided_at < %s",
+                ((now or datetime.now(UTC)) - timedelta(days=DECISION_RETENTION_DAYS),),
+            ).rowcount
+        return {"search_requests": reqs, "products": prods, "group_decisions": decs}
+
+    # ------------------------------------------------------------ 重複まとめ
+    def grouping_rows(self) -> list[tuple]:
+        """グループ判定に使う列: (key, brand_id, brand, name, model, jan, price, condition,
+        own_category_id, shop_id, image_url)"""
+        with self.connect() as conn:
+            return conn.execute(
+                "SELECT source || ':' || source_product_id, brand_id, brand, "
+                "product->>'product_name', product->>'model_number', product->>'jan_code', "
+                "price, condition, own_category_id, shop_id, "
+                "product->>'image_url' FROM products"
+            ).fetchall()
+
+    def group_decisions(self) -> dict[tuple[str, str], str]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT a_key, b_key, decision FROM group_decisions").fetchall()
+        return {(a, b): d for a, b, d in rows}
+
+    def save_decision(self, a: str, b: str, decision: str, by: str, note: str | None) -> None:
+        a, b = (a, b) if a < b else (b, a)
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                """
+                INSERT INTO group_decisions (a_key, b_key, decision, decided_by, note, decided_at)
+                VALUES (%s, %s, %s, %s, %s, now())
+                ON CONFLICT (a_key, b_key) DO UPDATE SET decision = EXCLUDED.decision,
+                    decided_by = EXCLUDED.decided_by, note = EXCLUDED.note,
+                    decided_at = EXCLUDED.decided_at
+                """,
+                (a, b, decision, by, note),
+            )
+            conn.execute("DELETE FROM group_candidates WHERE a_key = %s AND b_key = %s", (a, b))
+
+    def save_groups(self, groups: list[dict], assignments: list[tuple], candidates: list) -> None:
+        """グループを作り直す。
+
+        groups: [{group_key, method, brand, model_number, name, image_url, min_price,
+                  max_price, offer_count, shop_count}]
+        assignments: [(product_key, group_key, method, status)]
+        candidates: [Candidate]
+        """
+        now = datetime.now(UTC)
+        with self.connect() as conn, conn.transaction():
+            ids: dict[str, int] = {}
+            for g in groups:
+                (gid,) = conn.execute(
+                    """
+                    INSERT INTO product_groups (group_key, method, brand, model_number, name,
+                        image_url, min_price, max_price, offer_count, shop_count, updated_at)
+                    VALUES (%(group_key)s, %(method)s, %(brand)s, %(model_number)s, %(name)s,
+                        %(image_url)s, %(min_price)s, %(max_price)s, %(offer_count)s,
+                        %(shop_count)s, %(now)s)
+                    ON CONFLICT (group_key) DO UPDATE SET method = EXCLUDED.method,
+                        brand = EXCLUDED.brand, model_number = EXCLUDED.model_number,
+                        name = EXCLUDED.name, image_url = EXCLUDED.image_url,
+                        min_price = EXCLUDED.min_price, max_price = EXCLUDED.max_price,
+                        offer_count = EXCLUDED.offer_count, shop_count = EXCLUDED.shop_count,
+                        updated_at = EXCLUDED.updated_at
+                    RETURNING id
+                    """,
+                    {**g, "now": now},
+                ).fetchone()
+                ids[g["group_key"]] = gid
+            conn.execute(
+                "CREATE TEMP TABLE tmp_assign (k text, gid bigint, m text, s text) ON COMMIT DROP"
+            )
+            with conn.cursor().copy("COPY tmp_assign (k, gid, m, s) FROM STDIN") as cp:
+                for key, gkey, how, status in assignments:
+                    cp.write_row((key, ids[gkey], how, status))
+            conn.execute(
+                "UPDATE products p SET group_id = t.gid, group_method = t.m, group_status = t.s "
+                "FROM tmp_assign t WHERE p.source || ':' || p.source_product_id = t.k"
+            )
+            conn.execute("DELETE FROM product_groups WHERE updated_at < %s", (now,))
+            conn.execute("DELETE FROM group_candidates")
+            with conn.cursor().copy(
+                "COPY group_candidates (a_key, b_key, score, reason, created_at) FROM STDIN"
+            ) as cp:
+                for c in candidates:
+                    cp.write_row((c.a, c.b, c.score, c.reason, now))
+
+    def pending_candidates(self, limit: int = 30, offset: int = 0) -> tuple[int, list[dict]]:
+        """未確定の候補と、両方の商品の情報（判断用）。"""
+        cols = (
+            "p.source || ':' || p.source_product_id, p.brand, p.product->>'product_name', "
+            "p.product->>'model_number', p.price, p.shop_id, p.product->>'product_url', "
+            "p.product->'colors', p.product->>'category'"
+        )
+        with self.connect() as conn:
+            (total,) = conn.execute("SELECT count(*) FROM group_candidates").fetchone()
+            rows = conn.execute(
+                "SELECT a_key, b_key, score, reason FROM group_candidates "
+                "ORDER BY score DESC, a_key, b_key OFFSET %s LIMIT %s",
+                (offset, limit),
+            ).fetchall()
+            out = []
+            for a, b, score, reason in rows:
+                info = {
+                    r[0]: dict(
+                        zip(
+                            (
+                                "key",
+                                "brand",
+                                "name",
+                                "model",
+                                "price",
+                                "shop",
+                                "url",
+                                "colors",
+                                "yahoo_category",
+                            ),
+                            r,
+                            strict=True,
+                        )
+                    )
+                    for r in conn.execute(
+                        f"SELECT {cols} FROM products p "  # noqa: S608
+                        "WHERE p.source || ':' || p.source_product_id IN (%s, %s)",
+                        (a, b),
+                    ).fetchall()
+                }
+                out.append({"a": info.get(a), "b": info.get(b), "score": score, "reason": reason})
+        return total, out
+
+    def group_offers(self, group_id: int, limit: int = 50) -> list[Product]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT product FROM products WHERE group_id = %s "
+                "ORDER BY price ASC NULLS LAST, source_product_id LIMIT %s",
+                (group_id, limit),
+            ).fetchall()
+        return [Product.model_validate(r[0]) for r in rows]

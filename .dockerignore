@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.venv
+output
+docs
+*.md
+.DS_Store
+*.egg-info
+data
+db

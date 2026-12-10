@@ -1,0 +1,100 @@
+services:
+  app:
+    build: .
+    image: fashion-search-app:dev
+    # 開発時はソースをマウントして --reload で反映
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+    env_file:
+      - path: .env
+        required: false   # 未作成でも起動はでき、API呼び出し時に明確なエラーを返す
+    environment:
+      PYTHONPATH: /app
+      POSTGRES_HOST: db
+    ports:
+      - "127.0.0.1:8000:8000"   # ローカルからのみアクセス可能
+    volumes:
+      - ./app:/app/app:ro
+      - ./scripts:/app/scripts:ro
+      - ./config:/app/config:ro
+      - ./tests:/app/tests:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
+      - ./data:/app/data        # 生JSON（Git管理外・7日で自動削除）
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # 裏側の収集（マスタのブランドを1日1回 Yahoo! API から取得してDBに貯める）。既定では起動しない
+  #   開始: docker compose --profile collector up -d collector
+  #   停止: docker compose --profile collector stop collector
+  collector:
+    image: fashion-search-app:dev
+    profiles: ["collector"]
+    command: ["sh", "-c", "while true; do python scripts/collect.py; sleep 86400; done"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PYTHONPATH: /app
+      POSTGRES_HOST: db
+      YAHOO_MIN_INTERVAL_SEC: "3"
+    # ポートは公開しない
+    volumes:
+      - ./app:/app/app:ro
+      - ./scripts:/app/scripts:ro
+      - ./config:/app/config:ro
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: fashion_search
+      POSTGRES_USER: fashion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD を .env に設定してください}
+    # ポートはホストに公開しない（app からコンテナ間ネットワークでのみ接続）
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    cap_drop:
+      - ALL
+    cap_add:            # 公式イメージの初期化（データディレクトリの所有者変更・ユーザー切替）に必要な最小限
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fashion -d fashion_search"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgdata:

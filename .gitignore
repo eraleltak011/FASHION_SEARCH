@@ -1,0 +1,25 @@
+# 認証情報
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+
+# 取得データ（生JSON・DB）。保存条件はユーザー判断で「ローカル・7日」。Gitには入れない
+data/*
+!data/.gitkeep
+
+# 調査出力（実レスポンス・抽出結果は保存条件確定までGit管理しない）
+output/
+*.local.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

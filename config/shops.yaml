@@ -1,0 +1,136 @@
+# 店舗マスタ（2026-12-10 ユーザー指定の35店舗。ZOZOTOWN は対象外）
+# 収集（scripts/collect.py）はこの店舗 × マスタのブランドで行う
+# - yahoo_seller_id: ユーザー指定の店舗ID
+# - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
+# - brand_only_sellers: 旧設定（現在は全店舗でマスタのブランドの商品だけを保存する）
+brand_only_sellers:
+- zozo
+shops:
+- name: ROCOCO
+  yahoo_seller_id: rococo
+  verified: 2026-12-10 APIレスポンスで確認
+  focus: 国産・素材・ワーク
+- name: CROUKA
+  yahoo_seller_id: crouka
+  verified: 2026-12-10 APIレスポンスで確認
+  focus: 上質な日常着
+- name: ARKnets
+  yahoo_seller_id: arknets
+  verified: 2026-12-10 APIレスポンスで確認
+  focus: デザイナーズ・機能服
+- name: 5minutes
+  yahoo_seller_id: 5minutes
+  verified: '2026-12-10 APIで確認（seller.name: 5minutes-online、商品数 435）'
+  focus: EEL Products
+- name: DISCOVERY
+  yahoo_seller_id: discovery2008
+  verified: '2026-12-10 APIで確認（seller.name: DISCOVERY、商品数 487）'
+  focus: CURLY&Co.
+- name: MARC ARROWS
+  yahoo_seller_id: marcarrows
+  verified: '2026-12-10 APIで確認（seller.name: MARC ARROWS(マークアローズ)、商品数 1675）'
+  focus: 国産・ベーシック
+- name: CONNECT/S
+  yahoo_seller_id: keeshop
+  verified: '2026-12-10 APIで確認（seller.name: CONNECT S、商品数 1997）'
+  focus: 国内外の小規模ブランド
+- name: C.COUNTLY
+  yahoo_seller_id: c-countly
+  verified: null
+- name: SORA
+  yahoo_seller_id: sora-onlinestore
+  verified: null
+- name: MANUFACTURES
+  yahoo_seller_id: manufactures-japan
+  verified: null
+- name: ORGAN
+  yahoo_seller_id: organweb
+  verified: null
+- name: GEOGRAPHY
+  yahoo_seller_id: geostyle
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: GEOGRAPHY ジェオグラフィー）'
+- name: CLIFF-WHT
+  yahoo_seller_id: cliff-wht-hitachi
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: CLIFF-WHT Yahoo!店）'
+- name: CASDAY-NET
+  yahoo_seller_id: obtbamsic
+  verified: '2026-12-10 APIで確認（seller.name: CASDAY-NET、商品数 4060）'
+  focus: HATSKI、BURLAP OUTFITTER
+- name: HIDINGPLACE
+  yahoo_seller_id: hidingplace
+  verified: '2026-12-10 APIで確認（seller.name: HIDINGPLACE、商品数 298）'
+  focus: nisica、TATAMIZE、TIEASY、ISLAND KNIT WORKS
+- name: O.L.D
+  yahoo_seller_id: old
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: O.L.D）'
+  focus: EEL Products、nisica
+- name: gaku
+  yahoo_seller_id: gaku-shop
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: gakuオンラインショップ）'
+  focus: 国産・アウトドア
+- name: HARTLEY
+  yahoo_seller_id: hartleystore
+  verified: '2026-12-10 APIで確認（seller.name: HARTLEY、商品数 735）'
+  focus: BURLAP OUTFITTER
+- name: モアネット
+  yahoo_seller_id: more-net2
+  verified: '2026-12-10 APIで確認（seller.name: モアネット casual select、商品数 1707）'
+  focus: ワーク・カジュアル
+- name: メンズショップサトウ
+  yahoo_seller_id: m-s-sato
+  verified: '2026-12-10 APIで確認（seller.name: メンズショップサトウ、商品数 1151）'
+  focus: 国産の日常着
+- name: star&bars
+  yahoo_seller_id: star-bars
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: star&bars Yahoo!店）'
+  focus: 国内セレクト
+- name: Golden State
+  yahoo_seller_id: golden-state
+  verified: 2026-12-10 APIレスポンスで確認
+- name: SOUTH STORE
+  yahoo_seller_id: southstoreokinawa
+  verified: null
+- name: LimeOnDish
+  yahoo_seller_id: lymeondish
+  verified: '2026-12-10 APIで確認（seller.name: LimeOnDishヤフーショップ、商品数 1057）'
+  focus: ワーク・デニム
+- name: Charger
+  yahoo_seller_id: charger
+  verified: '2026-12-10 APIで確認（seller.name: Charger.web-store、商品数 3580）'
+  focus: 機能服・テック
+- name: ROOM ONLINE STORE
+  yahoo_seller_id: roomonlinestore
+  verified: '2026-12-10 APIで確認（seller.name: ROOM ONLINE STORE、商品数 3529）'
+  focus: 機能服・テック
+- name: BAGS'GROOVE
+  yahoo_seller_id: ecoandstyle
+  verified: '2026-12-10 APIで確認（seller.name: BAGS’GROOVE、商品数 3326）'
+  focus: 機能服・テック
+- name: サンデーマウンテン
+  yahoo_seller_id: sundaymountain
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: OutdoorStyle サンデーマウンテン）'
+  focus: 機能服・アウトドア
+- name: BarnStormer
+  yahoo_seller_id: barnstormer2
+  verified: '2026-12-10 APIで確認（seller.name: BarnStormer2号店、商品数 6635）'
+  focus: 機能服・テック
+- name: WOLF PACK
+  yahoo_seller_id: wolfpack-ss
+  verified: '2026-12-10 APIで確認（seller.name: WOLF PACK Yahooストア店、商品数 6320）'
+  focus: 機能服・アウトドア
+- name: SHIFFON
+  yahoo_seller_id: spaccio-online
+  verified: null
+- name: CS STORE
+  yahoo_seller_id: c-s-store
+  verified: '2026-12-10 APIで確認（seller.name: CS STORE、商品数 563）'
+  focus: TIGRE BROCANTE、DECHO
+- name: FLISCO
+  yahoo_seller_id: tigers-brothers
+  verified: '2026-12-10 保存済みAPIレスポンス(DB)で確認（seller.name: FLISCO byタイガース・ブラザース）'
+- name: BIG AMERICAN SHOP
+  yahoo_seller_id: bas-ec
+  verified: null
+- name: グッドオープンエアズ myX
+  yahoo_seller_id: kt-gigaweb
+  verified: null

@@ -1,0 +1,34 @@
+{
+  "_comment": "架空のテスト用データ。実際のAPIレスポンスではない。",
+  "totalResultsAvailable": 123,
+  "totalResultsReturned": 2,
+  "firstResultsPosition": 1,
+  "request": {"query": "TEST BRAND パンツ"},
+  "hits": [
+    {
+      "index": 1,
+      "name": "TEST BRAND テスト リップストップ イージーパンツ オリーブ",
+      "description": "<p>品番：TB-0001</p><p>素材：表地 ナイロン100％ / 裏地 ポリエステル100％</p><p>M：ウエスト76 股上30 股下70 わたり幅32 裾幅21<br>L：ウエスト80 股上31 股下72 わたり幅33 裾幅22</p>",
+      "headLine": "軽量リップストップ",
+      "url": "https://store.example.invalid/teststore/tb-0001.html",
+      "code": "tb-0001",
+      "condition": "new",
+      "inStock": true,
+      "janCode": "",
+      "price": 22000,
+      "image": {"small": "https://img.example.invalid/s.jpg", "medium": "https://img.example.invalid/m.jpg"},
+      "exImage": {"url": "https://img.example.invalid/600.jpg", "width": 600, "height": 600},
+      "genreCategory": {"id": 9999, "name": "パンツ", "depth": 3},
+      "parentGenreCategories": [{"id": 1, "name": "ファッション", "depth": 1}],
+      "brand": {"id": 11111, "name": "TEST BRAND"},
+      "parentBrands": [],
+      "seller": {"sellerId": "teststore", "name": "テストストア", "url": "https://store.example.invalid/teststore/", "isBestSeller": false},
+      "unknownFutureField": {"x": 1}
+    },
+    {
+      "index": 2,
+      "name": "欠損だらけの商品",
+      "inStock": false
+    }
+  ]
+}

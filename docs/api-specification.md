@@ -1,0 +1,92 @@
+# Yahoo!ショッピング 商品検索API v3 仕様メモ
+
+- 確認日: 2026-12-10
+- 一次情報: https://developer.yahoo.co.jp/webapi/shopping/v3/itemsearch.html （ページ上の最終更新 2026-07-31）
+- 共通エラー: https://developer.yahoo.co.jp/appendix/errors.html
+- ショッピングAPI概要: https://developer.yahoo.co.jp/webapi/shopping/
+- FAQ: https://developer.yahoo.co.jp/webapi/shopping/faq.html
+
+第三者ブログは参照していない。ここに書いた内容は上記の公式ページと、実際のAPIレスポンス（`docs/api-investigation.md`）に基づく。
+
+## エンドポイント・認証
+
+| 項目 | 内容 |
+|---|---|
+| URL | `https://shopping.yahooapis.jp/ShoppingWebService/V3/itemSearch` |
+| メソッド | GET（クエリ文字列） |
+| 形式 | JSON のみ |
+| 認証 | クエリパラメータ `appid` に Client ID（アプリケーションID）を指定 |
+| Yahoo! ID連携 | 不要（商品検索の場合） |
+
+`appid` はURLに含まれるため、本実装ではリクエストURLをログや例外に出さない（`app/providers/yahoo.py` 冒頭のコメントを参照）。
+
+## 主なリクエストパラメータ
+
+| パラメータ | 型 | 内容 | 本アプリでの扱い |
+|---|---|---|---|
+| `query` | string | キーワード（UTF-8） | `SearchQuery.keyword` |
+| `jan_code` | string | JANコード | 未使用 |
+| `brand_id` | int（カンマ区切りでOR） | ブランドID | `SearchQuery.brand_ids` |
+| `genre_category_id` | int（カンマ区切りでOR） | カテゴリID | `SearchQuery.category_ids` |
+| `seller_id` | string | ストアID | `SearchQuery.shop_id` |
+| `condition` | `new` / `used` | 新品・中古 | `SearchQuery.condition` |
+| `in_stock` | bool | `true`=在庫ありのみ、`false`=在庫なしのみ | `SearchQuery.in_stock` |
+| `price_from` / `price_to` | int | 価格の範囲（両端を含む） | 対応 |
+| `sort` | string | `-score`（既定）, `+price`, `-price`, `-review_count` | 対応 |
+| `results` | int | 取得件数（既定20、上限はページ上に記載なし。`results=50` が正常に動くことは実測で確認） | 対応 |
+| `start` | int | 開始位置（既定1）。**`start + results` は1,000が上限** | 超える場合はクライアント側で `ValueError` |
+| `image_size` | int | 76/106/132/146/300/600。`exImage` のサイズ | 未使用 |
+| `shipping`, `payment`, `is_discounted`, `preorder`, `delivery_*`, `sale_*`, `user_rank`, `affiliate_*`, `is_cross_border_agency` | — | 送料・決済・セール・配送・アフィリエイトなど | 未使用 |
+
+**素材・カラー・サイズ・実寸・サイズ別在庫を指定するパラメータは存在しない。**
+
+## レスポンス構造（主要項目）
+
+```
+totalResultsAvailable, totalResultsReturned, firstResultsPosition(※), request.query
+hits[]:
+  index, name, description, headLine, url, code, condition, imageId, inStock, janCode,
+  releaseDate, price, premiumPrice, priceLabel{...}, point{...}, shipping{code,name},
+  image{small,medium}, exImage{url,width,height}, review{rate,count,url}, affiliateRate,
+  genreCategory{id,name,depth}, parentGenreCategories[], brand{id,name}, parentBrands[],
+  seller{sellerId,name,url,isBestSeller,review{rate,count},imageId}, delivery{area,deadLine,day}
+```
+
+※ 仕様表では `firstResultsPosition`、サンプルでは `firstResultPosition` と表記が揺れている。実装では両方を受け付ける。
+
+**サイズ・カラーのバリエーション（SKU）や、SKUごとの在庫を表す項目は存在しない。** 在庫は商品単位の `inStock`（bool）だけ。
+
+## 利用制限
+
+| 制限 | 根拠 |
+|---|---|
+| 1クエリ/秒（短時間に同じURLへ大量にアクセスすると、一定時間使えなくなることがある） | v3仕様ページ・ショッピング概要 |
+| 1日50,000リクエスト / Client ID（超えると403 "Your Request was Forbidden"） | FAQ |
+| 短時間に大量のリクエストがあると制限されることがあり、その場合 HTTP 500 が返る（条件は非公開） | FAQ |
+| 429 Too Many Requests（一時的な制限時） | v3仕様ページ |
+| **実測**: 1.5秒間隔でも、同一URLを約20秒後に再送したところ 429 になり、数分後に送った別のURLも 429 だった（約15分後には解除）。本文にメッセージなし、`Retry-After` なし | `api-investigation.md` 2章 |
+
+本実装の既定はリクエスト間隔1.5秒・直列のみ。1.0秒未満には設定できない。
+
+## エラー
+
+| ステータス | 意味（公式） | 本実装の挙動 |
+|---|---|---|
+| 400 | パラメータ不正 | `BadRequestError`、再試行しない |
+| 401 | 許可されていないアクセス | `AuthenticationError`、すぐに停止 |
+| 403 | 権限なし・利用上限超過・Client ID削除 | `AuthenticationError`、すぐに停止 |
+| 404 | リソースなし | `ProviderError` |
+| 429 | 一時的な制限 | 30秒・60秒…（上限120秒。`Retry-After` の方が長ければそちら）待ってから、最大 `YAHOO_MAX_RETRIES` 回再試行 |
+| 500 / 502 / 503 / 504 | 内部エラー（レート制限の場合もある） | 指数バックオフ（2s, 4s, …、上限30s）で限定的に再試行 |
+| タイムアウト・接続エラー | — | 同上 |
+
+エラー本文の形式: `{"Error": {"Message": "..."}}`。メッセージは200文字に切り詰め、Client ID を伏せ字にしてから例外に入れる。
+
+## 関連API（今回は使わない）
+
+| API | 理由 |
+|---|---|
+| SHPブランドコード検索API（`getShopBrandList`） | `seller_id` が必須で、Yahoo! ID連携（Bearerトークン）が必要な出店者向けAPI。今回の前提（ID連携なし）では使えない |
+| （使用中）カテゴリID取得（v1 `json/categorySearch`） | 2026-12-10 にカテゴリ絞り込みのため採用した。`category_id` を指定すると、そのカテゴリと直下の子カテゴリが返る。JSON は `{"ResultSet": {"0": {"Result": {"Categories": {"Current", "Children": {"0": .., "_container": "Child"}}}}}}` のように、配列ではなく数字キーのオブジェクトで返る。メンズファッション=2495、レディースファッション=2494（ファッション=13457 の子） |
+| genre_category_id の親子関係 | 2026-12-10 実APIで確認: 親カテゴリID（メンズボトムス、パンツ=36624）を指定すると、子カテゴリ（ジーンズ、ワーク、カーゴ等）の商品も返る。仕様書には記載なし |
+| 旧 v1 itemSearch | v3 が推奨されているため |

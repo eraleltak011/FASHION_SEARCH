@@ -1,0 +1,22 @@
+{
+  "_comment": "架空のテスト用データ（実際のAPIレスポンスの形だけを再現）",
+  "ResultSet": {
+    "0": {
+      "Result": {
+        "Categories": {
+          "Current": {"Id": "900", "ParentId": "1", "Url": "https://example.invalid/900",
+                      "Title": {"Short": "テスト大", "Medium": "テスト大", "Long": "テスト大"},
+                      "Path": {"_container": "Category"}},
+          "Children": {
+            "1": {"_attributes": {"sortOrder": "20"}, "Id": "902", "Url": "https://example.invalid/902",
+                  "Title": {"Short": "子B", "Medium": "子B", "Long": "子B"}},
+            "0": {"_attributes": {"sortOrder": "10"}, "Id": "901", "Url": "https://example.invalid/901",
+                  "Title": {"Short": "子A", "Medium": "子A", "Long": "子A"}},
+            "_container": "Child"
+          }
+        }
+      }
+    },
+    "totalResultsReturned": "1"
+  }
+}

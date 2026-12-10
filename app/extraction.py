@@ -1,0 +1,548 @@
+"""商品名・キャッチコピー・商品説明からの簡易抽出（Phase 0 の実現可能性検証用）。
+
+完全な解析エンジンではない。ルールベースで「どの程度拾えるか」を測るためのもの。
+抽出できなかった項目は推測せず、status を not_found / unknown にする。
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from app.models.product import (
+    Evidence,
+    ExtractionStatus,
+    FabricStructure,
+    MaterialComponent,
+    Measurement,
+    SourceField,
+)
+
+MATERIALS: dict[str, tuple[str, ...]] = {
+    "cotton": ("綿", "コットン", "cotton"),
+    "nylon": ("ナイロン", "nylon", "ポリアミド"),
+    "polyester": ("ポリエステル", "polyester"),
+    "wool": ("ウール", "毛", "wool"),
+    "linen": ("リネン", "麻", "亜麻", "linen"),
+    "polyurethane": ("ポリウレタン", "polyurethane", "スパンデックス", "elastane"),
+    "rayon": ("レーヨン", "rayon"),
+    "acrylic": ("アクリル", "acrylic"),
+    "cupro": ("キュプラ", "cupro"),
+    "silk": ("シルク", "絹", "silk"),
+}
+
+FABRICS: dict[str, tuple[str, ...]] = {
+    "ripstop": ("リップストップ", "ripstop", "rip stop"),
+    "twill": ("ツイル", "綾織", "twill", "ギャバジン", "チノクロス"),
+    "oxford": ("オックスフォード", "oxford"),
+    "satin": ("サテン", "satin"),
+    "jersey": ("ジャージー", "ジャージ", "天竺", "jersey"),
+    "french_terry": ("裏毛", "french terry"),
+    "brushed_back": ("裏起毛",),
+    "weather": ("ウェザー", "weather cloth"),
+    "denim": ("デニム", "denim"),
+    "corduroy": ("コーデュロイ", "corduroy"),
+    "seersucker": ("シアサッカー", "seersucker"),
+    "taffeta": ("タフタ", "taffeta"),
+    "grosgrain": ("グログラン",),
+}
+
+# 実寸項目（表記揺れ → フィールド名）
+MEASURE_KEYS: dict[str, tuple[str, ...]] = {
+    "waist_cm": ("ウエスト", "ウェスト", "胴囲"),
+    "rise_cm": ("股上",),
+    "inseam_cm": ("股下",),
+    "thigh_width_cm": (
+        "わたり幅",
+        "ワタリ幅",
+        "渡り幅",
+        "わたり",
+        "ワタリ",
+        "もも幅",
+        "腿幅",
+        "もも周り",
+    ),
+    "hem_width_cm": ("裾幅", "すそ幅", "裾周り", "裾"),
+    # 「着丈(後)」「後丈」は後ろ身頃の丈。notes に length_cm:back を付けて区別する
+    "length_cm": ("着丈", "総丈", "パンツ丈", "身丈", "レングス", "着丈(後)", "着丈後", "後丈"),
+    "chest_width_cm": ("身幅",),
+    "shoulder_cm": ("肩幅",),
+    "sleeve_cm": ("袖丈", "そで丈", "裄丈", "桁丈", "ゆき丈", "内袖丈"),
+}
+
+SIZE_LABEL = r"(?:XXS|XS|XXXL|XXL|XL|[2-5]XL|S|M|L|FREE|F|ONE ?SIZE|W\d{2}|\d{1,2})"
+_NUM = r"(\d{1,3}(?:\.\d)?)"
+_TAG_RE = re.compile(r"<[^>]+>")
+_PART_RE = re.compile(
+    r"(表地|裏地|本体|身生地|身頃|別布|配色|リブ|袖裏|胴裏|中綿|詰め物|ポケット|主素材|副素材|"
+    r"FACE|BODY|LINING|SHELL|BACK)",
+    flags=re.IGNORECASE,
+)
+
+
+def clean_text(text: str | None) -> str:
+    if not text:
+        return ""
+    text = html.unescape(_TAG_RE.sub(" ", text))
+    # 全角英数・記号を半角に（「２（肩幅43ｃｍ」→「2(肩幅43cm」）。【】・〜 などはそのまま残る
+    text = unicodedata.normalize("NFKC", text)
+    text = text.replace("％", "%").replace("：", ":").replace("　", " ").replace("｜", "|")
+    return re.sub(r"[ \t]+", " ", text)
+
+
+def _snippet(text: str, start: int, end: int, pad: int = 15) -> str:
+    return text[max(0, start - pad) : min(len(text), end + pad)].strip()
+
+
+@dataclass
+class Extraction:
+    materials: list[MaterialComponent]
+    materials_status: ExtractionStatus
+    fabric_structure: list[FabricStructure]
+    fabric_structure_status: ExtractionStatus
+    measurements: list[Measurement]
+    measurements_status: ExtractionStatus
+    measurement_keywords: set[str]  # 本文に出てきた実寸項目（数値の有無は問わない）
+    measurement_ambiguous: bool  # 改行消失などで値を確定できず捨てた箇所がある
+    model_number: str | None
+    colors: list[str]
+
+
+def extract_materials(text: str, field: SourceField) -> list[MaterialComponent]:
+    found: list[tuple[int, MaterialComponent]] = []
+    used: list[tuple[int, int]] = []
+    for norm, words in MATERIALS.items():
+        alt = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+        # 「綿100%」「Nylon 60%」「ナイロン:60%」（素材→混率）と
+        # 「100% Polyester」「100%綿」（混率→素材）の両方を拾う
+        patterns = (
+            (rf"({alt})\s*:?\s*{_NUM}\s*%", 1, 2),
+            (rf"{_NUM}\s*%\s*({alt})", 2, 1),
+        )
+        for pat, mat_g, num_g in patterns:
+            for m in re.finditer(pat, text, flags=re.IGNORECASE):
+                if any(m.start() < e and s0 < m.end() for s0, e in used):
+                    continue  # 既に別パターンで拾った箇所
+                word = m.group(mat_g)
+                # 「毛」は「裏毛」「起毛」「羽毛」の一部のことがあるので除外
+                ws = m.start(mat_g)
+                if word == "毛" and ws > 0 and text[ws - 1] in "裏起羽":
+                    continue
+                used.append((m.start(), m.end()))
+                # 直前（80文字以内）で最も近い部位ラベル。「＜表地＞毛60% … ナイロン3%」に対応
+                head = text[max(0, m.start() - 80) : m.start()]
+                parts = _PART_RE.findall(head)
+                found.append(
+                    (
+                        m.start(),
+                        MaterialComponent(
+                            material=norm,
+                            percent=float(m.group(num_g)),
+                            part=parts[-1] if parts else None,
+                            evidence=Evidence(
+                                source_field=field, snippet=_snippet(text, m.start(), m.end())
+                            ),
+                        ),
+                    )
+                )
+    return [c for _, c in sorted(found, key=lambda x: x[0])]  # 本文での出現順
+
+
+def extract_fabrics(text: str, field: SourceField) -> list[FabricStructure]:
+    found: list[FabricStructure] = []
+    lower = text.lower()
+    for norm, words in FABRICS.items():
+        for w in words:
+            idx = lower.find(w.lower())
+            if idx >= 0:
+                found.append(
+                    FabricStructure(
+                        name=norm,
+                        evidence=Evidence(
+                            source_field=field, snippet=_snippet(text, idx, idx + len(w))
+                        ),
+                    )
+                )
+                break
+    return found
+
+
+_KEY_ALT = "|".join(
+    re.escape(k) for ks in MEASURE_KEYS.values() for k in sorted(ks, key=len, reverse=True)
+)
+# サイズ表記のパターン（実測で確認した書き方）
+#   「■size44 ウエスト76」「サイズ1(S) ウエスト75」「1(S/28インチ相当):股上30cm」「M: ウエスト78」
+_SIZE_PATTERNS = (
+    rf"(?:■\s*)?(?:size|サイズ)\s*:?\s*({SIZE_LABEL})(?:\s*\([^)]{{0,20}}\))?",
+    rf"(?<![A-Za-z0-9.])({SIZE_LABEL})\s*\([^)]{{0,20}}\)\s*:",
+    rf"(?:^|[\s/【\[])({SIZE_LABEL})\s*[:\]】]",
+    # 「S 肩幅」「17cmM 肩幅」（改行消失）「S- 肩幅」「Sサイズ ウエスト」「[サイズW29]」「2(肩幅」
+    rf"(?:^|(?<=[\s【\[(■/、,;])|(?<=cm)|(?<=%))(?:サイズ\s*)?({SIZE_LABEL})"
+    rf"(?!\s*(?:cm|%|\.\d|\d))(?:\s*\([^)]{{0,12}}\))?(?:サイズ)?\s*[:;\-=】\])(]?",
+)
+
+
+def _find_size_labels(text: str) -> list[re.Match[str]]:
+    found: list[re.Match[str]] = []
+    for pat in _SIZE_PATTERNS:
+        for m in re.finditer(pat, text, flags=re.IGNORECASE):
+            # 直後（15文字以内）に実寸項目が続くものだけをサイズ表の見出しとみなす
+            if not re.match(rf"\s*.{{0,15}}?(?:{_KEY_ALT})", text[m.end() : m.end() + 40]):
+                continue
+            if any(m.start() < f.end() and f.start() < m.end() for f in found):
+                continue
+            # 直前が実寸項目なら、それは見出しではなく値（「股下 62 腿幅」の 62）
+            before = text[max(0, m.start() - 8) : m.start()]
+            if re.search(rf"(?:{_KEY_ALT})\s*:?\s*(?:約)?\s*$", before):
+                continue
+            found.append(m)
+    return sorted(found, key=lambda m: m.start())
+
+
+def _parse_values(seg: str) -> tuple[dict[str, float], list[str], bool]:
+    """区間内の「項目 数値」を読む。戻り値: (値, 注記, 曖昧な値を捨てたか)"""
+    values: dict[str, float] = {}
+    notes: list[str] = []
+    ambiguous = False
+    for fname, keys in MEASURE_KEYS.items():
+        alt = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
+        vm = re.search(
+            rf"(?:{alt})\s*(\((?:cm|ぐるり|平置き)\))?\s*:?\s*(?:約)?\s*{_NUM}"
+            rf"(?:\s*[-~〜]\s*{_NUM})?\s*(?:cm|ｃｍ)?",
+            seg,
+        )
+        if not vm:
+            continue
+        # 改行が失われ、次のサイズ表記の数字が値に連結している場合（例: 裾幅24.546）は
+        # 本来の値を確定できないので推測せず捨てる
+        if vm.end() < len(seg) and seg[vm.end()].isdigit():
+            ambiguous = True
+            continue
+        v = float(vm.group(2))
+        lo, hi = _RANGE[fname]
+        if not lo <= v <= hi:
+            # ありえない値（入力ミスなど）はその項目だけ捨て、ほかの項目は残す
+            notes.append(f"{fname}:dropped {vm.group(2)}")
+            continue
+        values[fname] = v
+        notes += _value_notes(fname, v, vm.group(0))
+        if vm.group(3):
+            notes.append(f"{fname}:range {vm.group(2)}-{vm.group(3)}")
+        if vm.group(1) == "(ぐるり)" or "周り" in vm.group(0):
+            notes.append(f"{fname}:circumference")
+    return values, notes, ambiguous
+
+
+def _value_notes(fname: str, v: float, matched: str) -> list[str]:
+    notes = []
+    if fname == "length_cm" and "後" in matched:
+        notes.append("length_cm:back")
+    # 45cm未満のウエストは平置き（半周）で書かれている可能性が高い。値はそのまま、注記で区別
+    if fname == "waist_cm" and v < 45:
+        notes.append("waist_cm:maybe_flat")
+    return notes
+
+
+# ---------------------------------------------------------------- 表形式・単一サイズ
+_FIELD_OF = {k: f for f, ks in MEASURE_KEYS.items() for k in ks}
+# 表の列としては出てくるが保存しない項目。列ずれを防ぐため、見出しでは列として数える
+_SKIP_KEYS = (
+    "ヒップ幅",
+    "ヒップ",
+    "ヒザ幅",
+    "膝幅",
+    "ひざ幅",
+    "着丈(前)",
+    "着丈前",
+    "前丈",
+    "胸囲",
+    "裾周",
+)
+_SKIP_ALT = "|".join(re.escape(k) for k in _SKIP_KEYS)
+# 項目ごとのありえる範囲（cm）。外れる値は読み違いとみなす
+_RANGE = {
+    "waist_cm": (25, 160),
+    "rise_cm": (10, 60),
+    "inseam_cm": (10, 110),
+    "thigh_width_cm": (15, 90),
+    "hem_width_cm": (5, 90),
+    "length_cm": (20, 160),
+    "chest_width_cm": (20, 110),
+    "shoulder_cm": (20, 90),
+    "sleeve_cm": (5, 110),
+}
+_TBL_SEP = r"[\s/|,、・×xX]*"
+_TBL_KEY = rf"(?:{_SKIP_ALT}|{_KEY_ALT})(?:\s*\((?:cm|平置き)\))?"
+# 項目名が2つ以上並んだ見出し（「肩幅 / 身幅 / 着丈」「着丈/身幅」「【肩幅・身幅】」「身幅×着丈」）
+_HEADER_RE = re.compile(rf"{_TBL_KEY}(?:{_TBL_SEP}{_TBL_KEY}){{1,9}}")
+_ROW_LABEL = (
+    rf"[【\[(]?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
+    r"(?:サイズ)?\s*[:;=\-/)】\]]?\s*[【\[(]?"
+)
+_TBL_NUM = (
+    r"(?:約)?\s*(\d{1,3}(?:\.\d{1,2})?)(?:\s*[-~〜]\s*\d{1,3}(?:\.\d)?)?"
+    r"\s*(?:\(F\))?\s*(?:cm)?\s*(?:前後)?"
+)
+
+
+def _header_fields(header: str) -> list[str | None] | None:
+    """見出しの列 → フィールド名（保存しない列は None）。"""
+    keys = re.findall(rf"{_SKIP_ALT}|{_KEY_ALT}", header)
+    fields = [_FIELD_OF.get(k) for k in keys]
+    real = [f for f in fields if f]
+    if len(real) != len(set(real)) or not real:  # 同じ項目が2回出る見出しは表ではない
+        return None
+    return fields
+
+
+def _sane(values: dict[str, float]) -> bool:
+    return all(_RANGE[f][0] <= v <= _RANGE[f][1] for f, v in values.items())
+
+
+def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
+    """見出し（項目名の並び）の後に「サイズ 数値 数値 …」の行が続く表。"""
+    results: list[Measurement] = []
+    for h in _HEADER_RE.finditer(text):
+        fields = _header_fields(h.group(0))
+        if not fields:
+            continue
+        # 見出しの直前にも列名らしき語がある（未知の列）なら、列の対応が取れないので使わない
+        prev = re.search(
+            r"([ぁ-んァ-ヶ一-龠]{2,4})\s*[/|・,、]\s*$", text[max(0, h.start() - 8) : h.start()]
+        )
+        if prev and prev.group(1) not in ("サイズ", "表記", "寸法"):
+            continue
+        n = len(fields)
+        row_re = re.compile(
+            _ROW_LABEL
+            + _TBL_NUM
+            + "".join(rf"{_TBL_SEP}{_TBL_NUM}" for _ in range(n - 1))
+            + r"\s*[】\])]?"
+        )
+        pos = h.end()
+        rows: list[Measurement] = []
+        limit = pos + 150  # 見出しと最初の行の間に注記がある場合（「輸入品の為…」）
+        while True:
+            m = row_re.search(text, pos, min(len(text), max(limit, pos + 120)))
+            if not m or (rows and text[pos : m.start()].strip(" \t/|,、")):
+                break
+            values = {f: float(m.group(i + 2)) for i, f in enumerate(fields) if f}
+            if not _sane(values):
+                break
+            keys = re.findall(rf"{_SKIP_ALT}|{_KEY_ALT}", h.group(0))
+            rows.append(
+                Measurement(
+                    size=m.group("size").upper(),
+                    notes=[
+                        n
+                        for f, k in zip(fields, keys, strict=False)
+                        if f
+                        for n in _value_notes(f, values[f], k)
+                    ],
+                    evidence=Evidence(source_field=field, snippet=m.group(0).strip()[:120]),
+                    **values,
+                )
+            )
+            pos = m.end()
+            limit = pos
+        if rows:
+            results += rows
+    return results
+
+
+_SIZE_RUN_RE = re.compile(
+    rf"(?<![A-Za-z0-9])((?:{SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?)"
+    rf"((?:\s+(?:{SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?){{1,7}})\s+(?=(?:{_KEY_ALT}))"
+)
+
+
+def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
+    """「M(38) L(40) XL(42) 着丈 69cm 70cm 72cm 身幅 53cm 55cm 57cm」のような縦横逆の表。"""
+    for run in _SIZE_RUN_RE.finditer(text):
+        sizes = re.findall(rf"({SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?", run.group(0))
+        k = len(sizes)
+        if k < 2:
+            continue
+        cols: list[dict[str, float]] = [{} for _ in range(k)]
+        col_keys: dict[str, str] = {}
+        pos = run.end()
+        line_re = re.compile(
+            rf"\s*({_SKIP_ALT}|{_KEY_ALT})\s*:?\s*"
+            + _TBL_NUM
+            + "".join(rf"\s+{_TBL_NUM}" for _ in range(k - 1))
+        )
+        while m := line_re.match(text, pos):
+            f = _FIELD_OF.get(m.group(1))
+            if f is None:  # 保存しない項目の行は読み飛ばす
+                pos = m.end()
+                continue
+            if f in cols[0]:
+                break
+            col_keys[f] = m.group(1)
+            for i in range(k):
+                cols[i][f] = float(m.group(i + 2))
+            pos = m.end()
+        if cols[0] and all(_sane(c) for c in cols):
+            snippet = text[run.start() : pos][:120]
+            return [
+                Measurement(
+                    size=sz.upper(),
+                    evidence=Evidence(source_field=field, snippet=snippet),
+                    notes=[n for f, v in cols[i].items() for n in _value_notes(f, v, col_keys[f])],
+                    **cols[i],
+                )
+                for i, sz in enumerate(sizes)
+            ]
+    return []
+
+
+_SINGLE_SIZE_RE = re.compile(
+    rf"(?:表記サイズ|サイズ表記|サイズ表示|表記)\s*[:】]?\s*({SIZE_LABEL})(?![A-Za-z0-9])",
+    flags=re.IGNORECASE,
+)
+
+
+def extract_single(text: str, field: SourceField) -> list[Measurement]:
+    """サイズ見出しのない実寸（古着の「実寸:肩幅46cm 身幅55cm 着丈79cm」など）。
+
+    項目が2つ以上、近い位置にまとまっている箇所だけを採用する（本文中の
+    「股下を約2cm長く」のような説明は拾わない）。サイズは「表記サイズ:S」が
+    あればそれ、なければ「不明」。
+    """
+    hits = [
+        m
+        for m in re.finditer(rf"(?:{_KEY_ALT})\s*(?:\((?:cm|平置き)\))?\s*:?\s*(?:約)?\s*\d", text)
+    ]
+    if len(hits) < 2:
+        return []
+    start = hits[0].start()
+    window = text[start : start + 160]
+    values, notes, ambiguous = _parse_values(window)
+    if len(values) < 2 or ambiguous or not _sane(values):
+        return []
+    sm = _SINGLE_SIZE_RE.search(text)
+    return [
+        Measurement(
+            size=sm.group(1).upper() if sm else "不明",
+            notes=notes,
+            evidence=Evidence(source_field=field, snippet=window[:120]),
+            **values,
+        )
+    ]
+
+
+def _count(ms: list[Measurement]) -> int:
+    return sum(1 for m in ms for f in MEASURE_KEYS if getattr(m, f) is not None)
+
+
+def extract_measurements(text: str, field: SourceField) -> tuple[list[Measurement], bool]:
+    """書き方の違う複数の読み取り方を試し、読めた値が最も多いものを採用する。"""
+    labeled, ambiguous = extract_labeled(text, field)
+    candidates = [
+        extract_table_rows(text, field),
+        extract_table_columns(text, field),
+        labeled,
+    ]
+    best = max(candidates, key=_count)
+    if not best:
+        best = extract_single(text, field)
+    return best, ambiguous and best is labeled
+
+
+def extract_labeled(text: str, field: SourceField) -> tuple[list[Measurement], bool]:
+    """サイズ表記に続く実寸の並びを拾う。戻り値: (サイズ別実寸, 曖昧な箇所があったか)
+
+    1つのサイズ見出しの後に同じ項目が繰り返し出る場合（改行消失で複数サイズが連結）、
+    2ブロック目以降はサイズを特定できないため採用しない。
+    """
+    results: list[Measurement] = []
+    ambiguous_any = False
+    labels = _find_size_labels(text)
+    for i, m in enumerate(labels):
+        end = labels[i + 1].start() if i + 1 < len(labels) else min(len(text), m.end() + 250)
+        seg = text[m.end() : end]
+        first_key = re.search(rf"{_SKIP_ALT}|{_KEY_ALT}", seg)
+        if first_key:
+            again = re.search(re.escape(first_key.group(0)), seg[first_key.end() :])
+            if again:
+                seg = seg[: first_key.end() + again.start()]
+                ambiguous_any = True
+        values, notes, ambiguous = _parse_values(seg)
+        ambiguous_any = ambiguous_any or ambiguous
+        if values:
+            results.append(
+                Measurement(
+                    size=m.group(1).upper(),
+                    notes=notes,
+                    evidence=Evidence(source_field=field, snippet=(m.group(0) + seg).strip()[:120]),
+                    **values,
+                )
+            )
+    return results, ambiguous_any
+
+
+_MODEL_RE = re.compile(
+    r"(?:ブランド品番|メーカー品番|品番|型番|Style\s*No\.?|ART\.?\s*NO\.?)(?:\s*/\s*ID)?"
+    r"\s*[:.|]?\s*([A-Za-z0-9][A-Za-z0-9\-_.]{3,30})",
+    flags=re.IGNORECASE,
+)
+_COLOR_RE = re.compile(
+    r"(ブラック|ホワイト|オフホワイト|ネイビー|グレー|チャコール|ベージュ|カーキ|オリーブ|ブラウン|"
+    r"レッド|ブルー|グリーン|イエロー|ピンク|パープル|オレンジ|エクリュ|BLACK|WHITE|NAVY|OLIVE|KHAKI|"
+    r"BEIGE|GRAY|GREY|CHARCOAL|BROWN)",
+    flags=re.IGNORECASE,
+)
+
+
+def extract_all(name: str | None, headline: str | None, description: str | None) -> Extraction:
+    sources: list[tuple[SourceField, str]] = [
+        ("name", clean_text(name)),
+        ("headline", clean_text(headline)),
+        ("description", clean_text(description)),
+    ]
+    has_text = any(t for _, t in sources)
+    has_desc = bool(sources[2][1])
+
+    materials: list[MaterialComponent] = []
+    fabrics: list[FabricStructure] = []
+    measures: list[Measurement] = []
+    keywords: set[str] = set()
+    model = None
+    colors: list[str] = []
+    ambiguous = False
+    for field, text in sources:
+        if not text:
+            continue
+        materials += extract_materials(text, field)
+        for f in extract_fabrics(text, field):
+            if f.name not in {x.name for x in fabrics}:
+                fabrics.append(f)
+        if field == "description":
+            found_m, ambiguous = extract_measurements(text, field)
+            measures += found_m
+            for fname, keys in MEASURE_KEYS.items():
+                if any(k in text for k in keys):
+                    keywords.add(fname)
+        if model is None and (mm := _MODEL_RE.search(text)):
+            model = mm.group(1)
+        for c in _COLOR_RE.findall(text):
+            if c.upper() not in {x.upper() for x in colors}:
+                colors.append(c)
+
+    def status(items: list, available: bool) -> ExtractionStatus:
+        return "found" if items else ("not_found" if available else "unknown")
+
+    return Extraction(
+        materials=materials,
+        materials_status=status(materials, has_text),
+        fabric_structure=fabrics,
+        fabric_structure_status=status(fabrics, has_text),
+        measurements=measures,
+        measurement_ambiguous=ambiguous,
+        measurements_status=status(measures, has_desc),
+        measurement_keywords=keywords,
+        model_number=model,
+        colors=colors,
+    )

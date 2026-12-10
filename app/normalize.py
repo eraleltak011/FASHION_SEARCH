@@ -1,0 +1,40 @@
+"""APIの商品(hit) → 正規化 Product（構造化項目の写像 + 説明文からの抽出）。"""
+
+from datetime import datetime
+
+from app.category_master import CategoryMaster, get_master
+from app.extraction import extract_all
+from app.models.product import Product
+from app.providers.yahoo import YHit, to_product
+
+
+def classify_hit(hit: YHit, product: Product, master: CategoryMaster | None = None) -> None:
+    """取得元のカテゴリ・商品名 → 独自カテゴリマスタへ変換して product に書き込む。"""
+    master = master or get_master()
+    chain = sorted((c for c in hit.parent_genre_categories if c.name), key=lambda c: c.depth or 0)
+    names = [c.name for c in chain]
+    ids = [c.id for c in chain if c.id is not None]
+    if hit.genre_category and hit.genre_category.name:
+        names.append(hit.genre_category.name)
+        if hit.genre_category.id is not None:
+            ids.append(hit.genre_category.id)
+    c = master.classify(
+        genre_names_leaf_to_root=list(reversed(names)),
+        genre_ids=ids,
+        product_name=hit.name,
+        brand_names=[b.name for b in [hit.brand, *hit.parent_brands] if b and b.name],
+    )
+    product.own_category, product.own_category_ids, product.gender = c.primary, c.ids, c.gender
+
+
+def build_product(
+    hit: YHit, fetched_at: datetime | None = None, master: CategoryMaster | None = None
+) -> Product:
+    p = to_product(hit, fetched_at)
+    ex = extract_all(hit.name, hit.head_line, hit.description)
+    p.materials, p.materials_status = ex.materials, ex.materials_status
+    p.fabric_structure, p.fabric_structure_status = ex.fabric_structure, ex.fabric_structure_status
+    p.measurements, p.measurements_status = ex.measurements, ex.measurements_status
+    p.model_number, p.colors = ex.model_number, ex.colors
+    classify_hit(hit, p, master)
+    return p

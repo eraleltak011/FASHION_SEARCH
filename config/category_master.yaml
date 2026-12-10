@@ -1,0 +1,153 @@
+# 独自カテゴリマスタ と 変換ルール
+#
+# - categories: 独自のカテゴリ階層（Yahoo! のカテゴリ体系には準拠しない）。id は英数字スラッグ（変更しないこと）
+# - genre_rules: 取得元のカテゴリ名（Yahoo! なら genreCategory → 親カテゴリの順）を上から照合し、最初に一致したもの
+# - keyword_rules: 商品名に含まれる語で、同じグループ内のカテゴリを追加・詳細化する
+#     主カテゴリは「genre_rules の結果が グループ自体 / *_other のとき」だけ keyword_rules の最初の一致で置き換える
+#     それ以外は追加カテゴリ（own_category_ids）として付く。例: ワイドパンツ かつ 商品名「イージー」→ 両方で検索できる
+# - 照合は NFKC 正規化・大文字小文字無視の部分一致
+# - 商品名からはブランド名を取り除いてから照合する（例: 「JAPAN BLUE JEANS」の JEANS でデニム扱いしない）
+#
+# 編集したら、API を呼ばずに保存済みデータを再変換できる:
+#   docker compose run --rm app python scripts/ingest_raw.py
+version: 1
+
+categories:
+  - id: outer
+    name: アウター
+    children:
+      - {id: down, name: ダウン・中綿}
+      - {id: coat, name: コート}
+      - {id: tailored, name: テーラードジャケット}
+      - {id: mountain, name: マウンテンパーカー・シェル}
+      - {id: jacket, name: ジャケット・ブルゾン}
+      - {id: vest, name: ベスト}
+      - {id: outer_other, name: その他アウター}
+  - id: tops
+    name: トップス
+    children:
+      - {id: tshirt, name: Tシャツ・カットソー}
+      - {id: shirt, name: シャツ}
+      - {id: polo, name: ポロシャツ}
+      - {id: knit, name: ニット・セーター}
+      - {id: cardigan, name: カーディガン}
+      - {id: sweat, name: スウェット}
+      - {id: hoodie, name: パーカー}
+      - {id: tops_other, name: その他トップス}
+  - id: pants
+    name: パンツ
+    children:
+      - {id: cargo, name: カーゴパンツ}
+      - {id: easy, name: イージーパンツ}
+      - {id: sweatpants, name: スウェットパンツ}
+      - {id: slacks, name: スラックス・トラウザー}
+      - {id: chino, name: チノパンツ}
+      - {id: denim, name: デニム・ジーンズ}
+      - {id: work_pants, name: ワーク・ミリタリーパンツ}
+      - {id: wide, name: ワイドパンツ}
+      - {id: tapered, name: テーパードパンツ}
+      - {id: shorts, name: ショートパンツ}
+      - {id: pants_other, name: その他パンツ}
+  - id: onepiece
+    name: スカート・ワンピース
+    children:
+      - {id: skirt, name: スカート}
+      - {id: dress, name: ワンピース}
+      - {id: allinone, name: オールインワン・サロペット・セットアップ}
+  - id: bags
+    name: バッグ
+    children:
+      - {id: backpack, name: リュック}
+      - {id: shoulder, name: ショルダー・サコッシュ}
+      - {id: tote, name: トート}
+      - {id: body_bag, name: ボディ・ウエストバッグ}
+      - {id: bags_other, name: その他バッグ}
+  - id: shoes
+    name: シューズ
+  - id: hats
+    name: 帽子
+  - id: goods
+    name: 小物
+  - id: other
+    name: その他
+
+# 取得元のカテゴリ（自身または親）がこれらを含むときは、genre_rules より先に other にする
+# （下着の「ボクサーパンツ」や「靴下」がパンツ・シューズに入らないように）
+exclude_genre: [下着, 靴下, 部屋着, 水着, 着物, 浴衣, 和装, 学生服, "ドレス、ブライダル", ネクタイ, フォーマル, コスチューム, レイングッズ]
+
+# 取得元のカテゴリ名 → 独自カテゴリ（上から順に評価。具体的なものを先に書く）
+# 「パンツ」「トップス」「上下セット」のような汎用名のカテゴリは「親名 + 半角スペース + 名前」で照合する
+#   例: Yahoo! の「ジャージ、スウェット」>「パンツ」→ "ジャージ、スウェット パンツ"
+genre_rules:
+  - {category: body_bag, genre: [ベルトポーチ, ウエストポーチ]}
+  - {category: goods, genre: [ファッション小物, 財布, 傘, ストール, マフラー, 手袋, ベルト]}
+  - {category: hats, genre: [帽子, キャップ, ハット, ビーニー, キャスケット, ベレー]}
+  - {category: down, genre: [ダウン, 中綿]}
+  - {category: tailored, genre: [テーラード, ブレザー]}
+  - {category: mountain, genre: [マウンテンパーカー]}
+  - {category: vest, genre: [ベスト, ジレ]}
+  - {category: jacket, genre: [アウトドア用ジャケット, Gジャン]}
+  - {category: outer_other, genre: ["コート、ジャケット", ポンチョ, ケープ, ムートン, 毛皮]}
+  - {category: coat, genre: [コート]}
+  - {category: jacket, genre: [ジャケット, ブルゾン, ジャンバー, カバーオール, キルティング, ミリタリー, スタジャン, スカジャン, スイングトップ, ライダース, MA-1]}
+  - {category: sweatpants, genre: ["スウェット パンツ"]}
+  - {category: allinone, genre: [上下セット, セットアップ, オールインワン, サロペット, オーバーオール, つなぎ]}
+  - {category: tshirt, genre: [Tシャツ, カットソー, タンクトップ]}
+  - {category: polo, genre: [ポロシャツ]}
+  - {category: shirt, genre: [シャツ]}
+  - {category: hoodie, genre: [パーカー]}
+  - {category: sweat, genre: [トレーナー, スウェット, ジャージ]}
+  - {category: cardigan, genre: [カーディガン]}
+  - {category: knit, genre: [ニット, セーター]}
+  - {category: tops_other, genre: [トップス]}
+  - {category: cargo, genre: [カーゴ]}
+  - {category: denim, genre: [ジーンズ, デニム]}
+  - {category: chino, genre: [チノ]}
+  - {category: work_pants, genre: [ワーク, ペインター]}
+  - {category: wide, genre: [ワイド, バギー]}
+  - {category: tapered, genre: [テーパード]}
+  - {category: slacks, genre: [スラックス, トラウザー]}
+  - {category: shorts, genre: [ショート, ハーフパンツ]}
+  - {category: skirt, genre: [スカート]}
+  - {category: dress, genre: [ワンピース, チュニック]}
+  - {category: pants_other, genre: [パンツ, ボトムス]}
+  - {category: backpack, genre: [リュック, デイパック, バックパック]}
+  - {category: shoulder, genre: [ショルダー, サコッシュ, ポシェット, メッセンジャー]}
+  - {category: tote, genre: [トート]}
+  - {category: body_bag, genre: [ボディバッグ, ウエストバッグ, ウエストポーチ, "ウエスト、ヒップ", ベルトポーチ]}
+  - {category: bags_other, genre: [バッグ]}
+  - {category: shoes, genre: [シューズ, スニーカー, ブーツ, サンダル, 靴]}
+
+# 商品名の語 → 同じグループ（within）内のカテゴリ
+keyword_rules:
+  - {category: easy, within: pants, keywords: [イージーパンツ, イージースラックス, イージートラウザー, easy pants, easy slacks]}
+  - {category: sweatpants, within: pants, keywords: [スウェットパンツ, ジャージパンツ, トラックパンツ, sweat pants, sweatpants]}
+  - {category: cargo, within: pants, keywords: [カーゴ, cargo]}
+  - {category: slacks, within: pants, keywords: [スラックス, トラウザー, trousers, trouser]}
+  - {category: chino, within: pants, keywords: [チノ, chino]}
+  - {category: denim, within: pants, keywords: [ジーンズ, デニムパンツ, jeans, 5ポケット]}
+  - {category: work_pants, within: pants, keywords: [ペインター, ベイカー, ファティーグ, painter, baker, fatigue, ワークパンツ, フレンチワーク, french work, work pants]}
+  - {category: wide, within: pants, keywords: [ワイド, wide, バギー]}
+  - {category: tapered, within: pants, keywords: [テーパード, tapered]}
+  - {category: shorts, within: pants, keywords: [ショーツ, ショートパンツ, ハーフパンツ, shorts]}
+  - {category: hoodie, within: tops, keywords: [パーカー, フーディ, hoodie]}
+  - {category: sweat, within: tops, keywords: [スウェット, sweat, トレーナー]}
+  - {category: cardigan, within: tops, keywords: [カーディガン, cardigan]}
+  - {category: mountain, within: outer, keywords: [マウンテンパーカー, シェルジャケット, mountain parka]}
+  - {category: down, within: outer, keywords: [ダウン, down jacket, 中綿]}
+  - {category: vest, within: outer, keywords: [ベスト, vest]}
+  - {category: tailored, within: outer, keywords: [テーラード, ブレザー, tailored, blazer]}
+  # refine_only: 「その他」の詳細化にだけ使い、追加カテゴリにはしない（ダウンジャケットをジャケットに重複させない）
+  - {category: coat, within: outer, refine_only: true, keywords: [コート, coat]}
+  - {category: jacket, within: outer, refine_only: true, keywords: [ジャケット, jacket, ブルゾン, blouson, カバーオール]}
+  - {category: backpack, within: bags, keywords: [リュック, バックパック, デイパック, backpack]}
+  - {category: tote, within: bags, keywords: [トート, tote]}
+  - {category: shoulder, within: bags, keywords: [ショルダー, サコッシュ, shoulder]}
+
+# 性別（カテゴリとは別項目）
+gender_rules:
+  unisex_keywords: [ユニセックス, 男女兼用, unisex, メンズ/レディース, mens/womens]
+  men_genre_prefix: [メンズ]
+  women_genre_prefix: [レディース]
+  men_genre_ids: [2495]      # Yahoo! メンズファッション（親カテゴリに含まれていれば men）
+  women_genre_ids: [2494]    # Yahoo! レディースファッション

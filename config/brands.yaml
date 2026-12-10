@@ -1,0 +1,2380 @@
+# ブランドマスタ（2026-12-10 ユーザー提供の候補リストで拡張）
+# - group: tech_outdoor / work_military_denim / everyday_domestic / sweat_knit_fabric（groups 参照）
+# - priority: top（特に優先）/ pick（おすすめ20選）/ normal
+# - yahoo_brand_ids: Yahoo!ショッピングAPIのレスポンス(brand.id)で実際に確認できたIDのみ。推測で書かない
+#   空のブランドは画面の選択肢に出ない（キーワード検索では探せる）
+# - verified: IDを確認した日と方法。null は未確認
+# - reported_shops / feature / want: ユーザー提供リストの情報（取扱は未検証。API で確認していない）
+# 2026-12-10 ユーザー判断: 国内ブランド（ドメブラ）のみ。海外ブランドは削除した
+groups:
+  tech_outdoor: 機能服・テック・都市型アウトドア
+  work_military_denim: ワーク・ミリタリー・デニム
+  everyday_domestic: 上質な日常着・小規模ドメブラ
+  sweat_knit_fabric: スウェット・ニット・生地特化
+brands:
+- name: F/CE.
+  aliases:
+  - F/CE.
+  - F/CE
+  - FCE
+  - エフシーイー
+  group: tech_outdoor
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 39068
+  verified: 2026-12-10 APIレスポンスで確認
+  feature: 機能性・デザイン
+  reported_shops:
+  - BAGS'GROOVE
+- name: nanamica
+  aliases:
+  - nanamica
+  - ナナミカ
+  group: tech_outdoor
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 7233
+  verified: 2026-12-10 APIレスポンスで確認
+- name: Goldwin
+  aliases:
+  - Goldwin
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 749
+  verified: '2026-12-10 APIで確認（brand.name: GOLDWIN、検索総件数 12025）'
+  feature: 都市型テックウェア
+  reported_shops:
+  - ARKnets
+  - CROUKA
+  seen_sellers:
+  - arknets
+  - rococo
+  - golden-state
+  - sora-onlinestore
+  - deepinsideinc
+  - crouka
+  - tamaya-group
+- name: DAIWA PIER39
+  aliases:
+  - DAIWA PIER39
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 59996
+  verified: '2026-12-10 APIで確認（brand.name: DAIWA PIER39、検索総件数 5118）'
+  feature: 機能素材・フィッシング
+  reported_shops:
+  - ARKnets
+  seen_sellers:
+  - deepinsideinc
+  - arknets
+  - ssol-shopping
+- name: DAIWA LIFESTYLE
+  aliases:
+  - DAIWA LIFESTYLE
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 72525
+  verified: '2026-12-10 APIで確認（brand.name: DAIWA LIFESTYLE、検索総件数 263）'
+  seen_sellers:
+  - deepinsideinc
+  - barnstormer2
+- name: and wander
+  aliases:
+  - and wander
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 14980
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+  feature: 機能素材・アウトドア
+  reported_shops:
+  - CROUKA
+- name: alk phenix
+  aliases:
+  - alk phenix
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 21344
+  verified: '2026-12-10 APIで確認（brand.name: alk phenix、検索総件数 230）'
+  seen_sellers:
+  - ssol-shopping
+  - spaccio-online
+  - kindal
+  - noix
+  - old
+- name: TEATORA
+  aliases:
+  - TEATORA
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 32685
+  verified: '2026-12-10 APIで確認（brand.name: TEATORA、検索総件数 1130）'
+  seen_sellers:
+  - kindal
+  - ragtagonlineshop
+  - vectorpremium
+  - wine-king
+  - ssol-shopping
+  - carmak-2nd
+  - kldclothing
+- name: meanswhile
+  aliases:
+  - meanswhile
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 34120
+  verified: '2026-12-10 APIで確認（brand.name: meanswhile、検索総件数 316）'
+  feature: 機能性・都会的アウトドア
+  reported_shops: null
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - vectorpremium
+  - ragtagonlineshop
+  - locondo-shopping
+- name: CMF OUTDOOR GARMENT
+  aliases:
+  - CMF OUTDOOR GARMENT
+  - COMFY OUTDOOR GARMENT
+  - コンフィーアウトドアガーメント
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 47870
+  verified: '2026-12-10 APIで確認（brand.name: COMFY OUTDOOR GARMENT、検索総件数 1343）'
+  feature: アウトドア・ミリタリー
+  reported_shops:
+  - ARKnets
+  - ROOM ONLINE STORE
+  seen_sellers:
+  - zozo
+  - charger
+  - sundaymountain
+  - arknets
+- name: BURLAP OUTFITTER
+  aliases:
+  - BURLAP OUTFITTER
+  group: tech_outdoor
+  priority: top
+  yahoo_brand_ids:
+  - 39562
+  verified: '2026-12-10 APIで確認（brand.name: BURLAP OUTFITTER、検索総件数 744）'
+  want: 機能素材のイージーパンツ
+  feature: 機能素材・ミリタリー・イージーパンツ
+  reported_shops:
+  - ROCOCO
+  - HARTLEY
+  - CASDAY-NET
+  - アピープルトゥコレクト
+  - SNB-SHOP
+  seen_sellers:
+  - marcarrows
+  - rococo
+  - hartleystore
+  - liberacion
+  - gaku-shop
+  - protocol
+  - snb-shop
+- name: DESCENTE ALLTERRAIN
+  aliases:
+  - DESCENTE ALLTERRAIN
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 42807
+  verified: '2026-12-10 APIで確認（brand.name: DESCENTE ALLTERRAIN、検索総件数 884）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - vectorpremium
+  - brand-td-store
+  - kigaeru
+  - motto-motto
+  - sunstep
+- name: MOUT RECON TAILOR
+  aliases:
+  - MOUT RECON TAILOR
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 191、主なbrand: TAILOR）'
+- name: NEXUSVII.
+  aliases:
+  - NEXUSVII.
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 7287
+  verified: '2026-12-10 APIで確認（brand.name: NEXUSVII、検索総件数 442）'
+  seen_sellers:
+  - andpheb
+  - kindal
+  - vectorpremium
+  - hugall
+  - faithstore2017
+- name: NANGA
+  aliases:
+  - NANGA
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 17784
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+  feature: ダウン・機能素材
+  reported_shops:
+  - ROCOCO
+- name: AXESQUIN
+  aliases:
+  - AXESQUIN
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 50914
+  verified: '2026-12-10 APIで確認（brand.name: AXESQUIN、検索総件数 2971）'
+  seen_sellers:
+  - kt-gigaweb
+  - jeansstation
+  - marcarrows
+  - crouka
+  - more-net2
+- name: AXESQUIN ELEMENTS
+  aliases:
+  - AXESQUIN ELEMENTS
+  group: tech_outdoor
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: 日常向けアウトドアパンツ
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 368、主なbrand: AXESQUIN、ブランド登録なし）'
+  note: AXESQUIN のライン。Yahoo! では brand=AXESQUIN として登録されている商品がある（IDは推測で設定しない）
+- name: Mountain Research
+  aliases:
+  - Mountain Research
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 8060
+  verified: '2026-12-10 APIで確認（brand.name: MOUNTAIN RESEARCH、検索総件数 1067）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - drop-kaitori
+  - mandai-treasure
+- name: THE NORTH FACE PURPLE LABEL
+  aliases:
+  - THE NORTH FACE PURPLE LABEL
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 11625
+  verified: '2026-12-10 APIで確認（brand.name: THE NORTH FACE PURPLE LABEL、検索総件数 6671）'
+  seen_sellers:
+  - stitch-standard
+  - cliff-wht-hitachi
+- name: White Mountaineering
+  aliases:
+  - White Mountaineering
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 8013
+  verified: '2026-12-10 APIで確認（brand.name: WHITE MOUNTAINEERING、検索総件数 2713）'
+  seen_sellers:
+  - rococo
+  - golden-state
+  - kindal
+  - ragtagonlineshop
+  - vectorpremium
+  - ssol-shopping
+- name: Snow Peak
+  aliases:
+  - Snow Peak
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 1035
+  verified: '2026-12-10 APIで確認（brand.name: snow peak、検索総件数 35983）'
+  seen_sellers:
+  - lbreath
+  - store-megasports
+  - alpen-group
+  - sundaymountain
+  - wild1
+  - ssol-shopping
+  - ebisuya-sp
+- name: STONEMASTER
+  aliases:
+  - STONEMASTER
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 102316
+  verified: '2026-12-10 APIで確認（brand.name: STONEMASTER、検索総件数 288）'
+  feature: クライミング・機能性
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - rococo
+  - tamaya-group
+  - noix
+  - hugall
+  - ssol-shopping
+  - vectorpremium
+  - kindal
+  - the-land
+- name: HIKER TRASH
+  aliases:
+  - HIKER TRASH
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 4、主なbrand: ROTOTO）'
+- name: RIDGE MOUNTAIN GEAR
+  aliases:
+  - RIDGE MOUNTAIN GEAR
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 639、主なbrand: ブランド登録なし）'
+- name: 山と道
+  aliases:
+  - 山と道
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 8575、主なbrand: なし）'
+- name: Teton Bros.
+  aliases:
+  - Teton Bros.
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 16194
+  verified: '2026-12-10 APIで確認（brand.name: Teton Bros.、検索総件数 3275）'
+  seen_sellers:
+  - sundaymountain
+  - kt-gigaweb
+  - tamaya-group
+  - carnival-fujisi
+  - snb-shop
+  - theitaya
+- name: STATIC
+  aliases:
+  - STATIC
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 9654、主なbrand: The DUFFER of ST.GEORGE、Drifter）'
+- name: finetrack
+  aliases:
+  - finetrack
+  - ファイントラック
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 3900
+  verified: '2026-12-10 APIで確認（brand.name: ファイントラック、検索総件数 4542）'
+  seen_sellers:
+  - yoshikip2-yh
+  - niche-express
+  - sundaymountain
+  - oddball-skate-snow
+  - kojitusanso
+  - basecamp-jp
+- name: norbit
+  aliases:
+  - norbit
+  group: tech_outdoor
+  priority: pick
+  yahoo_brand_ids:
+  - 9947
+  verified: '2026-12-10 APIで確認（brand.name: norbit、検索総件数 136）'
+  want: 機能的なミリタリー服
+  seen_sellers:
+  - c-countly
+  - ssol-shopping
+  - rococo
+  - faithstore2017
+- name: Foxfire
+  aliases:
+  - Foxfire
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids:
+  - 17818
+  verified: '2026-12-10 APIで確認（brand.name: Foxfire、検索総件数 7914）'
+  seen_sellers:
+  - blissshop
+  - kojitusanso
+  - lbreath
+- name: TIL DSN
+  aliases:
+  - TIL DSN
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 8、主なbrand: USEDo）'
+- name: REINDEE LUSION
+  aliases:
+  - REINDEE LUSION
+  group: tech_outdoor
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 2、主なbrand: なし）'
+- name: ARAN
+  aliases:
+  - ARAN
+  - アラン
+  group: work_military_denim
+  priority: normal
+  phase0: true
+  yahoo_brand_ids: []
+  verified: 2026-12-10 APIで該当IDを確認できず（aran WOOLLEN MILLS 46064 は別ブランド）
+- name: orSlow
+  aliases:
+  - orSlow
+  - ORSLOW
+  - オアスロウ
+  group: work_military_denim
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 11030
+  verified: 2026-12-10 APIレスポンスで確認
+- name: SASSAFRAS
+  aliases:
+  - SASSAFRAS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 11680
+  verified: '2026-12-10 APIで確認（brand.name: SASSAFRAS、検索総件数 1390）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - unstitch
+  - vectorpremium
+  - ragtagonlineshop
+- name: FUJITO
+  aliases:
+  - FUJITO
+  - フジト
+  group: work_military_denim
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 41846
+  verified: 2026-12-10 APIレスポンスで確認
+  feature: ワーク・上質な素材・都会的
+  reported_shops:
+  - ROCOCO
+- name: A VONTADE
+  aliases:
+  - A VONTADE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 9290
+  verified: '2026-12-10 APIで確認（brand.name: A VONTADE、検索総件数 787）'
+  feature: ワーク・ミリタリーの再構築
+  reported_shops:
+  - star&bars
+  seen_sellers:
+  - crouka
+  - ssol-shopping
+  - kindal
+  - star-bars
+- name: ORDINARY FITS
+  aliases:
+  - ORDINARY FITS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 11059
+  verified: '2026-12-10 APIで確認（brand.name: Ordinary fits、検索総件数 1090）'
+  feature: デニム・ワーク・シルエット
+  reported_shops:
+  - ROCOCO
+  - LimeOnDish
+  seen_sellers:
+  - rococo
+  - old
+  - bluebeat-y
+  - lymeondish
+  - simonsandco
+  - spacemoo
+- name: HATSKI
+  aliases:
+  - HATSKI
+  group: work_military_denim
+  priority: top
+  yahoo_brand_ids: []
+  verified: null
+  want: テーパードパンツ
+  feature: デニム・モールスキン・自然なシルエット
+  reported_shops:
+  - CASDAY-NET
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 246、主なbrand: ブランド登録なし）'
+- name: FOB FACTORY
+  aliases:
+  - FOB FACTORY
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 10953
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+  feature: ミリタリー・ベイカーパンツ・生地
+  reported_shops:
+  - ROCOCO
+- name: ENGINEERED GARMENTS
+  aliases:
+  - ENGINEERED GARMENTS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 4396
+  verified: '2026-12-10 APIで確認（brand.name: Engineered Garments、検索総件数 6083）'
+  seen_sellers:
+  - kindal
+  - ragtagonlineshop
+  - ssol-shopping
+  - wine-king
+  - modescape
+  - zozo
+  - rinkan
+  - unstitch
+- name: POST O'ALLS
+  aliases:
+  - POST O'ALLS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 7984
+  verified: '2026-12-10 APIで確認（brand.name: POST O''ALLS、検索総件数 724）'
+  feature: ワーク・ヴィンテージ
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - kindal
+  - hartleystore
+  - ragtagonlineshop
+  - filt-yshopping
+  - hugall
+  - modescape
+  - kldclothing
+  - wine-king
+- name: KAPTAIN SUNSHINE
+  aliases:
+  - KAPTAIN SUNSHINE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 44906
+  verified: '2026-12-10 APIで確認（brand.name: Kaptain Sunshine、検索総件数 1595）'
+  feature: オリジナル生地・ミリタリー
+  reported_shops:
+  - CROUKA
+  - ARKnets
+  seen_sellers:
+  - zozo
+  - crouka
+  - keeshop
+  - old
+  - arknets
+  - kindal
+  - deepinsideinc
+  - ssol-shopping
+- name: TATAMIZE
+  aliases:
+  - TATAMIZE
+  group: work_military_denim
+  priority: pick
+  yahoo_brand_ids:
+  - 44822
+  verified: '2026-12-10 APIで確認（brand.name: TATAMIZE、検索総件数 47）'
+  want: ワークパンツ・シャツ
+  feature: ワークウェア・素朴なディテール
+  reported_shops:
+  - HIDINGPLACE
+  seen_sellers:
+  - kindal
+  - zozo
+  - carmak-2nd
+  - ragtagonlineshop
+- name: Sanca
+  aliases:
+  - Sanca
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  feature: 吊り編み・デニム・ワーク
+  reported_shops:
+  - CONNECT/S
+  - gaku
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 422、主なbrand: なし）'
+- name: CIOTA
+  aliases:
+  - CIOTA
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 50335
+  verified: '2026-12-10 APIで確認（brand.name: CIOTA、検索総件数 927）'
+  seen_sellers:
+  - kindal
+  - ssol-shopping
+  - ragtagonlineshop
+  - vectorpremium
+  - kanful
+  - wine-king
+  - kigaeru
+  - drop-kaitori
+- name: BARNSTORMER
+  aliases:
+  - BARNSTORMER
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 110065
+  verified: '2026-12-10 APIで確認（brand.name: BARNSTORMER、検索総件数 6894）'
+  feature: チノ・トラウザー・テーパード
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - rococo
+  - tigers-brothers
+  - explorer
+  - betterdays777
+- name: ANACHRONORM
+  aliases:
+  - ANACHRONORM
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 5466
+  verified: '2026-12-10 APIで確認（brand.name: Anachronorm、検索総件数 383）'
+  seen_sellers:
+  - zozo
+  - ssol-shopping
+  - kindal
+  - vectorpremium
+  - bazzstore
+  - brand-td-store
+  - carmak-2nd
+- name: H.UNIT
+  aliases:
+  - H.UNIT
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  feature: 岡山・ワーク・ヴィンテージ
+  reported_shops:
+  - D River
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 958、主なbrand: なし）'
+- name: VOO
+  aliases:
+  - VOO
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 9489
+  verified: '2026-12-10 APIで確認（brand.name: VOO、検索総件数 728）'
+  feature: 異素材・遊びのあるデザイン
+  reported_shops:
+  - D River
+  seen_sellers:
+  - hartleystore
+  - ssol-shopping
+  - seek-sapporo
+  - vectorpremium
+- name: KATO'
+  aliases:
+  - KATO'
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 96926、主なbrand: なし）'
+- name: OMNIGOD
+  aliases:
+  - OMNIGOD
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 5973
+  verified: '2026-12-10 APIで確認（brand.name: OMNIGOD、検索総件数 827）'
+  seen_sellers:
+  - zozo
+  - marcarrows
+  - 1em-rue
+  - chouquette
+  - kanful
+- name: D.M.G.
+  aliases:
+  - D.M.G.
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 7008
+  verified: '2026-12-10 APIで確認（brand.name: D.M.G.、検索総件数 7516）'
+  seen_sellers:
+  - zozo
+  - urbene
+  - bluebeat-y
+  - aranciato
+- name: JAPAN BLUE JEANS
+  aliases:
+  - JAPAN BLUE JEANS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 39624
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+  feature: 国産デニム・生地
+  reported_shops:
+  - ROCOCO
+- name: SETTO
+  aliases:
+  - SETTO
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 9809
+  verified: '2026-12-10 APIで確認（brand.name: SETTO、検索総件数 633）'
+  seen_sellers:
+  - ssol-shopping
+  - fukuraku-store
+  - bamboo-leaf
+  - c-countly
+  - vectorpremium
+  - kiitti
+  - drop-kaitori
+  - tresorstore
+- name: SPELLBOUND
+  aliases:
+  - SPELLBOUND
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 6762
+  verified: '2026-12-10 APIで確認（brand.name: SPELLBOUND、検索総件数 2467）'
+  seen_sellers:
+  - zozo
+  - vectorpremium
+  - jkura
+  - bas-ec
+  - earthmarket1
+  - fukuraku-store
+  - urbene
+- name: WORKERS
+  aliases:
+  - WORKERS
+  group: work_military_denim
+  priority: pick
+  yahoo_brand_ids:
+  - 48888
+  verified: '2026-12-10 APIで確認（brand.name: WORKERS、検索総件数 4337）'
+  want: 生地の良いワークウェア
+  seen_sellers:
+  - tigers-brothers
+  - route66amboy
+  - morleyclothing
+  - lahaina-mie
+  - organweb
+  - manufactures-japan
+  - fukuraku-store
+  - coneyisland-sapporo
+- name: CORONA UTILITY
+  aliases:
+  - CORONA UTILITY
+  group: work_military_denim
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: ミリタリーパンツ
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 128、主なbrand: POST O''ALLS）'
+- name: WAREHOUSE
+  aliases:
+  - WAREHOUSE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 2564
+  verified: '2026-12-10 APIで確認（brand.name: WAREHOUSE、検索総件数 18576）'
+  seen_sellers:
+  - takeoff-clothing
+  - zozo
+  - first-stadium
+  - samuraicraft
+  - crossover-co
+  - joenet
+  - ray-online-store
+  - cream05
+- name: FULLCOUNT
+  aliases:
+  - FULLCOUNT
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 1714
+  verified: '2026-12-10 APIで確認（brand.name: FULLCOUNT、検索総件数 2541）'
+  seen_sellers:
+  - joenet
+  - ragtim-store
+  - zozo
+  - first-stadium
+  - gmmstore
+  - more-net2
+  - wolfpack-ss
+  - cream05
+- name: UES
+  aliases:
+  - UES
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 10819
+  verified: '2026-12-10 APIで確認（brand.name: UES、検索総件数 11406）'
+  seen_sellers:
+  - ragtim-store
+  - mitoman
+  - barnstormer2
+  - gmmstore
+  - celluloid
+  - organweb
+  - samuraicraft
+  - manufactures-japan
+- name: TCB JEANS
+  aliases:
+  - TCB JEANS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 426、主なbrand: FULLCOUNT）'
+- name: PHERROW'S
+  aliases:
+  - PHERROW'S
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 2577
+  verified: '2026-12-10 APIで確認（brand.name: Pherrow''s、検索総件数 5200）'
+  seen_sellers:
+  - more-net2
+  - ragtim-store
+  - joenet
+  - plustokageya
+  - organweb
+  - easy-navy
+  - lahaina-mie
+  - m-s-sato
+- name: BUZZ RICKSON'S
+  aliases:
+  - BUZZ RICKSON'S
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 13070
+  verified: '2026-12-10 APIで確認（brand.name: BUZZ RICKSON''S、検索総件数 9954）'
+  seen_sellers:
+  - zozo
+  - rodeomatubara
+  - seabees
+  - rococo
+  - americanbass
+  - the-whites-wolf
+  - gmmstore
+  - cream05
+- name: SUGAR CANE
+  aliases:
+  - SUGAR CANE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 936
+  verified: '2026-12-10 APIで確認（brand.name: SUGAR CANE、検索総件数 8398）'
+  seen_sellers:
+  - gmmstore
+  - mr-vibes
+  - betterdays777
+  - amekajishop-klax-on
+  - rodeomatubara
+  - cleverwebshop
+  - organweb
+  - barnstormer2
+- name: WEST RIDE
+  aliases:
+  - WEST RIDE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 1906、主なbrand: なし）'
+- name: STEVENSON OVERALL CO.
+  aliases:
+  - STEVENSON OVERALL CO.
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 12157
+  verified: '2026-12-10 APIで確認（brand.name: STEVENSON OVERALL CO.、検索総件数 96）'
+  seen_sellers:
+  - looponline
+  - bazzstore
+  - hangar-market
+  - zozo
+  - rhinostore
+  - brandworks
+  - carmak-2nd
+  - ssol-shopping
+- name: Y'2 LEATHER
+  aliases:
+  - Y'2 LEATHER
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 4813、主なbrand: ブランド登録なし）'
+- name: ORGUEIL
+  aliases:
+  - ORGUEIL
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 16003
+  verified: '2026-12-10 APIで確認（brand.name: ORGUEIL、検索総件数 1232）'
+  seen_sellers:
+  - organweb
+  - gmmstore
+  - barnstormer2
+  - ragtim-store
+  - lahaina-mie
+  - bazzstore
+  - c-countly
+  - first-stadium
+- name: OLD JOE
+  aliases:
+  - OLD JOE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 890、主なbrand: ブランド登録なし）'
+- name: TROPHY CLOTHING
+  aliases:
+  - TROPHY CLOTHING
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 12792
+  verified: '2026-12-10 APIで確認（brand.name: TROPHY CLOTHING、検索総件数 1296）'
+  seen_sellers:
+  - wolfpack-ss
+  - ragtim-store
+  - lahaina-mie
+  - barnstormer2
+  - monkey-wrench
+  - neatstyle
+- name: DUBBLE WORKS
+  aliases:
+  - DUBBLE WORKS
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 2571
+  verified: '2026-12-10 APIで確認（brand.name: DUBBLEWORKS、検索総件数 629）'
+  seen_sellers:
+  - cream05
+  - passage-store
+  - manufactures-japan
+  - earthmarket1
+  - chiki-2
+  - heath
+  - clothingstorespirits
+  - infinity
+- name: TIGRE BROCANTE
+  aliases:
+  - TIGRE BROCANTE
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 9871
+  verified: '2026-12-10 APIで確認（brand.name: TIGRE BROCANTE、検索総件数 886）'
+  feature: インディゴ・染色・ワーク
+  reported_shops:
+  - CS STORE
+  seen_sellers:
+  - ssol-shopping
+  - vectorpremium
+  - drop-kaitori
+  - bazzstore
+  - kiitti
+  - kindal
+  - ragtagonlineshop
+  - thrift2nd
+- name: RINEN
+  aliases:
+  - RINEN
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 48642
+  verified: '2026-12-10 APIで確認（brand.name: RINEN、検索総件数 413）'
+  seen_sellers:
+  - spacemoo
+  - aranciato
+  - zozo
+  - bamboo-leaf
+  - shoesgallery-hana
+- name: COTTON RESEARCH CLUB
+  aliases:
+  - COTTON RESEARCH CLUB
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 106378
+  verified: '2026-12-10 APIで確認（brand.name: COTTON RESEARCH CLUB、検索総件数 62）'
+  seen_sellers:
+  - waiper
+  - rococo
+  - digstore
+  - efc
+- name: BROWN by 2-tacs
+  aliases:
+  - BROWN by 2-tacs
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 13412
+  verified: '2026-12-10 APIで確認（brand.name: BROWN by 2-tacs、検索総件数 293）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - kanful
+  - noix
+  - bazzstore
+  - ragtagonlineshop
+- name: DECHO
+  aliases:
+  - DECHO
+  group: work_military_denim
+  priority: normal
+  yahoo_brand_ids:
+  - 39564
+  verified: '2026-12-10 APIで確認（brand.name: DECHO、検索総件数 836）'
+  feature: 国産帽子・ワーク
+  reported_shops:
+  - CS STORE
+  seen_sellers:
+  - dailycloset
+  - keeshop
+  - old
+  - aranciato
+  - heath
+  - simonsandco
+  - sundaymountain
+  - kt-gigaweb
+- name: STILL BY HAND
+  aliases:
+  - STILL BY HAND
+  - STILLBYHAND
+  - スティルバイハンド
+  group: everyday_domestic
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 12162
+  verified: 2026-12-10 APIレスポンスで確認
+  feature: ミニマル・パターン・素材
+  reported_shops:
+  - CROUKA
+- name: EEL Products
+  aliases:
+  - EEL Products
+  group: everyday_domestic
+  priority: top
+  yahoo_brand_ids: []
+  verified: null
+  want: 独特なシルエットのパンツ
+  feature: 独特なパターン・気の利いた日常着
+  reported_shops:
+  - O.L.D
+  - 5minutes
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 181、主なbrand: なし）'
+- name: nisica
+  aliases:
+  - nisica
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids:
+  - 12870
+  verified: '2026-12-10 APIで確認（brand.name: nisica、検索総件数 151）'
+  want: 素材感の良い日常着
+  feature: 控えめなデザイン・シャツ・天然素材
+  reported_shops:
+  - O.L.D
+  - HIDINGPLACE
+  seen_sellers:
+  - old
+  - ssol-shopping
+  - vectorpremium
+  - ragtagonlineshop
+  - spacemoo
+  - aranciato
+  - kanful
+  - kiitti
+- name: LAMOND.
+  aliases:
+  - LAMOND.
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids:
+  - 10230
+  verified: '2026-12-10 APIで確認（brand.name: LAMOND.、検索総件数 290）'
+  want: 上品なイージーパンツ
+  feature: ミニマル・機能性・上品なシルエット
+  reported_shops:
+  - MIDLAND SHIP
+  seen_sellers:
+  - midlandship
+  - ssol-shopping
+  - kindal
+- name: LOLO
+  aliases:
+  - LOLO
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 8744
+  verified: '2026-12-10 APIで確認（brand.name: LOLO、検索総件数 2258）'
+  seen_sellers:
+  - 5minutes
+  - komonosennka
+  - fine-dream
+  - merci-p
+  - colorfulbox
+  - otbj
+  - spacemoo
+  - wine-king
+- name: YAECA
+  aliases:
+  - YAECA
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 8303
+  verified: '2026-12-10 APIで確認（brand.name: YAECA、検索総件数 3313）'
+  seen_sellers:
+  - vectorpremium
+  - ssol-shopping
+  - drop-kaitori
+  - kindal
+  - kiitti
+  - ragtagonlineshop
+  - tresorstore
+  - brand-life
+- name: STUDIO ORIBE
+  aliases:
+  - STUDIO ORIBE
+  group: everyday_domestic
+  priority: top
+  yahoo_brand_ids:
+  - 6720
+  verified: '2026-12-10 APIで確認（brand.name: STUDIO ORIBE、検索総件数 115）'
+  want: 細身・テーパードパンツ
+  feature: パンツ・機能性・日常着
+  reported_shops:
+  - gaku
+  seen_sellers:
+  - gaku-shop
+  - sundaymountain-deals
+  - zozo
+  - sundaymountain
+  - drop-kaitori
+  - kigaeru
+  - vectorpremium
+  - k-eshop
+- name: DELICIOUS
+  aliases:
+  - DELICIOUS
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids:
+  - 41792
+  verified: '2026-12-10 APIで確認（brand.name: DELICIOUS、検索総件数 9058）'
+  want: リラックスパンツ
+  feature: イージーパンツ・日常着
+  reported_shops:
+  - gaku
+  seen_sellers:
+  - ragtagonlineshop
+  - kt-gigaweb
+  - sundaymountain-deals
+  - sundaymountain
+  - carmak-2nd
+- name: MANUAL ALPHABET
+  aliases:
+  - MANUAL ALPHABET
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 13865
+  verified: '2026-12-10 APIで確認（brand.name: MANUAL ALPHABET、検索総件数 817）'
+  feature: シャツ・日常着・国産
+  reported_shops:
+  - MARC ARROWS
+  - gaku
+  seen_sellers:
+  - marcarrows
+  - gaku-shop
+  - s-musee
+  - bas-ec
+  - discovery2008
+  - chgardens
+  - crouka
+  - jeansstation
+- name: have a good day
+  aliases:
+  - have a good day
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 40993
+  verified: '2026-12-10 APIで確認（brand.name: HAVE A GOOD DAY、検索総件数 1450）'
+  feature: ベーシック・素材・適度な価格
+  reported_shops:
+  - MARC ARROWS
+  seen_sellers:
+  - marcarrows
+  - carmak-2nd
+  - protocol
+  - kindal
+- name: CURLY&Co.
+  aliases:
+  - CURLY&Co.
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: 上質なスウェット
+  feature: カットソー専門・独自の編み地
+  reported_shops:
+  - DISCOVERY
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 203、主なbrand: なし）'
+- name: comm.arch.
+  aliases:
+  - comm.arch.
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 43201
+  verified: '2026-12-10 APIで確認（brand.name: comm. arch.、検索総件数 237）'
+  seen_sellers:
+  - 5minutes
+  - drop-kaitori
+  - ragtagonlineshop
+  - kiitti
+  - mercato-y
+- name: HAND ROOM
+  aliases:
+  - HAND ROOM
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 44730
+  verified: '2026-12-10 APIで確認（brand.name: HAND ROOM、検索総件数 1059）'
+  seen_sellers:
+  - ssol-shopping
+  - zozo
+  - drop-kaitori
+  - kanful
+  - modescape
+  - vectorpremium
+  - tresorstore
+  - kiitti
+- name: FIRMUM
+  aliases:
+  - FIRMUM
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 48208
+  verified: '2026-12-10 APIで確認（brand.name: FIRMUM、検索総件数 430）'
+  seen_sellers:
+  - ssol-shopping
+  - drop-kaitori
+  - tresorstore
+  - aranciato
+  - ragtagonlineshop
+  - kindal
+  - kanful
+  - bazzstore
+- name: NO CONTROL AIR
+  aliases:
+  - NO CONTROL AIR
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 7301
+  verified: '2026-12-10 APIで確認（brand.name: NO CONTROL AIR、検索総件数 10621）'
+  seen_sellers:
+  - aranciato
+  - drop-kaitori
+  - tresorstore
+  - ssol-shopping
+  - kigaeru
+  - vectorpremium
+- name: UNIVERSAL TISSU
+  aliases:
+  - UNIVERSAL TISSU
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 43785
+  verified: '2026-12-10 APIで確認（brand.name: UNIVERSAL TISSU、検索総件数 1003）'
+  feature: 天然素材・ゆったりしたシルエット
+  reported_shops:
+  - TAMAYA-GROUP
+  seen_sellers:
+  - aranciato
+  - tamaya-group
+  - bluebeat-y
+  - spacemoo
+  - kurashisha
+  - drop-kaitori
+- name: unfil
+  aliases:
+  - unfil
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 47773
+  verified: '2026-12-10 APIで確認（brand.name: UNFIL、検索総件数 1351）'
+  seen_sellers:
+  - zozo
+  - aranciato
+  - crouka
+  - daigochi
+  - vectorpremium
+  - ssol-shopping
+  - old
+  - kldclothing
+- name: A PIECE OF LIBRARY
+  aliases:
+  - A PIECE OF LIBRARY
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 10353
+  verified: '2026-12-10 APIで確認（brand.name: a piece of Library、検索総件数 541）'
+  seen_sellers:
+  - locondo-shopping
+  - drop-kaitori
+  - vectorpremium
+- name: THE NERDYS
+  aliases:
+  - THE NERDYS
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 34085
+  verified: '2026-12-10 APIで確認（brand.name: THE NERDYS、検索総件数 214）'
+  feature: レトロ・トラッド
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - golden-state
+  - fusion
+  - itempost
+- name: BASISBROEK
+  aliases:
+  - BASISBROEK
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 12971
+  verified: '2026-12-10 APIで確認（brand.name: BASISBROEK、検索総件数 260）'
+  seen_sellers:
+  - zozo
+  - rococo
+  - kindal
+  - vectorpremium
+  - aranciato
+  - liberacion
+  - drop-kaitori
+  - ragtagonlineshop
+- name: S.F.C
+  aliases:
+  - S.F.C
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 64904
+  verified: '2026-12-10 APIで確認（brand.name: S.F.C、検索総件数 9626）'
+  seen_sellers:
+  - zozo
+  - vectorpremium
+- name: WELLDER
+  aliases:
+  - WELLDER
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 51110
+  verified: '2026-12-10 APIで確認（brand.name: WELLDER、検索総件数 279）'
+  seen_sellers:
+  - discovery2008
+  - ragtagonlineshop
+  - itempost
+  - zozo
+  - vectorpremium
+  - hugall
+  - modescape
+- name: YOKO SAKAMOTO
+  aliases:
+  - YOKO SAKAMOTO
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 47059
+  verified: '2026-12-10 APIで確認（brand.name: yoko sakamoto、検索総件数 373）'
+  seen_sellers:
+  - zozo
+  - ssol-shopping
+  - kindal
+- name: MITTAN
+  aliases:
+  - MITTAN
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 265、主なbrand: なし）'
+- name: 山内
+  aliases:
+  - 山内
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 39179、主なbrand: なし）'
+- name: HEUGN
+  aliases:
+  - HEUGN
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 329、主なbrand: ブランド登録なし）'
+- name: AUBETT
+  aliases:
+  - AUBETT
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 96238
+  verified: '2026-12-10 APIで確認（brand.name: AUBETT、検索総件数 93）'
+  seen_sellers:
+  - ragtagonlineshop
+- name: ULTERIOR
+  aliases:
+  - ULTERIOR
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: 生地にこだわった日常着
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 407、主なbrand: ブランド登録なし）'
+- name: MAATEE&SONS
+  aliases:
+  - MAATEE&SONS
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 96175
+  verified: '2026-12-10 APIで確認（brand.name: MAATEE＆SONS、検索総件数 1036）'
+  seen_sellers:
+  - vectorpremium
+  - rinkan
+  - kiitti
+  - modescape
+- name: KICS DOCUMENT.
+  aliases:
+  - KICS DOCUMENT.
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 42648
+  verified: '2026-12-10 APIで確認（brand.name: KICS DOCUMENT.、検索総件数 80）'
+  seen_sellers:
+  - ssol-shopping
+  - vectorpremium
+  - kindal
+  - ragtagonlineshop
+  - zozo
+- name: LENO
+  aliases:
+  - LENO
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 47403
+  verified: '2026-12-10 APIで確認（brand.name: LENO、検索総件数 1118）'
+  seen_sellers:
+  - aranciato
+  - zozo
+  - midlandship
+  - ragtagonlineshop
+  - tresorstore
+  - ssol-shopping
+  - kldclothing
+- name: KIMURA
+  aliases:
+  - KIMURA
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 2592、主なbrand: ブランド登録なし）'
+- name: weac.
+  aliases:
+  - weac.
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 10749
+  verified: '2026-12-10 APIで確認（brand.name: weac.、検索総件数 165）'
+  seen_sellers:
+  - c-countly
+  - marcarrows
+  - ssol-shopping
+- name: Brocante
+  aliases:
+  - Brocante
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 36052
+  verified: '2026-12-10 APIで確認（brand.name: Brocante、検索総件数 2549）'
+  seen_sellers:
+  - zozo
+  - bluebeat-y
+  - crouka
+  - urbene
+- name: suzuki takayuki
+  aliases:
+  - suzuki takayuki
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 6711
+  verified: '2026-12-10 APIで確認（brand.name: suzuki takayuki、検索総件数 1073）'
+  seen_sellers:
+  - zozo
+  - drop-kaitori
+  - ssol-shopping
+  - tresorstore
+  - kiitti
+  - vectorpremium
+- name: ASEEDONCLOUD
+  aliases:
+  - ASEEDONCLOUD
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 34077
+  verified: '2026-12-10 APIで確認（brand.name: ASEEDONCLOUD、検索総件数 542）'
+  seen_sellers:
+  - hafen
+  - aranciato
+  - tamaya-group
+  - ssol-shopping
+  - tresorstore
+  - kindal
+  - zozo
+- name: HAVERSACK
+  aliases:
+  - HAVERSACK
+  group: everyday_domestic
+  priority: pick
+  yahoo_brand_ids:
+  - 13037
+  verified: '2026-12-10 APIで確認（brand.name: HAVERSACK、検索総件数 1393）'
+  want: クラシックなパターン
+  seen_sellers:
+  - zozo
+  - ssol-shopping
+  - kindal
+  - motto-motto
+  - c-countly
+- name: UNIVERSAL PRODUCTS.
+  aliases:
+  - UNIVERSAL PRODUCTS.
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 10204
+  verified: '2026-12-10 APIで確認（brand.name: UNIVERSAL PRODUCTS、検索総件数 1452）'
+  seen_sellers:
+  - rococo
+  - liberacion
+  - kindal
+  - deepinsideinc
+  - ssol-shopping
+  - kldclothing
+  - zozo
+  - ragtagonlineshop
+- name: FreshService
+  aliases:
+  - FreshService
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 1674、主なbrand: ブランド登録なし）'
+- name: Graphpaper
+  aliases:
+  - Graphpaper
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 3756、主なbrand: ブランド登録なし、DESCENTE ALLTERRAIN）'
+- name: COMOLI
+  aliases:
+  - COMOLI
+  - コモリ
+  group: everyday_domestic
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 14885
+  verified: 2026-12-10 APIレスポンスで確認
+- name: AURALEE
+  aliases:
+  - AURALEE
+  - オーラリー
+  group: everyday_domestic
+  priority: normal
+  phase0: true
+  yahoo_brand_ids:
+  - 33917
+  verified: 2026-12-10 APIレスポンスで確認
+- name: blurhms
+  aliases:
+  - blurhms
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 39561
+  verified: '2026-12-10 APIで確認（brand.name: BLURHMS、検索総件数 975）'
+  seen_sellers:
+  - kindal
+  - ssol-shopping
+  - wine-king
+  - bazzstore
+  - zozo
+  - here
+  - kldclothing
+  - vectorpremium
+- name: MARKAWARE
+  aliases:
+  - MARKAWARE
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 13741
+  verified: '2026-12-10 APIで確認（brand.name: markaware、検索総件数 1872）'
+  feature: 天然素材・上質な生地
+  reported_shops:
+  - ARKnets
+  - CROUKA
+  seen_sellers:
+  - zozo
+  - arknets
+  - liberacion
+  - tamaya-group
+  - kindal
+  - motto-motto
+- name: marka
+  aliases:
+  - marka
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 8022
+  verified: '2026-12-10 APIで確認（brand.name: marka、検索総件数 2203）'
+  feature: ミリタリー・モード
+  reported_shops:
+  - ARKnets
+  - CROUKA
+  seen_sellers:
+  - zozo
+  - arknets
+  - crouka
+  - tamaya-group
+  - ssol-shopping
+  - kldclothing
+  - vectorpremium
+- name: RAINMAKER
+  aliases:
+  - RAINMAKER
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 34036
+  verified: '2026-12-10 APIで確認（brand.name: RAINMAKER、検索総件数 1060）'
+  feature: 和の要素・美しいシルエット
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - golden-state
+  - kindal
+  - crouka
+  - zozo
+  - kanful
+  - kldclothing
+  - vectorpremium
+  - ragtagonlineshop
+- name: PORTER CLASSIC
+  aliases:
+  - PORTER CLASSIC
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 10114
+  verified: '2026-12-10 APIで確認（brand.name: PORTER CLASSIC、検索総件数 3185）'
+  feature: 生地・染色・独特なパターン
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - multiverse-irl
+  - deepinsideinc
+  - crouka
+  - arknets
+  - zozo
+  - wine-king
+  - kindal
+  - sundaymountain
+- name: ATON
+  aliases:
+  - ATON
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 31951
+  verified: '2026-12-10 APIで確認（brand.name: ATON、検索総件数 3520）'
+  seen_sellers:
+  - zozo
+  - golden-state
+  - kindal
+  - vectorpremium
+  - kigaeru
+- name: YOKE
+  aliases:
+  - YOKE
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 52883
+  verified: '2026-12-10 APIで確認（brand.name: YOKE、検索総件数 13430）'
+  seen_sellers:
+  - ssol-shopping
+  - ragtagonlineshop
+  - zozo
+  - kldclothing
+  - motto-motto
+  - kiitti
+- name: stein
+  aliases:
+  - stein
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 3559、主なbrand: ブランド登録なし）'
+- name: ssstein
+  aliases:
+  - ssstein
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 1101、主なbrand: なし）'
+- name: URU
+  aliases:
+  - URU
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 33937
+  verified: '2026-12-10 APIで確認（brand.name: URU、検索総件数 3474）'
+  seen_sellers:
+  - kindal
+  - zozo
+- name: ESSAY
+  aliases:
+  - ESSAY
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 45773
+  verified: '2026-12-10 APIで確認（brand.name: ESSAY、検索総件数 7615）'
+  seen_sellers:
+  - kindal
+  - ssol-shopping
+  - vectorpremium
+  - ragtagonlineshop
+  - kldclothing
+  - motto-motto
+  - zozo
+  - unstitch
+- name: SAYATOMO
+  aliases:
+  - SAYATOMO
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 33、主なbrand: ブランド登録なし）'
+- name: YASHIKI
+  aliases:
+  - YASHIKI
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 46785
+  verified: '2026-12-10 APIで確認（brand.name: YASHIKI、検索総件数 307）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - ragtagonlineshop
+  - brand-life
+  - kldclothing
+  - carmak-2nd
+- name: DIGAWEL
+  aliases:
+  - DIGAWEL
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 12557
+  verified: '2026-12-10 APIで確認（brand.name: DIGAWEL、検索総件数 754）'
+  seen_sellers:
+  - ssol-shopping
+  - kindal
+  - ragtagonlineshop
+  - aranciato
+  - zozo
+  - unstitch
+  - komehyo
+  - kiitti
+- name: Edwina Hörl
+  aliases:
+  - Edwina Hörl
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 0、主なbrand: なし）'
+- name: Dulcamara
+  aliases:
+  - Dulcamara
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 9905
+  verified: '2026-12-10 APIで確認（brand.name: Dulcamara、検索総件数 946）'
+  seen_sellers:
+  - zozo
+  - aranciato
+  - kindal
+  - ssol-shopping
+  - bazzstore
+  - motto-motto
+- name: VOAAOV
+  aliases:
+  - VOAAOV
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 45567
+  verified: '2026-12-10 APIで確認（brand.name: VOAAOV、検索総件数 395）'
+  seen_sellers:
+  - zozo
+  - aranciato
+  - ssol-shopping
+- name: my beautiful landlet
+  aliases:
+  - my beautiful landlet
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 13761
+  verified: '2026-12-10 APIで確認（brand.name: my beautiful landlet、検索総件数 702）'
+  seen_sellers:
+  - zozo
+  - incense-web-shop
+- name: JUHA
+  aliases:
+  - JUHA
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 34121
+  verified: '2026-12-10 APIで確認（brand.name: Juha、検索総件数 533）'
+  seen_sellers:
+  - zozo
+  - ssol-shopping
+  - kindal
+  - ragtagonlineshop
+- name: SANDINISTA
+  aliases:
+  - SANDINISTA
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids:
+  - 6418
+  verified: '2026-12-10 APIで確認（brand.name: Sandinista、検索総件数 705）'
+  seen_sellers:
+  - zozo
+  - discovery2008
+- name: Jackman
+  aliases:
+  - Jackman
+  group: sweat_knit_fabric
+  priority: pick
+  yahoo_brand_ids:
+  - 15048
+  verified: '2026-12-10 APIで確認（brand.name: Jackman、検索総件数 901）'
+  want: 度詰めスウェット
+  feature: スウェット・度詰め・国産縫製
+  reported_shops:
+  - gaku
+  seen_sellers:
+  - old
+  - snb-shop
+  - gaku-shop
+  - kt-gigaweb
+  - coneyisland-sapporo
+  - highball
+  - zozo
+  - ssol-shopping
+- name: FilMelange
+  aliases:
+  - FilMelange
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 13354
+  verified: '2026-12-10 APIで確認（brand.name: FilMelange、検索総件数 826）'
+  seen_sellers:
+  - rococo
+  - golden-state
+  - charger
+  - zozo
+  - andpheb
+  - d-river
+- name: alvana
+  aliases:
+  - alvana
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 46047
+  verified: '2026-12-10 APIで確認（brand.name: alvana、検索総件数 246）'
+  seen_sellers:
+  - charger
+  - zozo
+  - kindal
+  - ssol-shopping
+  - crouka
+  - ragtagonlineshop
+- name: LOOPWHEELER
+  aliases:
+  - LOOPWHEELER
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 10268
+  verified: '2026-12-10 APIで確認（brand.name: LOOPWHEELER、検索総件数 1099）'
+  seen_sellers:
+  - zozo
+  - kldclothing
+  - kindal
+- name: BATONER
+  aliases:
+  - BATONER
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 42777
+  verified: '2026-12-10 APIで確認（brand.name: BATONER、検索総件数 2110）'
+  seen_sellers:
+  - zozo
+  - kindal
+  - ssol-shopping
+  - ragtagonlineshop
+  - kldclothing
+  - wine-king
+  - brand-td-store
+  - brand-life
+- name: crepuscule
+  aliases:
+  - crepuscule
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 39806
+  verified: '2026-12-10 APIで確認（brand.name: crepuscule、検索総件数 1761）'
+  feature: ニット・ミニマル
+  reported_shops:
+  - ARKnets
+  seen_sellers:
+  - zozo
+  - arknets
+  - crouka
+- name: WRAPINKNOT
+  aliases:
+  - WRAPINKNOT
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 33997
+  verified: '2026-12-10 APIで確認（brand.name: WRAPINKNOT、検索総件数 535）'
+  feature: ニット・異素材の組み合わせ
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - zozo
+  - carmak-2nd
+- name: SOGLIA
+  aliases:
+  - SOGLIA
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 41022
+  verified: '2026-12-10 APIで確認（brand.name: SOGLIA、検索総件数 182）'
+  feature: ニット・カットソー
+  reported_shops:
+  - CROUKA
+  seen_sellers:
+  - marcarrows
+  - golden-state
+  - lymeondish
+  - s-musee
+  - rococo
+  - daigochi
+  - aranciato
+  - mischief
+- name: ISLAND KNIT WORKS
+  aliases:
+  - ISLAND KNIT WORKS
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 40999
+  verified: '2026-12-10 APIで確認（brand.name: ISLAND KNIT WORKS、検索総件数 46）'
+  feature: 国産ニット・素材
+  reported_shops:
+  - HIDINGPLACE
+  seen_sellers:
+  - ragtagonlineshop
+  - escargot-circus
+  - remode
+  - zozo
+- name: TIEASY
+  aliases:
+  - TIEASY
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 39769
+  verified: '2026-12-10 APIで確認（brand.name: TIEASY、検索総件数 291）'
+  feature: 高密度コットン・カットソー
+  reported_shops:
+  - HIDINGPLACE
+  seen_sellers:
+  - rococo
+  - sora-onlinestore
+  - mario
+  - simonsandco
+  - gaku-shop
+  - zozo
+  - more-net2
+  - sneakersoko
+- name: RE MADE IN TOKYO JAPAN
+  aliases:
+  - RE MADE IN TOKYO JAPAN
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 10377
+  verified: '2026-12-10 APIで確認（brand.name: Re made in tokyo japan、検索総件数 170）'
+  feature: 上質なカットソー・日常着
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - rococo
+  - cleverwebshop
+  - simonsandco
+- name: Rinascente
+  aliases:
+  - Rinascente
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 100432
+  verified: '2026-12-10 APIで確認（brand.name: Rinascente、検索総件数 150）'
+  feature: ニット・上質な日常着
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - rococo
+  - zozo
+  - laglagmarket
+  - tigers-brothers
+- name: MOONCASTLE
+  aliases:
+  - MOONCASTLE
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 88760
+  verified: '2026-12-10 APIで確認（brand.name: MOONCASTLE、検索総件数 150）'
+  seen_sellers:
+  - marcarrows
+  - tigers-brothers
+  - gaku-shop
+  - star-bars
+  - rococo
+  - barnstormer2
+  - bas-ec
+- name: Yonetomi
+  aliases:
+  - Yonetomi
+  group: sweat_knit_fabric
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: 国産ニット
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 506、主なbrand: Coohem）'
+- name: COOHEM
+  aliases:
+  - COOHEM
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 33984
+  verified: '2026-12-10 APIで確認（brand.name: Coohem、検索総件数 644）'
+  seen_sellers:
+  - zozo
+  - daigochi
+  - rococo
+  - aranciato
+  - kindal
+  - crouka
+  - remode
+  - drop-kaitori
+- name: BETTER
+  aliases:
+  - BETTER
+  group: sweat_knit_fabric
+  priority: pick
+  yahoo_brand_ids: []
+  verified: null
+  want: ベーシックなカットソー
+  api_check: '2026-12-10 一致するbrand.idなし（総件数 37900、主なbrand: なし）'
+- name: SPINNER BAIT
+  aliases:
+  - SPINNER BAIT
+  group: sweat_knit_fabric
+  priority: pick
+  yahoo_brand_ids:
+  - 12219
+  verified: '2026-12-10 APIで確認（brand.name: SpinnerBait、検索総件数 730）'
+  want: カットソー・スウェット
+  seen_sellers:
+  - reveshop
+  - m-s-sato
+  - route66amboy
+  - gmmstore
+  - hidingplace
+  - eco-favor
+- name: FELCO
+  aliases:
+  - FELCO
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 34040
+  verified: '2026-12-10 APIで確認（brand.name: FELCO、検索総件数 2224）'
+  seen_sellers:
+  - explorer
+  - todayisthedayannex
+- name: GOOD ON
+  aliases:
+  - GOOD ON
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 15029
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+  feature: 米綿・ピグメント染め
+  reported_shops:
+  - ROCOCO
+- name: Healthknit
+  aliases:
+  - Healthknit
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 1789
+  verified: 2026-12-10 保存済みAPIレスポンス(DB)で確認
+- name: REMI RELIEF
+  aliases:
+  - REMI RELIEF
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 10281
+  verified: '2026-12-10 APIで確認（brand.name: REMI RELIEF、検索総件数 3491）'
+  feature: 加工・スウェット・ミリタリー
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - zozo
+  - charger
+  - rococo
+  - aranciato
+- name: SLOANE
+  aliases:
+  - SLOANE
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 40179
+  verified: '2026-12-10 APIで確認（brand.name: SLOANE、検索総件数 1975）'
+  seen_sellers:
+  - zozo
+  - aranciato
+  - vectorpremium
+- name: NARU
+  aliases:
+  - NARU
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 57371
+  verified: '2026-12-10 APIで確認（brand.name: NARU、検索総件数 3434）'
+  seen_sellers:
+  - aranciato
+  - bamboo-leaf
+  - ecrustore
+  - more-net2
+  - crouka
+  - 1em-rue
+  - etre
+  - ecoloco
+- name: Kepani
+  aliases:
+  - Kepani
+  group: sweat_knit_fabric
+  priority: pick
+  yahoo_brand_ids:
+  - 11503
+  verified: '2026-12-10 APIで確認（brand.name: Kepani、検索総件数 213）'
+  want: 柔らかいスウェット
+  seen_sellers:
+  - rococo
+  - marcarrows
+  - golden-state
+  - daigochi
+  - craftcafe
+  - more-net2
+  - chouquette
+  - todayisthedayannex
+- name: TANG
+  aliases:
+  - TANG
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 12451
+  verified: '2026-12-10 APIで確認（brand.name: TANG!、検索総件数 5440）'
+  seen_sellers:
+  - spacemoo
+  - chouquette
+  - matilda
+  - aranciato
+  - itempost
+- name: maillot
+  aliases:
+  - maillot
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 13778
+  verified: '2026-12-10 APIで確認（brand.name: maillot、検索総件数 476）'
+  seen_sellers:
+  - drop-kaitori
+  - itempost
+  - vectorpremium
+  - zozo
+  - ragtagonlineshop
+  - kldclothing
+  - fukuwauchi-player
+  - ssol-shopping
+- name: HARVESTY
+  aliases:
+  - HARVESTY
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 47759
+  verified: '2026-12-10 APIで確認（brand.name: HARVESTY、検索総件数 1328）'
+  seen_sellers:
+  - more-net2
+  - bluebeat-y
+  - zozo
+  - aranciato
+  - 1em-rue
+  - etre
+  - geostyle
+  - star-bars
+- name: GOHEMP
+  aliases:
+  - GOHEMP
+  group: sweat_knit_fabric
+  priority: normal
+  yahoo_brand_ids:
+  - 6287
+  verified: '2026-12-10 APIで確認（brand.name: GOHEMP、検索総件数 1816）'
+  feature: ヘンプ素材・リラックスウェア
+  reported_shops:
+  - ROCOCO
+  seen_sellers:
+  - rococo
+  - reveshop
+  - sundaymountain
+  - soulmate1981
+  - kt-gigaweb

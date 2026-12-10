@@ -1,0 +1,109 @@
+"""正規化後の商品モデル。
+
+方針:
+- 取得できない項目は推測せず None（または status="unknown"）にする。
+- 抽出値は「どこから」「どの文字列を根拠に」得たかを残す（Extracted）。
+- 素材（materials）と生地構造（fabric_structure）は別概念として分ける。
+- 商品全体の在庫からサイズ別在庫を推測しない（Measurement.availability は常に独立）。
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ExtractionStatus = Literal["found", "not_found", "unknown"]
+# found: 根拠付きで抽出できた / not_found: 解析対象テキストはあったが該当なし
+# unknown: 解析対象テキスト自体が無い・取得元が提供しない
+SourceField = Literal["api_field", "name", "headline", "description"]
+
+
+class Evidence(BaseModel):
+    source_field: SourceField
+    snippet: str  # 抽出根拠の原文（短い抜粋）
+
+
+class MaterialComponent(BaseModel):
+    material: str  # 正規化名: cotton, nylon, polyester, wool, linen, polyurethane ...
+    percent: float | None = None  # 混率。記載がなければ None
+    part: str | None = None  # 表地 / 裏地 / 別布 など。区別できなければ None
+    evidence: Evidence
+
+
+class FabricStructure(BaseModel):
+    name: str  # 正規化名: ripstop, twill, oxford, satin, jersey, french_terry, brushed_back ...
+    evidence: Evidence
+
+
+class Measurement(BaseModel):
+    size: str
+    waist_cm: float | None = None
+    rise_cm: float | None = None
+    inseam_cm: float | None = None
+    thigh_width_cm: float | None = None
+    hem_width_cm: float | None = None
+    length_cm: float | None = None
+    chest_width_cm: float | None = None
+    shoulder_cm: float | None = None
+    sleeve_cm: float | None = None
+    # サイズ別在庫。取得元が提供しない限り None（商品全体在庫から推測しない）
+    availability: bool | None = None
+    # 例: "waist_cm:range 70-106"（ゴム仕様の伸縮幅）, "thigh_width_cm:circumference"（ぐるり計測）
+    notes: list[str] = Field(default_factory=list)
+    evidence: Evidence | None = None
+
+
+class Shop(BaseModel):
+    shop_id: str | None = None
+    name: str | None = None
+    url: str | None = None
+
+
+class Availability(BaseModel):
+    # 商品全体の在庫。サイズ・カラー単位の在庫ではない
+    item_in_stock: bool | None = None
+    by_size: Literal["unknown"] | dict[str, bool] = "unknown"
+    by_color: Literal["unknown"] | dict[str, bool] = "unknown"
+
+
+class CategoryAssignment(BaseModel):
+    """独自カテゴリマスタ（config/category_master.yaml）への割り当て結果。"""
+
+    id: str
+    name: str
+    path: list[str] = Field(default_factory=list)  # 例: ["パンツ", "カーゴパンツ"]
+    matched_by: str  # 例: "yahoo_genre:メンズカーゴパンツ(36645)" / "name_keyword:イージー"
+
+
+Gender = Literal["men", "women", "unisex"]
+
+
+class Product(BaseModel):
+    source: str
+    source_product_id: str | None = None
+    brand: str | None = None
+    brand_id: int | None = None
+    product_name: str | None = None
+    model_number: str | None = None
+    jan_code: str | None = None
+    category: str | None = None
+    category_id: int | None = None
+    category_path: list[str] = Field(default_factory=list)
+    price: int | None = None
+    condition: Literal["new", "used"] | None = None
+    colors: list[str] = Field(default_factory=list)
+    materials: list[MaterialComponent] = Field(default_factory=list)
+    materials_status: ExtractionStatus = "unknown"
+    fabric_structure: list[FabricStructure] = Field(default_factory=list)
+    fabric_structure_status: ExtractionStatus = "unknown"
+    measurements: list[Measurement] = Field(default_factory=list)
+    measurements_status: ExtractionStatus = "unknown"
+    shop: Shop | None = None
+    product_url: str | None = None
+    image_url: str | None = None
+    availability: Availability = Field(default_factory=Availability)
+    # 独自カテゴリ（取り込み時に変換）。category は Yahoo! のカテゴリ名（元データ）のまま残す
+    own_category: CategoryAssignment | None = None
+    own_category_ids: list[str] = Field(default_factory=list)  # 主カテゴリ＋該当する全カテゴリ
+    gender: Gender | None = None
+    fetched_at: datetime | None = None

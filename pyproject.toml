@@ -1,0 +1,39 @@
+[project]
+name = "fashion-search"
+version = "0.0.1"
+description = "国内ファッションブランド横断検索 Phase 0（Yahoo!ショッピングAPI検証）"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.166.0",
+    "uvicorn==0.56.0",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "pyyaml==6.0.4",
+    "psycopg[binary]==3.3.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "respx==0.23.1",
+    "ruff==0.17.6",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101"]  # pytest の assert を許可
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "E501"]  # ダミー認証情報（架空値）・長い例文を許可
