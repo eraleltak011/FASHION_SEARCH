@@ -19,7 +19,9 @@ settings:
 shops:
   - {id: cm-sundaysbest, name: SUNDAYS BEST, url: "https://shop.thesundaysbest.com/", condition: new, brand_from: [name_paren]}
   - {id: cm-troupe, name: TROUPE, url: "https://shop.troupe-web.com/", condition: new, brand_from: [name_slash, category]}
-  - {id: cm-specs, name: SPECS, url: "https://specs03.shop-pro.jp/", condition: new}
+  # SPECS: カテゴリ名 = ブランド（WACKO MARIA・BOWWOW など）。福袋のカテゴリは除く。一覧に売り切れの印が出ない
+  - {id: cm-specs, name: SPECS, url: "https://specs03.shop-pro.jp/", condition: new, brand_from: [category],
+     brand_ignore: ["HAPPY PACK.福袋"]}
   - {id: cm-happygolucky, name: H-L, url: "https://happygolucky.shop-pro.jp/", condition: new}
   - {id: cm-insonlinestore, name: INS ONLINE STORE, url: "https://insonlinestore.shop-pro.jp/", condition: new}
   - {id: cm-auggie, name: Auggie, url: "https://auggie.shop-pro.jp/", condition: new}
