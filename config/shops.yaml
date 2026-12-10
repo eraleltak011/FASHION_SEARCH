@@ -167,3 +167,7 @@ shops:
 - name: JScompany
   yahoo_seller_id: jscompany-store
   verified: "2026-12-10 保存済みAPIレスポンスで sellerId・店舗名（JScompany Yahoo!店）・新品（NARU）を確認"
+- name: MIDLAND SHIP
+  yahoo_seller_id: midlandship
+  verified: "2026-12-10 APIで確認（seller.name: MIDLAND SHIP、対象カテゴリの商品 1630件）"
+  focus: アウトドア・上質な日常着（OLDMAN'S TAILOR）
