@@ -10,7 +10,7 @@
 settings:
   user_agent: "fashion-search-personal/0.1 (non-commercial; low-rate)"
   min_interval_sec: 1.0   # 同じ店舗へのリクエストの間隔（1秒未満にはできない）
-  max_parallel: 4         # 同時に取る店舗の数
+  max_parallel: 8         # 同時に取る店舗の数（2026-12-10 ユーザー判断で4→8。同じ店舗への1秒間隔は変えない）
   refetch_days: 5         # 取ってからこの日数で取り直す（保持期限7日より前）
   max_pages_per_shop: 3000  # 1回の実行で1店舗から取る商品ページの上限
   max_list_pages: 50        # 1カテゴリで見る一覧のページ数の上限（1ページ100件）
