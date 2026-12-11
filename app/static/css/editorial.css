@@ -486,6 +486,8 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 .narrow-card-cut { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 6px; padding: 0 10px; font-size: var(--fs-xs); }
 .narrow-card-cut span { font-size: 1rem; line-height: 1; }
 .narrow-sheet { max-width: 560px; }
+/* 高さが決まったシートの中で、行が縮んで重ならないように */
+.narrow-sheet .sheet-body { grid-auto-rows: max-content; grid-template-rows: none; align-content: start; }
 .narrow-sheet-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .narrow-sheet-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; padding-bottom: env(safe-area-inset-bottom); }
 .narrow-sheet-opt {
@@ -505,17 +507,25 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 .narrow-want-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .narrow-want-chips .chip { min-height: 34px; }
 .narrow-actions { flex: none; display: flex; gap: 6px; }
+/* 「これだけ」: 未選択は枠だけ／同じ種類で選択中があるときの「＋足す」は点線／選択中は塗り＋✓ */
 .narrow-keep-btn {
-  flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--c-accent); border-radius: var(--radius-pill);
-  background: none; color: var(--c-accent); font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  min-width: 5.6em; min-height: 36px; padding: 0 10px; border: 1px solid var(--c-accent); border-radius: var(--radius-pill);
+  background: none; color: var(--c-accent); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer;
 }
+.narrow-keep-btn:hover { background: color-mix(in srgb, var(--c-accent) 12%, transparent); }
+.narrow-keep-btn.is-add { border-style: dashed; }
 .narrow-keep-btn[aria-pressed="true"] { background: var(--c-accent); color: var(--c-on-accent); }
+.narrow-keep-btn[aria-pressed="true"] span { font-size: 0.95em; }
+.narrow-facet.is-kept { background: color-mix(in srgb, var(--c-accent) 8%, transparent); }
+.narrow-sheet-opt.is-kept { border-color: var(--c-accent); }
 .narrow-facet.is-kept .narrow-facet-name { color: var(--c-accent); }
 .narrow-facet.is-kept .narrow-facet-bar i { background: var(--c-accent); }
 .narrow-tab-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: var(--c-accent); vertical-align: middle; }
 .narrow-unknown { margin-bottom: var(--sp-2); }
 @media (max-width: 380px) {
-  .narrow-keep-btn, .narrow-cut-btn { padding: 0 10px; }
+  .narrow-keep-btn, .narrow-cut-btn { padding: 0 8px; }
+  .narrow-keep-btn { min-width: 5.2em; }
 }
 .narrow-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; border: 1px solid var(--c-line); vertical-align: -1px; }
 .narrow-sheet-text .narrow-swatch { margin-right: 4px; }
