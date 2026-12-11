@@ -1191,6 +1191,8 @@ function route() {
   if ((m = path.match(/^\/products\/([A-Za-z0-9_-]+)$/))) { location.replace(`/products/yahoo/${encodeURIComponent(m[1])}${location.search}`); return null; }
   if (path === "/sale") return renderSale();
   if (path === "/favorites") return renderFavorites();
+  // 消して探す（別のモジュール。キャッシュの版は pages.js と同じ）
+  if (path === "/narrow") return import(`./narrow.js${new URL(import.meta.url).search}`).then((m) => m.renderNarrow(root, setTitle)).catch((e) => loadingFailed(e, route));
   if (path === "/debug") return renderDebugHome();
   if (path === "/debug/no-measurements") return renderDebugNoMeasure();
   if (path === "/debug/groups") return renderDebugGroups();

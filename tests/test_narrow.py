@@ -1,0 +1,113 @@
+"""消して探す（/narrow）のテスト。実APIは呼ばない（架空の商品をテスト用DBに入れる）。
+
+除外（素材・特徴・生地・カテゴリ・ショップ）は、当たる商品だけを消し、読み取れていない商品は
+消さずに残す。件数（/api/narrow/facets）は条件に一致する商品を、まとめた単位で数える。
+"""
+
+import pytest
+
+from tests.test_pages_api import _set, client  # noqa: F401  （client は fixture）
+from tests.test_storage import _insert
+
+EV = {"snippet": "x", "source_field": "description"}
+
+
+def _mat(name, pct):
+    return {"material": name, "percent": pct, "part": None, "evidence": EV}
+
+
+@pytest.fixture(autouse=True)
+def _clean_groups(db):
+    with db.connect() as conn:
+        conn.execute("TRUNCATE product_groups, group_candidates")
+
+
+def _seed(db):
+    """綿100のスウェット・TC のシャツ・素材不明のパンツ・GORE-TEX のジャケット・靴下（小物）。"""
+    _insert(db, "sweat", categories=("tops", "sweat"), shop="a", materials=[_mat("cotton", 100)],
+            materials_status="found", material_label={"label": "綿100", "materials": ["cotton"]})  # fmt: skip
+    _insert(db, "shirt", categories=("tops", "shirt"), shop="b",
+            materials=[_mat("cotton", 65), _mat("polyester", 35)], materials_status="found",
+            material_label={"label": "TC", "materials": ["cotton", "polyester"]})  # fmt: skip
+    _insert(db, "pants", categories=("pants",), shop="b")  # 素材が読めていない
+    _insert(db, "jacket", categories=("outer", "jacket"), shop="c",
+            materials=[_mat("nylon", 100)], materials_status="found",
+            fabric_features=[{"label": "GORE-TEX", "evidence": EV}],
+            fabric_structure=[{"name": "ripstop", "evidence": EV}], fabric_structure_status="found")  # fmt: skip
+    _insert(db, "socks", categories=("goods", "goods_other"), shop="a",
+            materials=[_mat("wool", 80), _mat("polyester", 20)], materials_status="found")  # fmt: skip
+    _set(db, "sweat", master_brand="LOOPWHEELER")
+    _set(db, "shirt", master_brand="COMOLI")
+    _set(db, "jacket", master_brand="COMOLI")
+
+
+def _ids(result):
+    return {p.source_product_id for p in result.products}
+
+
+ALL = {"sweat", "shirt", "pants", "jacket", "socks"}
+
+
+def test_exclude_material_keeps_unread_products(db):
+    _seed(db)
+    assert _ids(db.search_products()) == ALL
+    # ポリエステルが少しでも入っている服を消す。素材が読めていないパンツは残す
+    assert _ids(db.search_products(exclude_materials=["polyester"])) == {"sweat", "pants", "jacket"}
+
+
+def test_exclude_category_shop_blend_fabric(db):
+    _seed(db)
+    # 大きいまとまり（トップス）で消すと、その下のアイテムもまとめて消える
+    assert _ids(db.search_products(exclude_categories=["tops"])) == {"pants", "jacket", "socks"}
+    assert _ids(db.search_products(exclude_categories=["goods_other"])) == ALL - {"socks"}
+    assert _ids(db.search_products(exclude_shops=["b"])) == {"sweat", "jacket", "socks"}
+    # 特徴は素材の組み合わせ（TC）と生地の名前（GORE-TEX）のどちらでも消せる
+    assert _ids(db.search_products(exclude_blends=["TC", "GORE-TEX"])) == {
+        "sweat",
+        "pants",
+        "socks",
+    }
+    assert _ids(db.search_products(exclude_fabrics=["ripstop"])) == ALL - {"jacket"}
+    # 組み合わせると、どれかに当たる商品が消える
+    got = db.search_products(exclude_categories=["goods"], exclude_brands=["COMOLI"], grouped=True)
+    assert _ids(got) == {"sweat", "pants"}
+
+
+def test_facets_count_what_is_left(db):
+    _seed(db)
+    f = db.search_facets(exclude_categories=["goods"])
+    assert f.total == 4
+    brands = {x["value"]: x["count"] for x in f.facets["brand"]}
+    assert brands == {"COMOLI": 2, "LOOPWHEELER": 1}
+    cats = {x["value"]: x["count"] for x in f.facets["category"]}
+    assert cats["tops"] == 2 and cats["pants"] == 1 and "goods" not in cats
+    assert {x["value"] for x in f.facets["material"]} == {"cotton", "polyester", "nylon"}
+    assert {x["value"] for x in f.facets["blend"]} == {"綿100", "TC", "GORE-TEX"}
+    shops = {x["value"]: x["count"] for x in f.facets["shop"]}
+    assert shops == {"a": 1, "b": 2, "c": 1}
+    # 多い順に並ぶ
+    assert f.facets["brand"][0]["value"] == "COMOLI"
+
+
+def test_narrow_api(client, db):  # noqa: F811
+    _seed(db)
+    res = client.get(
+        "/api/search",
+        params=[
+            ("exclude_material", "polyester"),
+            ("exclude_category", "outer"),
+            ("grouped", "false"),
+        ],
+    )
+    assert res.status_code == 200
+    assert {p["source_product_id"] for p in res.json()["products"]} == {"sweat", "pants"}
+    res = client.get("/api/narrow/facets", params=[("exclude_shop", "a"), ("limit", "5")])
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 3
+    assert {x["value"] for x in body["facets"]["shop"]} == {"b", "c"}
+    # 知らないカテゴリ・特徴、形の違う値は 400
+    assert client.get("/api/search", params={"exclude_category": "nope"}).status_code == 400
+    assert client.get("/api/narrow/facets", params={"exclude_blend": "なにか"}).status_code == 400
+    assert client.get("/api/narrow/facets", params={"exclude_shop": "a b"}).status_code == 400
+    assert client.get("/narrow").status_code == 200

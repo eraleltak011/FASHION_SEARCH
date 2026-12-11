@@ -136,3 +136,8 @@
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* 消して探すの「この服から消す」は、スマホでも下から出る短いシートにする（全画面にしない） */
+@media (max-width: 1023px) {
+  .sheet.narrow-sheet { top: auto; bottom: 0; height: auto; max-height: 85dvh; max-width: 560px; margin: 0 auto; border-radius: var(--radius) var(--radius) 0 0; }
+}

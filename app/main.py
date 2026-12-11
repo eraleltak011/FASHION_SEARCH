@@ -194,6 +194,7 @@ def page_search() -> FileResponse:
 @app.get("/shops", include_in_schema=False)
 @app.get("/sale", include_in_schema=False)
 @app.get("/favorites", include_in_schema=False)
+@app.get("/narrow", include_in_schema=False)
 def page_simple() -> FileResponse:
     return _page("page.html")
 
@@ -509,6 +510,39 @@ def _exclusions(names: list[str] | None) -> list[str]:
     return out
 
 
+def _exclude_values(
+    values: list[str] | None, name: str, pattern: str = r"[A-Za-z0-9_\-]{1,64}"
+) -> list[str]:
+    """消して探す（/narrow）の除外（素材・生地・カテゴリ・ショップ）。形の違う値・多すぎは 400。"""
+    out = list(dict.fromkeys(v for v in values or [] if v))
+    if len(out) > 200:
+        raise HTTPException(400, f"{name} は200個までです")
+    for v in out:
+        if not re.fullmatch(pattern, v):
+            raise HTTPException(400, f"{name} の値が正しくありません: {v[:20]}")
+    return out
+
+
+def _exclude_blends(values: list[str] | None) -> list[str]:
+    out = list(dict.fromkeys(v for v in values or [] if v))
+    allowed = {*blend_labels(), *feature_labels()}
+    for v in out:
+        if v not in allowed:
+            raise HTTPException(400, f"不明な特徴です: {v[:20]}")
+    return out
+
+
+def _exclude_categories(values: list[str] | None) -> list[str]:
+    out = _exclude_values(values, "exclude_category", r"[a-z0-9_]{1,40}")
+    for c in out:
+        if c not in get_master().nodes:
+            raise HTTPException(400, f"不明なカテゴリです: {c}")
+    return out
+
+
+ExcludeParam = Annotated[list[str] | None, Query(max_length=200)]
+
+
 @app.get("/api/search", response_model=SearchResponse)
 def api_search(
     request: Request,
@@ -606,6 +640,12 @@ def api_search(
         list[str] | None,
         Query(description="除くブランド（正式名。ブラウザの非表示ブランド。500個まで）"),
     ] = None,
+    # 消して探す（/narrow）の除外。読み取れていない商品は消さずに残す
+    exclude_material: ExcludeParam = None,
+    exclude_blend: ExcludeParam = None,
+    exclude_fabric: ExcludeParam = None,
+    exclude_category: ExcludeParam = None,
+    exclude_shop: ExcludeParam = None,
 ) -> SearchResponse:
     """保存済みの商品だけを検索する。Yahoo! API は呼ばない。
 
@@ -694,6 +734,11 @@ def api_search(
             limit=results,
             grouped=grouped,
             exclude_brands=_exclusions(exclude_brand),
+            exclude_materials=_exclude_values(exclude_material, "exclude_material"),
+            exclude_blends=_exclude_blends(exclude_blend),
+            exclude_fabrics=_exclude_values(exclude_fabric, "exclude_fabric"),
+            exclude_categories=_exclude_categories(exclude_category),
+            exclude_shops=_exclude_values(exclude_shop, "exclude_shop"),
         )
     except (psycopg.Error, MissingCredentialsError) as e:
         logger.warning("database error: %s", type(e).__name__)
@@ -712,6 +757,58 @@ def api_search(
         matched_sizes=result.matched_sizes,
         hit_sizes=result.hit_sizes,
     )
+
+
+class FacetItem(BaseModel):
+    value: str  # 除外に使う値（ブランド名・カテゴリID・素材ID・特徴の名前・ショップID）
+    label: str | None = None  # 表示名（ショップ名だけ。ほかは画面の表で引く）
+    count: int  # 条件に一致する商品の数（同じ商品はまとめて1つ）
+
+
+class FacetsResponse(BaseModel):
+    total: int
+    facets: dict[str, list[FacetItem]]
+
+
+@app.get("/api/narrow/facets", response_model=FacetsResponse)
+def api_narrow_facets(
+    q: str | None = Query(default=None, max_length=100),
+    category: Annotated[list[str] | None, Query()] = None,
+    gender: Literal["men", "women"] | None = None,
+    condition: Literal["new", "used"] | None = None,
+    price_from: int | None = Query(default=None, ge=0),
+    price_to: int | None = Query(default=None, ge=0),
+    limit: int = Query(default=30, ge=1, le=60),
+    exclude_brand: Annotated[list[str] | None, Query()] = None,
+    exclude_material: ExcludeParam = None,
+    exclude_blend: ExcludeParam = None,
+    exclude_fabric: ExcludeParam = None,
+    exclude_category: ExcludeParam = None,
+    exclude_shop: ExcludeParam = None,
+) -> FacetsResponse:
+    """消して探す: 条件に一致する商品を、ブランド・カテゴリ・素材・特徴・ショップ別に数える。"""
+    categories = list(dict.fromkeys(category or []))
+    for c in categories:
+        if not re.fullmatch(r"[a-z0-9_]{1,40}", c) or c not in get_master().nodes:
+            raise HTTPException(400, f"不明なカテゴリです: {c}")
+    result = _db_call(
+        lambda: get_service().repo.search_facets(
+            limit=limit,
+            terms=[t for t in (q or "").split() if t][:5],
+            category=categories,
+            gender=gender,
+            condition=condition,
+            price_from=price_from,
+            price_to=price_to,
+            exclude_brands=_exclusions(exclude_brand),
+            exclude_materials=_exclude_values(exclude_material, "exclude_material"),
+            exclude_blends=_exclude_blends(exclude_blend),
+            exclude_fabrics=_exclude_values(exclude_fabric, "exclude_fabric"),
+            exclude_categories=_exclude_categories(exclude_category),
+            exclude_shops=_exclude_values(exclude_shop, "exclude_shop"),
+        )
+    )
+    return FacetsResponse(total=result.total, facets=result.facets)
 
 
 class StoredProduct(BaseModel):

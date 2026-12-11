@@ -9,14 +9,14 @@
   <link rel="icon" href="/static/img/klep/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/img/klep/favicon.ico" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/img/klep/icon-192.png">
-  <script src="/static/js/theme.js?v=20261211-k5"></script>
-  <link rel="stylesheet" href="/static/css/tokens.css?v=20261211-k5">
-  <link rel="stylesheet" href="/static/css/base.css?v=20261211-k5">
-  <link rel="stylesheet" href="/static/css/components.css?v=20261211-k5">
-  <link rel="stylesheet" href="/static/css/layout.css?v=20261211-k5">
-  <link rel="stylesheet" href="/static/css/editorial.css?v=20261211-k5">
-  <link rel="stylesheet" href="/static/css/responsive.css?v=20261211-k5">
-  <script type="module" src="/static/js/pages.js?v=20261211-k5"></script>
+  <script src="/static/js/theme.js?v=20261211-k7"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=20261211-k7">
+  <link rel="stylesheet" href="/static/css/base.css?v=20261211-k7">
+  <link rel="stylesheet" href="/static/css/components.css?v=20261211-k7">
+  <link rel="stylesheet" href="/static/css/layout.css?v=20261211-k7">
+  <link rel="stylesheet" href="/static/css/editorial.css?v=20261211-k7">
+  <link rel="stylesheet" href="/static/css/responsive.css?v=20261211-k7">
+  <script type="module" src="/static/js/pages.js?v=20261211-k7"></script>
 </head>
 <body class="page-body">
   <a class="skip-link" href="#main">本文へ移動</a>
@@ -29,6 +29,7 @@
       </a>
       <nav class="header-nav" aria-label="メイン">
         <a href="/search" data-nav="/search">服を探す</a>
+        <a href="/narrow" data-nav="/narrow">消して探す</a>
         <a href="/brands" data-nav="/brands">ブランド</a>
         <a href="/shops" data-nav="/shops">ショップ</a>
         <a href="/sale" data-nav="/sale" class="nav-sale">セール</a>
@@ -54,6 +55,7 @@
   <nav class="bottom-nav" aria-label="メイン">
     <a href="/" data-nav="/"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>ホーム</a>
     <a href="/search" data-nav="/search" id="nav-search"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z"/><path d="m15.5 15.5 5 5"/></svg>検索</a>
+    <a href="/narrow" data-nav="/narrow"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V18l-4 2v-7.5z"/><path d="M16 19h5"/></svg>消して探す</a>
     <a href="/brands" data-nav="/brands"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v6H4zM13 14h7v6h-7z"/></svg>ブランド</a>
     <a href="/sale" data-nav="/sale"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 12.5 11.5 4.5H19.5V12.5L11.5 20.5z"/><path d="M15.5 8.5h.01"/></svg>セール</a>
     <a href="/favorites" data-nav="/favorites"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>お気に入り</a>
@@ -66,7 +68,7 @@
         <p class="hint">国内の独立系ブランドを、素材・生地・実寸で横断検索する個人向けのサービスです。</p>
       </div>
       <nav class="footer-nav" aria-label="サイト内">
-        <a href="/">ホーム</a><a href="/search">検索</a><a href="/brands">ブランド</a><a href="/shops">ショップ</a><a href="/sale">セール</a><a href="/favorites">お気に入り</a>
+        <a href="/">ホーム</a><a href="/search">検索</a><a href="/narrow">消して探す</a><a href="/brands">ブランド</a><a href="/shops">ショップ</a><a href="/sale">セール</a><a href="/favorites">お気に入り</a>
       </nav>
       <p class="hint footer-note">価格・在庫は取得時点のものです。購入前に各ショップの商品ページでご確認ください。素材・生地・実寸は商品説明文からの自動抽出です。</p>
       <!-- Begin Yahoo! JAPAN Web Services Attribution Snippet -->

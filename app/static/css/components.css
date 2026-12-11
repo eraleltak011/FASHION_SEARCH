@@ -218,12 +218,12 @@ dialog::backdrop { background: var(--c-overlay); }
 .card-hide-btn:hover { color: var(--c-ink); text-decoration: underline; text-underline-offset: 3px; }
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(72px + env(safe-area-inset-bottom));
-  z-index: 50; display: flex; align-items: center; gap: var(--sp-3); max-width: calc(100% - 2 * var(--sp-4));
+  z-index: 50; display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 2 * var(--sp-4));
   padding: var(--sp-2) var(--sp-4); border-radius: var(--radius-pill); background: var(--c-ink); color: var(--c-bg);
   font-size: var(--fs-sm); box-shadow: 0 4px 16px rgb(0 0 0 / .2);
 }
 .toast[hidden] { display: none; }
-.toast .link-btn { color: inherit; font-weight: 700; }
+.toast .link-btn { color: inherit; font-weight: 700; white-space: nowrap; flex: none; }
 /* パンツの丈（すべて / フルレングス / ショーツ） */
 .length-field { border: 0; margin: 0; padding: 0; min-width: 0; }
 .length-field legend { padding: 0; margin-bottom: 4px; font-size: var(--fs-sm); color: var(--c-muted); }

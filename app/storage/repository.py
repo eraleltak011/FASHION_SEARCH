@@ -73,6 +73,13 @@ class SearchResult:
 
 
 @dataclass
+class SearchFacets:
+    total: int  # 条件に一致する商品の数（同じ商品はまとめて1つ）
+    # 種類（brand / category / material / blend / shop）→ [{value, label, count}]（多い順）
+    facets: dict[str, list[dict]]
+
+
+@dataclass
 class _Check:
     """条件1つ: 一致のSQL・判定できるかのSQLと、それぞれの引数。"""
 
@@ -431,7 +438,7 @@ class Repository:
 
     # ------------------------------------------------------------ 期限切れ削除
 
-    def search_products(
+    def _judged(
         self,
         *,
         terms: list[str] | None = None,
@@ -453,7 +460,6 @@ class Repository:
         origins: list[str] | None = None,
         stock_sizes: list[str] | None = None,
         measures: dict[str, tuple[float | None, float | None]] | None = None,
-        verdict: str = "match",
         shop_id: str | None = None,
         category: str | list[str] | None = None,
         length: str | None = None,
@@ -462,27 +468,42 @@ class Repository:
         in_stock: bool | None = None,
         price_from: int | None = None,
         price_to: int | None = None,
-        sort: str = "new",
-        offset: int = 0,
-        limit: int = 30,
-        grouped: bool = False,
         exclude_brands: list[str] | None = None,
-    ) -> SearchResult:
-        """保存済みの商品を検索する（外部APIは呼ばない）。
+        exclude_materials: list[str] | None = None,
+        exclude_blends: list[str] | None = None,
+        exclude_fabrics: list[str] | None = None,
+        exclude_categories: list[str] | None = None,
+        exclude_shops: list[str] | None = None,
+    ) -> tuple[str, list, _Refinement]:
+        """検索の条件を「判定つきの出品」の SQL（列 v: 0=一致 1=判定不可、gk: まとめのキー）にする。
 
-        - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
-        - 抽出情報の条件（素材・生地・カラー・シルエット・生産国・在庫のあるサイズ・実寸）は
-          出品ごとに一致 / 判定不可 / 不一致 を全件に対して判定する。
-          不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
-        - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
-        - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
-          グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
+        search_products と search_facets で同じ条件を使うため。戻り値は (SQL, 引数, 抽出条件)。
         """
         # 非表示ブランドは除く。保存先は各ブラウザ（localStorage）で、検索のたびに名前が届く
         where, args = ["TRUE"], []
         if exclude_brands:
             where.append("(master_brand IS NULL OR NOT (master_brand = ANY(%s)))")
             args.append(list(exclude_brands))
+        # 消して探す（/narrow）の除外。読み取れていない商品（素材が空など）は消さずに残す
+        if exclude_materials:
+            where.append("NOT (s_materials && %s::text[])")
+            args.append(list(exclude_materials))
+        if exclude_fabrics:
+            where.append("NOT (s_fabrics && %s::text[])")
+            args.append(list(exclude_fabrics))
+        if exclude_blends:
+            # 特徴: 素材の組み合わせ（綿100・ポリ混 など）と生地の名前（GORE-TEX など）
+            where.append(
+                "(s_material_label IS NULL OR NOT s_material_label = ANY(%s))"
+                " AND NOT (s_features && %s::text[])"
+            )
+            args += [list(exclude_blends), list(exclude_blends)]
+        if exclude_categories:
+            where.append("NOT (own_category_ids && %s::text[])")
+            args.append(list(exclude_categories))
+        if exclude_shops:
+            where.append("(shop_id IS NULL OR NOT shop_id = ANY(%s))")
+            args.append(list(exclude_shops))
         for t in terms or []:
             # 素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる（OR）
             mats, fabs, cats = term_vocab(t)
@@ -613,6 +634,101 @@ class Repository:
             ]
         else:
             v_sql, v_args = "0", []
+        cond = " AND ".join(where)
+        judged = (
+            f"SELECT *, {GROUP_KEY} AS gk FROM (SELECT p.*, {v_sql} AS v FROM products p "  # noqa: S608
+            f"WHERE {cond}) x WHERE v < 2"
+        )
+        return judged, [*v_args, *args], ref
+
+    def search_products(
+        self,
+        *,
+        terms: list[str] | None = None,
+        brand_ids: list[int] | None = None,
+        brands: list[str] | None = None,
+        brand_tags: list[str] | None = None,
+        brand_unknown: bool = False,
+        sources: list[str] | None = None,
+        sale: str | None = None,
+        sale_kinds: list[str] | None = None,
+        min_discount: int | None = None,
+        material: str | None = None,
+        blend: list[str] | None = None,
+        fabric: str | None = None,
+        color: str | None = None,
+        color_families: list[str] | None = None,
+        silhouettes: list[str] | None = None,
+        silhouette_estimated: bool = True,
+        origins: list[str] | None = None,
+        stock_sizes: list[str] | None = None,
+        measures: dict[str, tuple[float | None, float | None]] | None = None,
+        verdict: str = "match",
+        shop_id: str | None = None,
+        category: str | list[str] | None = None,
+        length: str | None = None,
+        gender: str | None = None,
+        condition: str | None = None,
+        in_stock: bool | None = None,
+        price_from: int | None = None,
+        price_to: int | None = None,
+        sort: str = "new",
+        offset: int = 0,
+        limit: int = 30,
+        grouped: bool = False,
+        exclude_brands: list[str] | None = None,
+        exclude_materials: list[str] | None = None,
+        exclude_blends: list[str] | None = None,
+        exclude_fabrics: list[str] | None = None,
+        exclude_categories: list[str] | None = None,
+        exclude_shops: list[str] | None = None,
+    ) -> SearchResult:
+        """保存済みの商品を検索する（外部APIは呼ばない）。
+
+        - 基本条件（キーワード・ブランド・価格など）は通常の WHERE。
+        - 抽出情報の条件（素材・生地・カラー・シルエット・生産国・在庫のあるサイズ・実寸）は
+          出品ごとに一致 / 判定不可 / 不一致 を全件に対して判定する。
+          不一致は除き、一致と判定不可は混ぜずに verdict で選んで返す。
+        - 実寸の複数条件は、同じサイズの行（measurements の1要素）がすべてを満たすときだけ一致。
+        - grouped=True のときは判定のあとで同じ商品をまとめる。代表は「一致の出品のうち最安」。
+          グループ内に一致の出品が1件でもあれば、そのグループは一致の一覧に出る。
+        """
+        judged, base_args, ref = self._judged(
+            terms=terms,
+            brand_ids=brand_ids,
+            brands=brands,
+            brand_tags=brand_tags,
+            brand_unknown=brand_unknown,
+            sources=sources,
+            sale=sale,
+            sale_kinds=sale_kinds,
+            min_discount=min_discount,
+            material=material,
+            blend=blend,
+            fabric=fabric,
+            color=color,
+            color_families=color_families,
+            silhouettes=silhouettes,
+            silhouette_estimated=silhouette_estimated,
+            origins=origins,
+            stock_sizes=stock_sizes,
+            measures=measures,
+            shop_id=shop_id,
+            category=category,
+            length=length,
+            gender=gender,
+            condition=condition,
+            in_stock=in_stock,
+            price_from=price_from,
+            price_to=price_to,
+            exclude_brands=exclude_brands,
+            exclude_materials=exclude_materials,
+            exclude_blends=exclude_blends,
+            exclude_fabrics=exclude_fabrics,
+            exclude_categories=exclude_categories,
+            exclude_shops=exclude_shops,
+        )
+        active = "(sale_period_end IS NULL OR sale_period_end > now())"
         order = {
             # 新着 = 初めて見つけた日時（再取得で並びが変わらないように）
             "new": "first_seen_at DESC, source, source_product_id",
@@ -626,11 +742,6 @@ class Repository:
             "OR sale_period_end > now())) IS TRUE DESC, price ASC NULLS LAST, "
             "source, source_product_id",
         }[sort]
-        cond = " AND ".join(where)
-        judged = (
-            f"SELECT *, {GROUP_KEY} AS gk FROM (SELECT p.*, {v_sql} AS v FROM products p "  # noqa: S608
-            f"WHERE {cond}) x WHERE v < 2"
-        )
         # グループの判定（gv）は出品の最良。出品数・価格帯は gv と同じ判定の出品だけで数える
         # （一致のグループに、判定不可の出品の価格や件数を混ぜない）
         graded = f"SELECT j.*, min(v) OVER (PARTITION BY gk) AS gv FROM ({judged}) j"  # noqa: S608
@@ -645,7 +756,6 @@ class Repository:
             "max(price) FILTER (WHERE v = gv) OVER (PARTITION BY gk) AS maxp "
             f"FROM ({graded}) j"
         )
-        base_args = [*v_args, *args]
         target = {"match": 0, "unknown": 1}[verdict]
         pick = "rn = 1 AND gv = %s" if grouped else "v = %s"
         count_by = "rn = 1 AND gv" if grouped else "v"
@@ -701,6 +811,45 @@ class Repository:
             matched_sizes=matched,
             hit_sizes=hits,
         )
+
+    def search_facets(self, *, limit: int = 30, **filters) -> SearchFacets:
+        """条件に一致する商品（まとめた件数）を、ブランド・カテゴリ・素材・特徴・ショップ別に数える。
+
+        「消して探す」（/narrow）で、いま多いもの＝消す候補を出すため。filters は
+        search_products と同じ条件（並び・件数・まとめの指定は除く）。判定不可の商品は数えない。
+        """
+        judged, args, _ = self._judged(**filters)
+        part = (
+            "(SELECT %s::text AS kind, {v} AS value, {label} AS label, count(DISTINCT gk) AS n "
+            "FROM m{join}{where} GROUP BY 2 ORDER BY 4 DESC, 2 LIMIT %s)"
+        )
+        parts = [
+            ("brand", "master_brand", "NULL", "", " WHERE master_brand IS NOT NULL"),
+            ("category", "c", "NULL", " CROSS JOIN LATERAL unnest(m.own_category_ids) AS u(c)", ""),
+            ("material", "x", "NULL", " CROSS JOIN LATERAL unnest(m.s_materials) AS u(x)", ""),
+            ("blend", "s_material_label", "NULL", "", " WHERE s_material_label IS NOT NULL"),
+            ("blend", "f", "NULL", " CROSS JOIN LATERAL unnest(m.s_features) AS u(f)", ""),
+            ("shop", "shop_id", "max(product->'shop'->>'name')", "", " WHERE shop_id IS NOT NULL"),
+        ]
+        sql = (
+            f"WITH m AS MATERIALIZED (SELECT * FROM ({judged}) j WHERE v = 0) "  # noqa: S608
+            "SELECT 'total', NULL, NULL, count(DISTINCT gk) FROM m UNION ALL "
+            + " UNION ALL ".join(
+                part.format(v=v, label=label, join=join, where=where)
+                for _, v, label, join, where in parts
+            )
+        )
+        part_args = [x for kind, *_ in parts for x in (kind, limit)]
+        out: dict[str, list[dict]] = {}
+        total = 0
+        with self.connect() as conn:
+            for kind, value, label, n in conn.execute(sql, [*args, *part_args]).fetchall():
+                if kind == "total":
+                    total = n
+                elif value:
+                    out.setdefault(kind, []).append({"value": value, "label": label, "count": n})
+        out["blend"] = sorted(out.get("blend", []), key=lambda f: -f["count"])[:limit]
+        return SearchFacets(total=total, facets=out)
 
     def products_by_keys(self, keys: list[tuple[str, str]]) -> list[tuple[Product, datetime]]:
         """保存期間内の商品を (取得元, ID) で取り出す（お気に入り・詳細用）。
