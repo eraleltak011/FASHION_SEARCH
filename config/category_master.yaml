@@ -215,7 +215,7 @@ kids:
   ignore: ['kids love gaite']   # ブランド名（大人の靴）
 
 no_genre:
-  non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
+  non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'fragrance', フレグランス, 芳香剤, 'perfume', 香水, 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
              'tissue', 'dust ?box', 'trash ?box', 'container', 'chair', 'table', 'tablet stand', 'mouse ?pad', 'pennant',
              'dish ?towel', 'towel', 'pillow', 'cushion', 'blanket', 'coffee', 'candle', 'incense', 'stickers?', 'posters?',
              'shoe ?trees?', 'karabiner', 'carabiner', 'phone (?:case|folio)', 'smart ?phone', 'glass code', 'reel',
