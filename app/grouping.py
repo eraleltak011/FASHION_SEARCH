@@ -40,7 +40,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from app.colors import load_colors
-from app.masters import NO_BRAND, NameMatcher, brand_key
+from app.masters import AUTO_NO_NAME_SEARCH, NO_BRAND, NameMatcher, brand_key
 
 # 候補にする商品名の類似度（文字3-gram の Jaccard 係数）と、価格の比の下限
 NAME_SIMILARITY = 0.55
@@ -143,13 +143,14 @@ class BrandResolver:
             for a in [b["name"], *(b.get("aliases") or [])]:
                 if k := brand_key(a):
                     self.by_name[k] = canon
-        # 商品名から探すときは長い名前から（「STEIN」より「SSSTEIN」を優先）。短い名前は単語単位
+        # 商品名から探すときは長い名前から（「STEIN」より「SSSTEIN」を優先）。短い名前は単語単位。
+        # 自動で足したブランドのふつうの語（AUTO_NO_NAME_SEARCH）は商品名から探さない
         self.matcher = NameMatcher(
             {
                 a: brand_key(b["name"])
                 for b in brands
                 for a in [b["name"], *(b.get("aliases") or [])]
-                if a
+                if a and not (b.get("auto") and brand_key(a) in AUTO_NO_NAME_SEARCH)
             }
         )
 

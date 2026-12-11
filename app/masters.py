@@ -54,6 +54,17 @@ def _alias_pattern(alias: str) -> re.Pattern[str] | None:
     return re.compile(edge(t[0], "l") + body + edge(t[-1], "r") + tail)
 
 
+# 自動で足したブランドのうち、ふつうの語・数字の名前（2026-12-11）。ブランド項目と同じときだけ当て、
+# 商品名からは探さない（「SLIP ON」→ On、「MONOCHROME」→ CHROME などの誤りがあった）
+AUTO_NO_NAME_SEARCH = frozenset(
+    {
+        "color", "on", "47", "430", "detail", "pan", "baker", "chrome", "fat", "ace", "bless",
+        "camp", "save", "theory", "mine", "rig", "dope", "breath", "electric", "hockey", "joker",
+        "bring", "milestone", "スケーター",
+    }
+)  # fmt: skip
+
+
 class NameMatcher:
     """商品名に入っているブランド名（別名）を探す。長い名前を優先する。"""
 

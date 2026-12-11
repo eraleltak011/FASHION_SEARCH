@@ -56,3 +56,20 @@ def test_sale_info():
     ).kind == ("label_only")
     assert sale_info(10000, YPriceLabel.model_validate({"fixedPrice": 10000}), "シャツ") is None
     assert sale_info(10000, None, "シャツ 30%OFF").discount_rate is None  # 表記だけでは率を作らない
+
+
+def test_auto_brands_with_plain_words_are_not_searched_in_names():
+    """自動で足したブランドのふつうの語は、ブランド項目と同じときだけ当てる（2026-12-11）。"""
+    r = BrandResolver(
+        [
+            {"name": "COLOR COMMUNICATIONS", "aliases": ["Color"], "auto": True},
+            {"name": "DETAIL", "auto": True},
+            {"name": "CAMP", "aliases": ["CAMP"]},  # 人が管理するマスタは今までどおり探す
+        ]
+    )
+    assert master_brand(r, None, "Color", None) == "COLOR COMMUNICATIONS"
+    assert master_brand(r, None, "", "COLOR COMMUNICATIONS T-SHIRT") == "COLOR COMMUNICATIONS"
+    assert master_brand(r, None, "", "COLOR DENIM SLACKS") is None
+    assert master_brand(r, None, "ブランド登録なし", "POCKET DETAIL PANT") is None
+    assert master_brand(r, None, "DETAIL", None) == "DETAIL"
+    assert master_brand(r, None, "", "CAMP SHIRT") == "CAMP"
