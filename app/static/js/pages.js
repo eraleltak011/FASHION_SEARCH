@@ -891,7 +891,8 @@ async function renderProduct(source, id) {
   if ((p.own_category_ids || []).includes("pants") && !(p.own_category_ids || []).some((c) => c === "shorts" || c === "skirt")) {
     addAttr("シルエット", silhouetteText(p.silhouette), "判定できませんでした");
   }
-  addAttr("素材・混率", (p.materials || []).map(formatMaterial).join("、"), "商品ページから読み取れませんでした");
+  const mats = (p.materials || []).map(formatMaterial).join("、");
+  addAttr("素材・混率", mats && p.material_label ? `${p.material_label.label}（${mats}）` : mats, "商品ページから読み取れませんでした");
   addAttr("生地", (p.fabric_structure || []).map((x) => FABRICS[x.name] || x.name).join("、"), "商品ページから読み取れませんでした");
   addAttr("カラー", [...new Set(p.colors || [])].join("、"));
   // 生産国は商品名・説明文に記載があったときだけ（ブランドの国などから推測しない）

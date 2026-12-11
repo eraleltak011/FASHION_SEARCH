@@ -1,0 +1,72 @@
+"""素材の組み合わせの表示名（app/material_label.py・config/material_labels.yaml）。架空の例。"""
+
+from app.extraction import extract_all
+from app.material_label import judge, main_composition
+from app.models.product import Evidence, MaterialComponent
+
+
+def _c(material, percent=None, part=None):
+    return MaterialComponent(
+        material=material,
+        percent=percent,
+        part=part,
+        evidence=Evidence(source_field="description", snippet="-"),
+    )
+
+
+def _label(mats, cats):
+    r = judge(mats, cats)
+    return r.label if r else None
+
+
+def test_cotton_polyester_depends_on_category():
+    tc = [_c("cotton", 65), _c("polyester", 35)]
+    assert _label(tc, ["pants", "chino"]) == "TC"
+    assert _label(tc, ["tops", "sweat"]) == "ポリ混"
+    assert _label(tc, ["tops", "tshirt"]) == "ポリ混"
+    assert _label(tc, ["tops", "hoodie"]) == "ポリ混"
+    # スウェットパンツはパンツでも「ポリ混」（上の行が先）
+    assert _label(tc, ["pants", "sweatpants"]) == "ポリ混"
+    # 決めていないカテゴリには付けない
+    assert _label(tc, ["tops", "shirt"]) is None
+
+
+def test_single_material_100():
+    assert _label([_c("cotton", 100)], ["tops", "tshirt"]) == "綿100"
+    assert _label([_c("wool", 100)], ["tops", "knit"]) == "ウール100"
+    assert _label([_c("cotton", 95)], ["tops", "tshirt"]) is None
+    # 混率が書いていなければ 100 とみなさない
+    assert _label([_c("cotton")], ["tops", "tshirt"]) is None
+
+
+def test_nylon_cotton_any_category():
+    assert _label([_c("nylon", 60), _c("cotton", 40)], ["outer", "jacket"]) == "ナイロン混"
+    assert _label([_c("cotton", 60), _c("nylon", 40)], ["pants", "cargo"]) == "ナイロン混"
+
+
+def test_extra_material_does_not_match():
+    mats = [_c("cotton", 60), _c("polyester", 35), _c("polyurethane", 5)]
+    assert _label(mats, ["pants"]) is None
+
+
+def test_main_part_only():
+    # リブ・ポケットは見ない
+    mats = [_c("cotton", 100, "本体"), _c("cotton", 95, "リブ"), _c("polyurethane", 5, "リブ")]
+    assert _label(mats, ["tops", "sweat"]) == "綿100"
+    # 主な部位が2つ → 先に出てきた部位
+    mats = [_c("nylon", 100, "表地"), _c("polyester", 100, "中綿")]
+    assert main_composition(mats) == {"nylon": 100.0}
+    # 部位なしで合計が 100% を超える（表地と中綿の区別が読めていない）→ 付けない
+    mats = [_c("nylon", 100), _c("polyester", 100)]
+    assert main_composition(mats) is None
+    # 主な部位がない
+    assert main_composition([_c("cotton", 100, "ポケット")]) is None
+
+
+def test_mohair_extracted():
+    e = extract_all("ニット", None, "素材：モヘア 60% ウール 30% ナイロン 10%")
+    assert [(m.material, m.percent) for m in e.materials] == [
+        ("mohair", 60.0),
+        ("wool", 30.0),
+        ("nylon", 10.0),
+    ]

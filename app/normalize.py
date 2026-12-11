@@ -6,6 +6,7 @@ from typing import Any
 from app.category_master import CategoryMaster, get_master
 from app.colors import colorme_option_colors, colors_from_name, merge_colors
 from app.extraction import extract_all, strip_page_chrome
+from app.material_label import apply_material_label
 from app.models.product import Product
 from app.normalize_extra import (
     brand_resolver,
@@ -129,4 +130,5 @@ def build_product(
     apply_measure_scope(p, master)
     # シルエットは実寸・カテゴリ（丈のルールを含む）が決まったあとで付ける
     apply_silhouette(p)
+    apply_material_label(p)
     return p

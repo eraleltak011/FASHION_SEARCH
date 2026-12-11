@@ -4,7 +4,7 @@
 export const MATERIALS = {
   cotton: "コットン", nylon: "ナイロン", polyester: "ポリエステル", wool: "ウール",
   linen: "リネン", polyurethane: "ポリウレタン", rayon: "レーヨン", acrylic: "アクリル",
-  cupro: "キュプラ", silk: "シルク", leather: "レザー",
+  cupro: "キュプラ", silk: "シルク", leather: "レザー", mohair: "モヘア",
 };
 export const FABRICS = {
   ripstop: "リップストップ", twill: "ツイル", oxford: "オックスフォード", satin: "サテン",
@@ -321,10 +321,16 @@ export function priceNodes(p, { prefix = "", basis = false } = {}) {
   return box;
 }
 
-// カードの素材・生地のタグ: [{label, kind: "material" | "fabric", value}]（value は検索条件の値）
+// カードの素材・生地のタグ: [{label, kind: "blend" | "material" | "fabric" | "origin", value}]（blend は押せない）（value は検索条件の値）
 export function mainTags(p) {
   const tags = [];
-  const mats = [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  // 素材の組み合わせの表示名（「TC」「綿100」など。config/material_labels.yaml）があれば素材名の代わりに出す
+  const ml = p.material_label;
+  if (ml && ml.label) {
+    tags.push({ label: ml.label, kind: "blend", value: ml.label,
+      title: (ml.materials || []).map((m) => MATERIALS[m] || m).join("・") });
+  }
+  const mats = ml && ml.label ? [] : [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   for (const m of mats) {
     if (!m.material || tags.some((t) => t.value === m.material)) continue;
     tags.push({ label: MATERIALS[m.material] || m.material, kind: "material", value: m.material });
@@ -448,7 +454,7 @@ export function productCard(p, opts = {}) {
     el("p", { class: "card-shop" }, shopText),
     paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
     cardStock(p),
-    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}` }, opts.onTag
+    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}`, title: t.title || null }, opts.onTag && t.kind !== "blend"
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,
     opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));

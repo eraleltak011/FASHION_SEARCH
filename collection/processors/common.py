@@ -32,6 +32,7 @@ from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
 from app.masters import Masters, is_wear_genre, load_masters
+from app.material_label import apply_material_label
 from app.models.product import (
     CategoryAssignment,
     Evidence,
@@ -107,6 +108,8 @@ RULE_FILES = (
     "config/color_families.yaml",
     "app/silhouette.py",
     "config/silhouette.yaml",
+    "app/material_label.py",
+    "config/material_labels.yaml",
     "app/origin.py",
     "config/origin.yaml",
     "app/variants.py",
@@ -477,6 +480,7 @@ class Processor:
         # パンツのシルエット。店舗固有の加工・人や LLM の判断で実寸・カテゴリが変わるので
         # 最後に付け直す
         apply_silhouette(p)
+        apply_material_label(p)
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
         return p, units, events

@@ -26,6 +26,7 @@ MATERIALS: dict[str, tuple[str, ...]] = {
     "nylon": ("ナイロン", "nylon", "ポリアミド"),
     "polyester": ("ポリエステル", "polyester"),
     "wool": ("ウール", "毛", "wool"),
+    "mohair": ("モヘア", "モヘヤ", "mohair"),
     "linen": ("リネン", "麻", "亜麻", "linen"),
     "polyurethane": ("ポリウレタン", "polyurethane", "スパンデックス", "elastane"),
     "rayon": ("レーヨン", "rayon"),

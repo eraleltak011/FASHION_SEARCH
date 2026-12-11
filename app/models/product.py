@@ -31,6 +31,17 @@ class MaterialComponent(BaseModel):
     evidence: Evidence
 
 
+class MaterialLabel(BaseModel):
+    """素材の組み合わせの表示名（config/material_labels.yaml。2026-12-11 ユーザー決定）。
+
+    例: パンツの綿＋ポリエステル →「TC」、綿 100% →「綿100」。
+    当たらなければ Product.material_label は None。
+    """
+
+    label: str
+    materials: list[str]  # 判定に使った主な生地の素材（正規化名）
+
+
 class FabricStructure(BaseModel):
     name: str  # 正規化名: ripstop, twill, oxford, satin, jersey, french_terry, brushed_back ...
     evidence: Evidence
@@ -180,6 +191,8 @@ class Product(BaseModel):
     stock_color_families: list[str] = Field(default_factory=list)  # 在庫のある色の系統
     # パンツのシルエット（実寸・カテゴリの確定後に app/silhouette.py で付ける）
     silhouette: Silhouette | None = None
+    # 素材の組み合わせの表示名（素材・カテゴリの確定後に app/material_label.py で付ける）
+    material_label: MaterialLabel | None = None
     shop: Shop | None = None
     product_url: str | None = None
     image_url: str | None = None
