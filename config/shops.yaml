@@ -5,6 +5,7 @@
 # - brand_only_sellers: 旧設定（現在は全店舗でマスタのブランドの商品だけを保存する）
 # - add_brands: true の店は、マスタにないブランドをマスタ（brand_additions）に足して表示する
 #   （2026-12-11 ユーザー判断。これから足す店にも付ける。同じ店で2件以上ある名前だけ）
+#   既存の店に付けるときはユーザーに確認する（MIDLAND SHIP は 2026-12-11 に確認済み）
 brand_only_sellers:
 - zozo
 shops:
@@ -173,6 +174,7 @@ shops:
   yahoo_seller_id: midlandship
   verified: "2026-12-10 APIで確認（seller.name: MIDLAND SHIP、対象カテゴリの商品 1630件）"
   focus: アウトドア・上質な日常着（OLDMAN'S TAILOR）
+  add_brands: true  # 2026-12-11 ユーザー判断で既存店にも付けた
 - name: インポートセレクトmusee
   yahoo_seller_id: s-musee
   verified: null
