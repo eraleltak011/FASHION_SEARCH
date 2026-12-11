@@ -939,6 +939,8 @@ class HomeData(BaseModel):
     brands: list[BrandSummary]  # 件数のあるブランド（優先度・件数順）
     shops: list[ShopSummary]  # 件数のある店舗（件数順）
     latest_fetched_at: datetime | None
+    # 新着・セールの商品の同じ商品のまとめ（「取得元:ID」→ 出品数・在庫のカラーパレット）
+    groups: dict[str, GroupSummary] = {}
 
 
 @app.get("/api/home", response_model=HomeData)
@@ -983,6 +985,7 @@ def api_home(
         brands=brands,
         shops=sorted((s for s in shop_list if s.count), key=lambda s: -s.count),
         latest_fetched_at=new.latest,
+        groups={k: GroupSummary(**v) for k, v in {**new.groups, **sale.groups}.items()},
     )
 
 

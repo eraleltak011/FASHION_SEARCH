@@ -25,9 +25,10 @@ function breadcrumb(...items) {
     el("ol", {}, ...items.map(([text, href]) => el("li", {}, href ? el("a", { href }, text) : el("span", { "aria-current": "page" }, text)))));
 }
 
+// opts.groups: {「取得元:ID」: まとめ}（あればカードに出品数・在庫のカラーパレットを出す）
 function grid(products, opts = {}) {
   const g = el("div", { class: `grid ${opts.rail ? "rail" : ""}` });
-  g.append(...products.map((p) => productCard(p, opts)));
+  g.append(...products.map((p) => productCard(p, { ...opts, group: opts.groups ? opts.groups[productKey(p)] : opts.group })));
   return g;
 }
 
@@ -101,7 +102,7 @@ async function renderHome() {
 
   sections.push(el("section", { class: "home-section" },
     sectionHead("New Arrivals", "新着アイテム", { href: "/search", text: "すべて見る" }),
-    data.new_items.length ? grid(data.new_items.slice(0, 12), { rail: true }) : emptyState("まだ商品がありません", "収集スクリプトで商品を取得すると表示されます。")));
+    data.new_items.length ? grid(data.new_items.slice(0, 12), { rail: true, groups: data.groups }) : emptyState("まだ商品がありません", "収集スクリプトで商品を取得すると表示されます。")));
 
   if (data.categories.length) {
     sections.push(el("section", { class: "home-section", id: "category" },
@@ -153,7 +154,7 @@ async function renderHome() {
 
   sections.push(el("section", { class: "home-section sale-band" },
     sectionHead("Sale", "値引き中のアイテム", { href: "/sale", text: "セールをすべて見る" }),
-    data.sale_items.length ? grid(data.sale_items.slice(0, 12), { rail: true, basis: true }) : emptyState("現在、値引きが確認できる商品はありません", "")));
+    data.sale_items.length ? grid(data.sale_items.slice(0, 12), { rail: true, basis: true, groups: data.groups }) : emptyState("現在、値引きが確認できる商品はありません", "")));
 
   const featured = data.brands.filter((b) => b.cover).slice(0, 12);
   if (featured.length) {

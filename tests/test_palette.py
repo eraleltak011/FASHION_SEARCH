@@ -54,3 +54,24 @@ def test_search_and_product_api_return_palettes(db, monkeypatch):
         d = c.get("/api/products/test/blk").json()
     assert [x["id"] for x in d["palette"]] == ["black", "brown"]  # 売り切れの白は出さない
     assert d["offer_colors"]["test:brn"] == ["brown"] and d["offer_colors"]["test:gone"] == []
+
+
+def test_home_returns_group_palettes(db, monkeypatch):
+    """トップページの新着・セールのカードにも在庫のカラーパレットを出す（groups で返す）。"""
+    from fastapi.testclient import TestClient
+
+    import app.main as m
+    from tests.test_storage import _insert
+
+    yes = {"item_in_stock": True}
+    _insert(db, "h1", group_id=9, color_families=["黒"], availability=yes, condition="new")
+    _insert(db, "h2", group_id=9, color_families=["白"], availability=yes, price=900)
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET condition = 'new', gender = 'men'")
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    with TestClient(m.app) as c:
+        home = c.get("/api/home").json()
+    (item,) = home["new_items"]
+    g = home["groups"][f"test:{item['source_product_id']}"]
+    assert [x["id"] for x in g["palette"]] == ["black", "white"]
