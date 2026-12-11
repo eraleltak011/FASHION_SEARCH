@@ -32,7 +32,6 @@ from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
 from app.masters import Masters, is_wear_genre, load_masters
-from app.material_label import apply_material_label
 from app.models.product import (
     CategoryAssignment,
     Evidence,
@@ -40,10 +39,9 @@ from app.models.product import (
     Measurement,
     Product,
 )
-from app.normalize import apply_measure_scope, build_product
+from app.normalize import build_product, finalize_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
-from app.silhouette import apply_silhouette
 from app.variants import apply_variants
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
@@ -468,19 +466,16 @@ class Processor:
                 apply_override(p, unit, ov, self.master)
                 units[unit] = _unit(ov["status"], "decided", ov["decided_by"])
                 events["applied"] += 1
-        # 店舗固有の加工でブランドが決まったあとで、服を作らないブランド（靴など）を確かめる
-        self.master.apply_brand_rules(p)
-        if events["applied"]:
-            # 実寸・カテゴリの判断を反映したあとで、股下による丈（ショーツ）をもう一度判定する
-            self.master.apply_length_rules(p)
-        # 服以外（バッグ・靴・帽子・小物）は実寸を扱わない。店舗固有の加工やカテゴリの判断の
-        # あとでもう一度確かめる（人が実寸を入れた商品は人の判断を優先する）
-        if units["measurements"].get("source") != "user" and apply_measure_scope(p, self.master):
+        # 店舗固有の加工・人や LLM の判断のあとで、もう一度仕上げる（app/normalize.py）。
+        # 丈のルールは実寸・カテゴリの判断を反映したときだけ。人が実寸を入れた商品は、
+        # 服以外でも実寸を消さない
+        if finalize_product(
+            p,
+            self.master,
+            length_rules=bool(events["applied"]),
+            measure_scope=units["measurements"].get("source") != "user",
+        ):
             units["measurements"] = _unit("processed", "not_applicable")
-        # パンツのシルエット。店舗固有の加工・人や LLM の判断で実寸・カテゴリが変わるので
-        # 最後に付け直す
-        apply_silhouette(p)
-        apply_material_label(p)
         for unit in units:
             units[unit]["input_hash"] = unit_hash(hit, unit)
         return p, units, events

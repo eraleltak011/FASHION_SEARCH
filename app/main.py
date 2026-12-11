@@ -7,6 +7,7 @@
 
 import asyncio
 import base64
+import json
 import logging
 import os
 import re
@@ -33,6 +34,7 @@ from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
 from app.colors import load_colors
 from app.config import MissingCredentialsError, get_settings
+from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
 from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.models.product import Product
@@ -199,6 +201,21 @@ def page_simple() -> FileResponse:
 @app.get("/products/{slug}", include_in_schema=False)  # 以前の URL（JS で /products/yahoo/... へ）
 def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
     return _page("page.html")
+
+
+@app.get("/js/labels.js", include_in_schema=False)
+def labels_js() -> Response:
+    """素材・生地の表示名（app/extraction.py の一覧）を画面の JS に渡すモジュール。
+    static/js/core.js が import する（一覧を Python と JS の2か所に持たない）。"""
+    body = (
+        f"export const MATERIALS = {json.dumps(MATERIAL_LABELS, ensure_ascii=False)};\n"
+        f"export const FABRICS = {json.dumps(FABRIC_LABELS, ensure_ascii=False)};\n"
+    )
+    return Response(
+        body,
+        media_type="text/javascript; charset=utf-8",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 class SiteConfig(BaseModel):

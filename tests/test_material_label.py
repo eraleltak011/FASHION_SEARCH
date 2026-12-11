@@ -1,6 +1,16 @@
 """素材の組み合わせの表示名（app/material_label.py・config/material_labels.yaml）。架空の例。"""
 
-from app.extraction import extract_all
+from fastapi.testclient import TestClient
+
+from app.extraction import (
+    FABRIC_LABELS,
+    FABRICS,
+    MATERIAL_LABELS,
+    MATERIALS,
+    extract_all,
+    part_kind,
+)
+from app.main import app
 from app.material_label import judge, main_composition
 from app.models.product import Evidence, MaterialComponent
 
@@ -72,3 +82,29 @@ def test_mohair_extracted():
         ("wool", 30.0),
         ("nylon", 10.0),
     ]
+
+
+def test_labels_cover_every_material_and_fabric():
+    assert list(MATERIAL_LABELS) == list(MATERIALS)
+    assert list(FABRIC_LABELS) == list(FABRICS)
+
+
+def test_part_kind():
+    assert part_kind(None) == "main"
+    for p in ("表地", "本体", "身頃", "shell", "Body", "FACE", "表地、裏地", "表地 / 裏地"):
+        assert part_kind(p) == "main", p
+    for p in ("裏地", "袖裏", "胴裏", "ライニング", "lining"):
+        assert part_kind(p) == "lining", p
+    for p in ("リブ", "ポケット", "別布", "中綿", "BACK"):
+        assert part_kind(p) == "sub", p
+
+
+def test_labels_js(monkeypatch):
+    monkeypatch.delenv("BASIC_AUTH_USER", raising=False)
+    monkeypatch.delenv("BASIC_AUTH_PASSWORD", raising=False)
+    r = TestClient(app).get("/js/labels.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert 'export const MATERIALS = {"cotton": "コットン"' in r.text
+    assert '"mohair": "モヘア"' in r.text
+    assert "export const FABRICS = {" in r.text

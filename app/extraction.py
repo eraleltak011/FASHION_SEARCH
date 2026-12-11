@@ -83,8 +83,23 @@ _FAKE_LEATHER_RE = re.compile(
     r"(?:合成|人工|フェイク|ﾌｪｲｸ|ヴィーガン|ビーガン|シンセティック|faux|fake|synthetic|vegan|eco|pu)[\s・-]*$",
     re.IGNORECASE,
 )
-# 裏地の素材は保存しない（2026-12-11 ユーザー判断: 表の素材で検索するため）
-_LINING_PARTS = {"裏地", "袖裏", "胴裏", "ライニング", "LINING"}
+# 素材の部位（_PART_RE で読んだもの）の種類。大文字で比較する
+# - lining: 裏地。素材を保存しない（2026-12-11 ユーザー判断: 表の素材で検索するため）
+# - main: 主な生地（部位なしを含む）。素材の表示名（app/material_label.py）に使う
+# - sub: リブ・ポケット・別布・中綿など
+LINING_PARTS = frozenset({"裏地", "袖裏", "胴裏", "ライニング", "LINING"})
+MAIN_PARTS = frozenset({"表地", "本体", "身頃", "身生地", "主素材", "SHELL", "BODY", "FACE"})
+
+
+def part_kind(part: str | None) -> str:
+    """部位の種類（main / lining / sub）。部位なしと「表地、裏地」（表裏共通）は main。"""
+    if part is None:
+        return "main"
+    key = part.strip().upper()
+    if key in LINING_PARTS:
+        return "lining"
+    return "main" if key in MAIN_PARTS or key.startswith("表地") else "sub"
+
 
 FABRICS: dict[str, tuple[str, ...]] = {
     "ripstop": ("リップストップ", "ripstop", "rip stop"),
@@ -100,6 +115,38 @@ FABRICS: dict[str, tuple[str, ...]] = {
     "seersucker": ("シアサッカー", "seersucker"),
     "taffeta": ("タフタ", "taffeta"),
     "grosgrain": ("グログラン",),
+}
+
+# 画面の表示名（素材・生地の一覧はここだけ。画面へは /js/labels.js で渡す。app/main.py）
+# 並び順は検索の選択肢・HOME のチップの順。MATERIALS / FABRICS と同じキー・同じ順（テストで確認）
+MATERIAL_LABELS: dict[str, str] = {
+    "cotton": "コットン",
+    "nylon": "ナイロン",
+    "polyester": "ポリエステル",
+    "wool": "ウール",
+    "mohair": "モヘア",
+    "linen": "リネン",
+    "polyurethane": "ポリウレタン",
+    "rayon": "レーヨン",
+    "acrylic": "アクリル",
+    "cupro": "キュプラ",
+    "silk": "シルク",
+    "leather": "レザー",
+}
+FABRIC_LABELS: dict[str, str] = {
+    "ripstop": "リップストップ",
+    "twill": "ツイル",
+    "oxford": "オックスフォード",
+    "satin": "サテン",
+    "jersey": "ジャージー",
+    "french_terry": "裏毛",
+    "brushed_back": "裏起毛",
+    "weather": "ウェザー",
+    "denim": "デニム",
+    "corduroy": "コーデュロイ",
+    "seersucker": "シアサッカー",
+    "taffeta": "タフタ",
+    "grosgrain": "グログラン",
 }
 
 # 実寸項目（表記揺れ → フィールド名）
@@ -263,7 +310,7 @@ def extract_materials(text: str, field: SourceField) -> list[MaterialComponent]:
                 )
             )
             break
-    found = [(i, c) for i, c in found if (c.part or "").upper() not in _LINING_PARTS]
+    found = [(i, c) for i, c in found if part_kind(c.part) != "lining"]
     return [c for _, c in sorted(found, key=lambda x: x[0])]  # 本文での出現順
 
 

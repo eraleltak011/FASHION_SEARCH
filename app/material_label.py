@@ -14,16 +14,11 @@ from typing import Any
 
 import yaml
 
-from app.extraction import MATERIALS
+from app.extraction import MATERIALS, part_kind
 from app.models.product import MaterialComponent, MaterialLabel
 
 LABELS_FILE = Path(__file__).resolve().parent.parent / "config" / "material_labels.yaml"
 
-# 主な生地の部位（大文字で比較）。部位なし（None）も主な生地とみなす
-MAIN_PARTS = frozenset(
-    {"表地", "本体", "身頃", "身生地", "主素材", "SHELL", "BODY", "FACE"}
-    | {"表地・裏地", "表地、裏地", "表地/裏地", "表地,裏地"}
-)
 MAX_TOTAL_PERCENT = 102.0  # これを超える部位は、別の部位の素材が混ざっている
 
 
@@ -57,17 +52,13 @@ def load_rules(path: Path = LABELS_FILE) -> tuple[LabelRule, ...]:
     return tuple(rules)
 
 
-def _is_main(part: str | None) -> bool:
-    return part is None or part.strip().upper() in MAIN_PARTS
-
-
 def main_composition(materials: list[MaterialComponent]) -> dict[str, float | None] | None:
     """主な生地の {素材: 混率}。主な生地が分からなければ None。
 
     部位なしと部位ありが混ざるときは、本文で先に出てきた主な部位（部位なしを含む）の素材だけ。
     同じ素材が2回出てきたら、混率を足す（書いていない回は数えない）。
     """
-    comps = [c for c in materials if _is_main(c.part)]
+    comps = [c for c in materials if part_kind(c.part) == "main"]
     if not comps:
         return None
     first = comps[0].part

@@ -1,17 +1,9 @@
 // 共通の部品（全ページで使う）。保存データの API（/api/*）だけを呼ぶ。Yahoo! API は呼ばない。
 // DOM は textContent で組み立てる（innerHTML は使わない）。リンクと画像は https のみ。
 
-export const MATERIALS = {
-  cotton: "コットン", nylon: "ナイロン", polyester: "ポリエステル", wool: "ウール",
-  linen: "リネン", polyurethane: "ポリウレタン", rayon: "レーヨン", acrylic: "アクリル",
-  cupro: "キュプラ", silk: "シルク", leather: "レザー", mohair: "モヘア",
-};
-export const FABRICS = {
-  ripstop: "リップストップ", twill: "ツイル", oxford: "オックスフォード", satin: "サテン",
-  jersey: "ジャージー", french_terry: "裏毛", brushed_back: "裏起毛", weather: "ウェザー",
-  denim: "デニム", corduroy: "コーデュロイ", seersucker: "シアサッカー", taffeta: "タフタ",
-  grosgrain: "グログラン",
-};
+// 素材・生地の表示名はサーバーの一覧（app/extraction.py）から受け取る（/js/labels.js。app/main.py）
+import { MATERIALS, FABRICS } from "/js/labels.js";
+export { MATERIALS, FABRICS };
 export const TABLE_COLUMNS = [
   ["waist_cm", "ウエスト"], ["rise_cm", "股上"], ["inseam_cm", "股下"], ["thigh_width_cm", "わたり"],
   ["hem_width_cm", "裾幅"], ["length_cm", "丈"], ["chest_width_cm", "身幅"], ["shoulder_cm", "肩幅"],

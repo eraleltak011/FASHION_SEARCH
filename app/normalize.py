@@ -125,10 +125,31 @@ def build_product(
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
         p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master, shop_category)
-    (master or get_master()).apply_brand_rules(p)
-    (master or get_master()).apply_length_rules(p)
-    apply_measure_scope(p, master)
-    # シルエットは実寸・カテゴリ（丈のルールを含む）が決まったあとで付ける
+    finalize_product(p, master)
+    return p
+
+
+def finalize_product(
+    p: Product,
+    master: CategoryMaster | None = None,
+    *,
+    length_rules: bool = True,
+    measure_scope: bool = True,
+) -> bool:
+    """カテゴリ・実寸・素材が決まったあとの仕上げ。取り込み（build_product）と加工バッチ
+    （店舗固有の加工・人や LLM の判断のあと）の両方から、同じ順で呼ぶ。
+
+    1. 服を作らないブランド（靴など）のルール
+    2. 股下による丈（ショーツ）のルール（length_rules=False なら飛ばす）
+    3. 服以外は実寸を扱わない（measure_scope=False なら飛ばす。人が実寸を入れた商品）
+    4. パンツのシルエット・素材の表示名（実寸・カテゴリ・素材が決まったあとで付ける）
+    実寸を対象外（not_applicable）にしたら True。
+    """
+    master = master or get_master()
+    master.apply_brand_rules(p)
+    if length_rules:
+        master.apply_length_rules(p)
+    scoped = measure_scope and apply_measure_scope(p, master)
     apply_silhouette(p)
     apply_material_label(p)
-    return p
+    return scoped
