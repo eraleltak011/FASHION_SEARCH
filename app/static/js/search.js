@@ -653,7 +653,65 @@ function renderSelectedBrands(box, set, onChange) {
   }, label, el("span", { "aria-hidden": "true" }, "×"))))));
 }
 
-const brandUI = { draft: new Set(), tag: "", text: "", message: "" };
+const brandUI = { draft: new Set(), tag: "", text: "", message: "", initial: "", sort: localStorage.getItem("brandSort") || "default" };
+
+// 並び順（このブラウザに覚える）
+const BRAND_SORTS = [
+  ["default", "おすすめ順"], ["count_desc", "件数の多い順"], ["count_asc", "件数の少ない順"],
+  ["name_asc", "名前 A→Z"], ["name_desc", "名前 Z→A"],
+];
+const nameCollator = new Intl.Collator("ja", { sensitivity: "base", numeric: true });
+function sortBrands(list, sort) {
+  const by = {
+    count_desc: (a, b) => b.count - a.count || nameCollator.compare(a.name, b.name),
+    count_asc: (a, b) => a.count - b.count || nameCollator.compare(a.name, b.name),
+    name_asc: (a, b) => nameCollator.compare(a.name, b.name),
+    name_desc: (a, b) => nameCollator.compare(b.name, a.name),
+  }[sort];
+  return by ? [...list].sort(by) : list;
+}
+
+// 頭文字: 英字は A〜Z、数字・記号は「#」。日本語の読み（日本語名・別名のカナ）があればア行〜ワ行にも入る
+const KANA_ROWS = [["ア", "アイウエオヴ"], ["カ", "カキクケコ"], ["サ", "サシスセソ"], ["タ", "タチツテト"], ["ナ", "ナニヌネノ"],
+  ["ハ", "ハヒフヘホ"], ["マ", "マミムメモ"], ["ヤ", "ヤユヨ"], ["ラ", "ラリルレロ"], ["ワ", "ワヲン"]];
+function kanaRow(ch) {
+  // ひらがな → カタカナ、小書き・濁点を外してから行を探す
+  let c = ch.normalize("NFKC");
+  if (/[ぁ-ゖ]/.test(c)) c = String.fromCharCode(c.charCodeAt(0) + 0x60);
+  c = c.normalize("NFD")[0];
+  c = { ァ: "ア", ィ: "イ", ゥ: "ウ", ェ: "エ", ォ: "オ", ッ: "ツ", ャ: "ヤ", ュ: "ユ", ョ: "ヨ", ヮ: "ワ" }[c] || c;
+  return KANA_ROWS.find(([, chars]) => chars.includes(c))?.[0] || null;
+}
+const initialCache = new Map();
+function brandInitials(b) {
+  let keys = initialCache.get(b.name);
+  if (keys) return keys;
+  keys = new Set();
+  const first = b.name.normalize("NFKC").trim()[0] || "";
+  if (/[a-z]/i.test(first)) keys.add(first.toUpperCase());
+  else if (!kanaRow(first)) keys.add("#");
+  for (const n of [b.name, ...(b.aliases || [])]) {
+    const row = kanaRow(n.normalize("NFKC").trim()[0] || "");
+    if (row) { keys.add(row); break; }
+  }
+  initialCache.set(b.name, keys);
+  return keys;
+}
+
+function renderInitialFilter(box, brands) {
+  const counts = new Map();
+  for (const b of brands) for (const k of brandInitials(b)) counts.set(k, (counts.get(k) || 0) + 1);
+  if (brandUI.initial && !counts.has(brandUI.initial)) brandUI.initial = "";
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "#"];
+  const btn = (k, label = k) => el("button", {
+    type: "button", class: "initial-btn", "aria-pressed": String(brandUI.initial === k),
+    disabled: k && !counts.has(k), title: k ? `${label}（${counts.get(k) || 0}）` : "すべて",
+    onclick: () => { brandUI.initial = brandUI.initial === k ? "" : k; renderBrandDialog(); },
+  }, label);
+  box.replaceChildren(
+    el("div", { class: "initial-row" }, btn("", "全"), ...letters.map((k) => btn(k))),
+    el("div", { class: "initial-row" }, ...KANA_ROWS.map(([k]) => btn(k))));
+}
 
 function brandMatches(b, text, tag) {
   if (tag === "_fav" && !fav.hasBrand(b.name)) return false;
@@ -678,7 +736,10 @@ function renderBrandDialog() {
   $("#brand-select-shown").hidden = hiddenMode;
   $("#brand-clear-shown").hidden = hiddenMode;
   if (hiddenMode) { renderHiddenBrands(); return; }
-  const shown = S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag));
+  const matched = S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag));
+  renderInitialFilter($("#brand-initials"), matched);
+  $("#brand-sort").value = brandUI.sort;
+  const shown = sortBrands(brandUI.initial ? matched.filter((b) => brandInitials(b).has(brandUI.initial)) : matched, brandUI.sort);
   $("#brand-shown").textContent = brandUI.message || `${shown.length}ブランド`;
   brandUI.message = "";
   const list = $("#brand-options");
@@ -831,6 +892,7 @@ function renderBrandDraft() {
 function openBrandDialog() {
   brandUI.draft = new Set(S.draftBrands);
   brandUI.text = "";
+  brandUI.initial = "";
   $("#brand-search").value = "";
   renderBrandDialog();
   openModal($("#brand-dialog"));
@@ -1042,6 +1104,9 @@ function bindEvents() {
   $("#unknown-toggle").addEventListener("click", () => toggleUnknown());
 
   $("#brand-open").addEventListener("click", openBrandDialog);
+  const sortSel = $("#brand-sort");
+  sortSel.replaceChildren(...BRAND_SORTS.map(([v, label]) => el("option", { value: v }, label)));
+  sortSel.addEventListener("change", () => { brandUI.sort = sortSel.value; localStorage.setItem("brandSort", sortSel.value); renderBrandDialog(); });
   $("#brand-search").addEventListener("input", debounce(() => { brandUI.text = norm($("#brand-search").value); renderBrandDialog(); }, 120));
   $("#brand-select-shown").addEventListener("click", () => {
     S.brands.filter((b) => brandMatches(b, brandUI.text, brandUI.tag)).forEach((b) => brandUI.draft.add(b.name));

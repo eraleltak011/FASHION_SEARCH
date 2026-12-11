@@ -164,6 +164,13 @@ dialog::backdrop { background: var(--c-overlay); }
 /* ブランド選択の一覧 */
 .brand-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .brand-bulk .hint { margin-right: auto; }
+.brand-sort select { min-height: 32px; padding: 2px 8px; border: 1px solid var(--c-line); border-radius: 8px; background: var(--c-raise); color: var(--c-ink); font-size: var(--fs-sm); }
+.initial-filter { display: grid; gap: 4px; flex: none; }
+.initial-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.initial-btn { min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid var(--c-line); border-radius: 6px; background: none; color: var(--c-ink); font-size: var(--fs-sm); cursor: pointer; }
+.initial-btn:hover:not(:disabled) { border-color: var(--c-accent); }
+.initial-btn[aria-pressed="true"] { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.initial-btn:disabled { opacity: 0.3; cursor: default; }
 .brand-options { list-style: none; margin: 0; padding: 0; display: grid; }
 .brand-option { display: flex; align-items: center; border-bottom: 1px solid var(--c-line); }
 .brand-option label { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-height: 52px; cursor: pointer; min-width: 0; }
