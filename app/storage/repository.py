@@ -118,6 +118,7 @@ def _measures_of(a: str) -> str:
 
 def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
+    materials_any: list[str] | None = None,
     blend: list[str] | None = None,
     color_families: list[str] | None = None,
     silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
@@ -134,6 +135,11 @@ def _refinement_checks(
     checks: list[_Check] = []
     if material:
         checks.append(_Check("%s = ANY(p.s_materials)", "p.s_materials_known", [material]))
+    if materials_any:
+        # 消して探すの「残す」の素材（どれかが入っている商品）。素材が読めていない商品は判定不可
+        checks.append(
+            _Check("p.s_materials && %s::text[]", "p.s_materials_known", [list(materials_any)])
+        )
     if blend:
         # 特徴（複数はどれか）。2種類ある:
         # - 素材の組み合わせ（綿100・TC など。config/material_labels.yaml）: 素材が読めている商品は
@@ -474,6 +480,8 @@ class Repository:
         exclude_fabrics: list[str] | None = None,
         exclude_categories: list[str] | None = None,
         exclude_shops: list[str] | None = None,
+        keep_materials: list[str] | None = None,
+        keep_shops: list[str] | None = None,
     ) -> tuple[str, list, _Refinement]:
         """検索の条件を「判定つきの出品」の SQL（列 v: 0=一致 1=判定不可、gk: まとめのキー）にする。
 
@@ -504,6 +512,10 @@ class Repository:
         if exclude_shops:
             where.append("(shop_id IS NULL OR NOT shop_id = ANY(%s))")
             args.append(list(exclude_shops))
+        # 消して探すの「残す」（譲れない条件）。ショップはどれかに当たる商品
+        if keep_shops:
+            where.append("shop_id = ANY(%s)")
+            args.append(list(keep_shops))
         for t in terms or []:
             # 素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる（OR）
             mats, fabs, cats = term_vocab(t)
@@ -599,6 +611,7 @@ class Repository:
 
         ref = _refinement_checks(
             material=material,
+            materials_any=keep_materials,
             blend=blend,
             fabric=fabric,
             color=color,
@@ -682,6 +695,8 @@ class Repository:
         exclude_fabrics: list[str] | None = None,
         exclude_categories: list[str] | None = None,
         exclude_shops: list[str] | None = None,
+        keep_materials: list[str] | None = None,
+        keep_shops: list[str] | None = None,
     ) -> SearchResult:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
@@ -727,6 +742,8 @@ class Repository:
             exclude_fabrics=exclude_fabrics,
             exclude_categories=exclude_categories,
             exclude_shops=exclude_shops,
+            keep_materials=keep_materials,
+            keep_shops=keep_shops,
         )
         active = "(sale_period_end IS NULL OR sale_period_end > now())"
         order = {

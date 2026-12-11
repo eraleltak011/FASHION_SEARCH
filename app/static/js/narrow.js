@@ -1,10 +1,13 @@
 // 消して探す（/narrow）。全部の服から、要らないもの（ブランド・アイテム・素材・特徴・ショップ）を
-// 消していき、残ったものから探すページ。保存データの API（/api/search・/api/narrow/facets）だけを使う。
+// 消していき、残ったものから探すページ。譲れない条件は「残す」で、それに当たるものだけにできる。
+// 保存データの API（/api/search・/api/narrow/facets）だけを使う。
 // - ブランドの非表示は検索画面と共通（core.js の hiddenBrands。このブラウザだけ）
-// - ほかの除外はこのページだけのもの（localStorage の fs:narrow。サーバーには保存しない）
-// - 素材などが読み取れていない商品は、消さずに残す（推測で消さない）
+// - ほかの「消す」と「残す」はこのページだけのもの（localStorage の fs:narrow。サーバーには保存しない）
+// - 消すとき: 素材などが読み取れていない商品は消さずに残す（推測で消さない）
+// - 残すとき: 素材・特徴が読み取れていない商品は「判定できない」として出さない（件数だけ伝える）
+// - 同じ種類で複数「残す」と、どれかに当たるもの。種類が違えば、すべてに当たるもの
 import {
-  $, el, icon, getJSON, store, productCard, productKey, skeletonCards, notice, emptyState,
+  el, icon, getJSON, store, productCard, productKey, skeletonCards, notice, emptyState,
   hiddenBrands, showToast, MATERIALS,
 } from "./core.js";
 
@@ -20,21 +23,28 @@ const KIND_NAME = Object.fromEntries(KINDS);
 const PAGE = 24;
 const FACET_ROWS = 8;  // 最初に見せる行数（「もっと見る」で全部）
 
+const emptySet = () => ({ category: [], brand: [], material: [], blend: [], shop: [] });
+
 function loadState() {
-  const s = store.get(KEY, {});
-  const ex = s && typeof s.ex === "object" && s.ex ? s.ex : {};
+  const s = store.get(KEY, {}) || {};
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : []);
+  // ショップは表示名も持つ（facet の名前。消したあとは一覧に出てこないため）
+  const shops = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x.value === "string") : []);
+  const set = (o, withBrand) => {
+    const x = o && typeof o === "object" ? o : {};
+    return {
+      category: list(x.category), brand: withBrand ? list(x.brand) : [], material: list(x.material),
+      blend: list(x.blend), shop: shops(x.shop),
+    };
+  };
   return {
     gender: ["men", "women", "all"].includes(s.gender) ? s.gender : "men",
     q: typeof s.q === "string" ? s.q.slice(0, 100) : "",
     used: s.used === true,
     sort: ["new", "+price", "-price"].includes(s.sort) ? s.sort : "new",
     tab: KIND_NAME[s.tab] ? s.tab : "category",
-    ex: {
-      category: list(ex.category), material: list(ex.material), blend: list(ex.blend),
-      // ショップは表示名も持つ（facet の名前。消したあとは一覧に出てこないため）
-      shop: Array.isArray(ex.shop) ? ex.shop.filter((x) => x && typeof x.value === "string") : [],
-    },
+    ex: set(s.ex, false),  // 消すブランドは hiddenBrands（検索画面と共通）
+    keep: set(s.keep, true),
   };
 }
 
@@ -42,22 +52,28 @@ export async function renderNarrow(root, setTitle) {
   setTitle("消して探す");
   const st = loadState();
   const save = () => store.set(KEY, st);
-  let catNames = {}, catGroups = new Set();
+  const catNames = {}, catGroups = [];
   try {
-    const cats = await getJSON("/api/categories");
-    for (const g of cats) {
-      catNames[g.id] = g.name; catGroups.add(g.id);
+    for (const g of await getJSON("/api/categories")) {
+      catNames[g.id] = g.name; catGroups.push(g.id);
       for (const c of g.children) catNames[c.id] = c.name;
     }
   } catch { /* 名前がなくても ID で出せる */ }
+  const isGroup = (id) => catGroups.includes(id);
 
   const labelOf = (kind, value, label) => {
-    if (kind === "category") return catGroups.has(value) ? `${catNames[value] || value}（ぜんぶ）` : (catNames[value] || value);
+    if (kind === "category") return isGroup(value) ? `${catNames[value] || value}（ぜんぶ）` : (catNames[value] || value);
     if (kind === "material") return MATERIALS[value] || value;
     return label || value;
   };
-  const exValues = (kind) => (kind === "brand" ? hiddenBrands.names() : kind === "shop" ? st.ex.shop.map((s) => s.value) : st.ex[kind]);
+  const shortLabel = (kind, value, label) => (kind === "category" ? (catNames[value] || value) : labelOf(kind, value, label));
+  const valuesOf = (set, kind) => (kind === "shop" ? set.shop.map((s) => s.value) : set[kind]);
+  const exValues = (kind) => (kind === "brand" ? hiddenBrands.names() : valuesOf(st.ex, kind));
+  const keepValues = (kind) => valuesOf(st.keep, kind);
+  const isKept = (kind, v) => keepValues(kind).includes(v);
+  const isCut = (kind, v) => exValues(kind).includes(v);
   const exCount = () => KINDS.reduce((n, [k]) => n + exValues(k).length, 0);
+  const keepCount = () => KINDS.reduce((n, [k]) => n + keepValues(k).length, 0);
 
   // API の条件（一覧と件数で同じもの）
   function params() {
@@ -65,6 +81,11 @@ export async function renderNarrow(root, setTitle) {
     if (st.gender !== "all") p.set("gender", st.gender);
     if (!st.used) p.set("condition", "new");
     if (st.q) p.set("q", st.q);
+    for (const v of st.keep.category) p.append("category", v);
+    for (const v of st.keep.brand) p.append("brand", v);
+    for (const v of st.keep.material) p.append("keep_material", v);
+    for (const v of st.keep.blend) p.append("blend", v);
+    for (const s of st.keep.shop) p.append("keep_shop", s.value);
     for (const v of st.ex.category) p.append("exclude_category", v);
     for (const v of st.ex.material) p.append("exclude_material", v);
     for (const v of st.ex.blend) p.append("exclude_blend", v);
@@ -83,27 +104,32 @@ export async function renderNarrow(root, setTitle) {
     exBtn);
 
   const genderBar = el("div", { class: "segmented narrow-gender", role: "group", "aria-label": "性別" });
+  const wantBox = el("div", { class: "narrow-want-chips", role: "group", "aria-label": "探すもの" });
   const qInput = el("input", { type: "search", maxlength: "100", placeholder: "しぼる言葉（例: スウェット）", value: st.q, "aria-label": "しぼる言葉" });
   const usedBox = el("input", { type: "checkbox", checked: st.used || null });
   const sortSel = el("select", { "aria-label": "並び順" },
     el("option", { value: "new" }, "新着順"), el("option", { value: "+price" }, "安い順"), el("option", { value: "-price" }, "高い順"));
   sortSel.value = st.sort;
 
-  const tabs = el("div", { class: "narrow-tabs", role: "tablist", "aria-label": "消す候補の種類" });
+  const tabs = el("div", { class: "narrow-tabs", role: "tablist", "aria-label": "候補の種類" });
   const facetBox = el("div", { class: "narrow-facets", role: "tabpanel" });
   const grid = el("div", { class: "grid narrow-grid", "data-density": "2" });
   const moreBtn = el("button", { type: "button", class: "btn btn-outline" }, "さらに表示");
   const moreBox = el("div", { class: "more", hidden: true }, moreBtn);
   const listMsg = el("div");
+  const unknownNote = el("p", { class: "hint narrow-unknown", hidden: true });
   const sheet = el("dialog", { class: "sheet narrow-sheet", "aria-labelledby": "narrow-sheet-title" });
 
   root.replaceChildren(el("div", { class: "page-wrap narrow" },
     el("header", { class: "page-header narrow-header" },
       el("p", { class: "eyebrow" }, "Subtract"),
       el("h1", { class: "page-title" }, "消して探す"),
-      el("p", { class: "page-lead" }, "全部の服から、要らないものを消していきます。残ったものの中に、まだ知らないブランドがあるかもしれません。")),
+      el("p", { class: "page-lead" }, "全部の服から、要らないものを消していきます。譲れない条件は「残す」。残ったものの中に、まだ知らないブランドがあるかもしれません。")),
     el("section", { class: "narrow-start", "aria-label": "はじめの条件" },
       genderBar,
+      el("div", { class: "narrow-want" },
+        el("p", { class: "narrow-want-title" }, "探すもの", el("span", { class: "hint" }, "（選ぶとそれだけを残す。いくつでも）")),
+        wantBox),
       el("form", { class: "narrow-q", role: "search", onsubmit: (e) => { e.preventDefault(); st.q = qInput.value.trim(); save(); refresh(true); } },
         qInput, el("button", { type: "submit", class: "btn btn-outline" }, "しぼる")),
       el("div", { class: "narrow-opts" },
@@ -112,74 +138,97 @@ export async function renderNarrow(root, setTitle) {
     el("div", { class: "narrow-sticky" }, bar, exPanel),
     el("section", { class: "narrow-cut", "aria-labelledby": "narrow-cut-title" },
       el("div", { class: "narrow-cut-head" },
-        el("h2", { id: "narrow-cut-title", class: "narrow-h2" }, "多いものから消す"),
-        el("p", { class: "hint" }, "残っている服の中で多いものです。要らなければ「消す」。")),
+        el("h2", { id: "narrow-cut-title", class: "narrow-h2" }, "多いものから選ぶ"),
+        el("p", { class: "hint" }, "残っている服の中で多いものです。要らなければ「消す」、それだけ欲しければ「残す」。")),
       tabs, facetBox),
     el("section", { class: "narrow-results", "aria-labelledby": "narrow-results-title" },
       el("div", { class: "narrow-cut-head" },
         el("h2", { id: "narrow-results-title", class: "narrow-h2" }, "残ったもの"),
-        el("p", { class: "hint" }, "カードの「消す」から、その服のブランド・アイテム・素材・ショップを消せます。")),
-      grid, listMsg, moreBox)), sheet);
+        el("p", { class: "hint" }, "カードの「選ぶ」から、その服のブランド・アイテム・素材・ショップを消す／残すができます。")),
+      unknownNote, grid, listMsg, moreBox)), sheet);
 
-  // ---------------------------------------------------------------- 除外する・戻す
-  function remember() { return JSON.stringify({ ex: st.ex, hidden: hiddenBrands.names() }); }
+  // ---------------------------------------------------------------- 消す・残す・戻す
+  const snapshot = () => JSON.stringify({ ex: st.ex, keep: st.keep, hidden: hiddenBrands.names() });
   async function restoreFrom(snap) {
     const s = JSON.parse(snap);
-    st.ex = s.ex;
+    st.ex = s.ex; st.keep = s.keep;
     const now = hiddenBrands.names();
     for (const n of now) if (!s.hidden.includes(n)) await hiddenBrands.unhide(n);
     for (const n of s.hidden) if (!now.includes(n)) await hiddenBrands.hide(n);
     save(); refresh(true);
   }
+  const pull = (set, kind, value) => {
+    if (kind === "shop") set.shop = set.shop.filter((s) => s.value !== value);
+    else set[kind] = set[kind].filter((v) => v !== value);
+  };
+  const push = (set, kind, value, label) => {
+    if (kind === "shop") { if (!set.shop.some((s) => s.value === value)) set.shop.push({ value, label: label || value }); }
+    else if (!set[kind].includes(value)) set[kind].push(value);
+  };
 
   async function exclude(kind, value, label) {
-    const snap = remember();
-    const name = labelOf(kind, value, label);
+    const snap = snapshot();
     try {
       if (kind === "brand") await hiddenBrands.hide(value);
-      else if (kind === "shop") { if (!st.ex.shop.some((s) => s.value === value)) st.ex.shop.push({ value, label: label || value }); }
-      else if (!st.ex[kind].includes(value)) st.ex[kind].push(value);
-    } catch (e) { showToast(`${name} を消せませんでした（${e.message}）`); return; }
+      else push(st.ex, kind, value, label);
+    } catch (e) { showToast(`${shortLabel(kind, value, label)} を消せませんでした（${e.message}）`); return; }
+    const wasKept = isKept(kind, value);
+    pull(st.keep, kind, value);  // 残していたものを消すときは、残すのをやめる
     save();
-    dropCards(kind, value);
-    showToast(`「${kind === "category" ? (catNames[value] || value) : name}」を消しました`, { label: "元に戻す", run: () => restoreFrom(snap) });
-    refresh(false);
+    showToast(`「${shortLabel(kind, value, label)}」を消しました`, { label: "元に戻す", run: () => restoreFrom(snap) });
+    if (wasKept) refresh(true);
+    else { dropCards(kind, value); refresh(false); }
   }
 
-  async function unexclude(kind, value) {
-    if (kind === "brand") await hiddenBrands.unhide(value);
-    else if (kind === "shop") st.ex.shop = st.ex.shop.filter((s) => s.value !== value);
-    else st.ex[kind] = st.ex[kind].filter((v) => v !== value);
+  async function keep(kind, value, label) {
+    const snap = snapshot();
+    push(st.keep, kind, value, label);
+    pull(st.ex, kind, value);  // 消していたものを残すときは、消すのをやめる
+    if (kind === "brand" && hiddenBrands.has(value)) await hiddenBrands.unhide(value);
+    save();
+    showToast(`「${shortLabel(kind, value, label)}」だけを残しました`, { label: "元に戻す", run: () => restoreFrom(snap) });
+    refresh(true);
+  }
+
+  async function release(kind, value) {  // 消す・残すのどちらでもなくする
+    if (kind === "brand" && hiddenBrands.has(value)) await hiddenBrands.unhide(value);
+    pull(st.ex, kind, value);
+    pull(st.keep, kind, value);
     save(); refresh(true);
   }
 
   async function clearAll() {
-    const snap = remember();
+    const snap = snapshot();
     for (const n of hiddenBrands.names()) await hiddenBrands.unhide(n);
-    st.ex = { category: [], material: [], blend: [], shop: [] };
+    st.ex = emptySet(); st.keep = emptySet();
     save(); refresh(true);
-    showToast("消したものをぜんぶ戻しました", { label: "元に戻す", run: () => restoreFrom(snap) });
+    showToast("条件をぜんぶ外しました", { label: "元に戻す", run: () => restoreFrom(snap) });
   }
 
-  // ---------------------------------------------------------------- 消したもの（上のバー）
+  // ---------------------------------------------------------------- 条件（上のバー）
+  function chipGroup(title, kind, vals, cls, note) {
+    return el("div", { class: "narrow-ex-group" },
+      el("p", { class: "narrow-ex-title" }, title, note ? el("span", { class: "hint" }, note) : null),
+      el("div", { class: "narrow-ex-chips" }, ...vals.map(([v, l]) => el("button", {
+        type: "button", class: `chip chip-remove ${cls}`, title: "タップで外す", "aria-label": `${labelOf(kind, v, l)} を外す`,
+        onclick: () => release(kind, v),
+      }, labelOf(kind, v, l), el("span", { "aria-hidden": "true" }, "×")))));
+  }
+  const pairs = (set, kind) => (kind === "shop" ? set.shop.map((s) => [s.value, s.label]) : (kind === "brand" && set === st.ex ? hiddenBrands.names() : set[kind]).map((v) => [v, null]));
   function renderEx() {
-    const n = exCount();
-    exBtn.replaceChildren(icon("eyeOff"), el("span", {}, n ? `消したもの ${n}` : "まだ何も消していません"));
-    exBtn.disabled = !n;
-    if (!n) { exPanel.hidden = true; exBtn.setAttribute("aria-expanded", "false"); }
-    const groups = KINDS.map(([kind, title]) => {
-      const vals = kind === "shop" ? st.ex.shop.map((s) => [s.value, s.label]) : exValues(kind).map((v) => [v, null]);
-      if (!vals.length) return null;
-      return el("div", { class: "narrow-ex-group" },
-        el("p", { class: "narrow-ex-title" }, title, kind === "brand" ? el("span", { class: "hint" }, "（検索画面の非表示と共通）") : null),
-        el("div", { class: "narrow-ex-chips" }, ...vals.map(([v, l]) => el("button", {
-          type: "button", class: "chip chip-remove", title: "タップで戻す", "aria-label": `${labelOf(kind, v, l)} を戻す`,
-          onclick: () => unexclude(kind, v),
-        }, labelOf(kind, v, l), el("span", { "aria-hidden": "true" }, "×")))));
+    const k = keepCount(), n = exCount();
+    exBtn.replaceChildren(icon("filter"), el("span", {}, k || n ? [k ? `残す ${k}` : "", n ? `消す ${n}` : ""].filter(Boolean).join("・") : "まだ条件はありません"));
+    exBtn.disabled = !(k || n);
+    if (!(k || n)) { exPanel.hidden = true; exBtn.setAttribute("aria-expanded", "false"); }
+    const keepGroups = KINDS.map(([kind, title]) => (st.keep[kind].length ? chipGroup(`残す: ${title}`, kind, pairs(st.keep, kind), "is-keep") : null)).filter(Boolean);
+    const cutGroups = KINDS.map(([kind, title]) => {
+      const vals = pairs(st.ex, kind);
+      return vals.length ? chipGroup(`消した: ${title}`, kind, vals, "is-cut", kind === "brand" ? "（検索画面の非表示と共通）" : null) : null;
     }).filter(Boolean);
-    exPanel.replaceChildren(...groups, n ? el("div", { class: "narrow-ex-foot" },
-      el("p", { class: "hint" }, "素材・特徴が読み取れていない服は、消さずに残しています。"),
-      el("button", { type: "button", class: "link-btn", onclick: clearAll }, "ぜんぶ戻す")) : null);
+    exPanel.replaceChildren(...keepGroups, ...cutGroups, k || n ? el("div", { class: "narrow-ex-foot" },
+      el("p", { class: "hint" }, "消すとき、素材・特徴が読み取れていない服は残します。"),
+      el("button", { type: "button", class: "link-btn", onclick: clearAll }, "ぜんぶ外す")) : null);
+    renderWant();
   }
   exBtn.addEventListener("click", () => {
     const open = exPanel.hidden;
@@ -187,35 +236,53 @@ export async function renderNarrow(root, setTitle) {
     exBtn.setAttribute("aria-expanded", String(open));
   });
 
-  // ---------------------------------------------------------------- 多いものから消す（件数）
+  // 探すもの（大きいまとまりのカテゴリ。押すとそれだけを残す・もう一度で外す）
+  function renderWant() {
+    wantBox.replaceChildren(...catGroups.map((id) => el("button", {
+      type: "button", class: "chip", "aria-pressed": String(isKept("category", id)),
+      onclick: () => (isKept("category", id) ? release("category", id) : keep("category", id)),
+    }, catNames[id] || id)));
+  }
+
+  // ---------------------------------------------------------------- 多いものから選ぶ（件数）
   let facets = null, lastTotal = null, deltaTimer = null, showAll = false, facetCtrl = null;
   function renderTabs() {
     tabs.replaceChildren(...KINDS.map(([kind, title]) => el("button", {
       type: "button", role: "tab", class: "narrow-tab", "aria-selected": String(st.tab === kind),
       onclick: () => { st.tab = kind; showAll = false; save(); renderTabs(); renderFacets(); },
-    }, title)));
+    }, title, keepValues(kind).length ? el("span", { class: "narrow-tab-dot", "aria-label": "残す条件あり" }) : null)));
+  }
+  function actionButtons(kind, value, label, count) {
+    const name = labelOf(kind, value, label);
+    const kept = isKept(kind, value);
+    return el("div", { class: "narrow-actions" },
+      el("button", {
+        type: "button", class: "narrow-keep-btn", "aria-pressed": String(kept),
+        "aria-label": kept ? `${name} を残すのをやめる` : `${name} だけを残す${count ? `（${count}点）` : ""}`,
+        onclick: () => (kept ? release(kind, value) : keep(kind, value, label)),
+      }, kept ? "残し中" : "残す"),
+      el("button", {
+        type: "button", class: "narrow-cut-btn", "aria-label": `${name} を消す${count ? `（${count}点）` : ""}`,
+        onclick: () => exclude(kind, value, label),
+      }, "消す"));
   }
   function renderFacets() {
     if (!facets) { facetBox.replaceChildren(el("p", { class: "hint" }, "数えています…")); return; }
-    const rows = (facets.facets[st.tab] || []);
-    if (!rows.length) { facetBox.replaceChildren(el("p", { class: "hint" }, "消せる候補はありません。")); return; }
+    const rows = facets.facets[st.tab] || [];
+    if (!rows.length) { facetBox.replaceChildren(el("p", { class: "hint" }, "候補はありません。")); return; }
     const max = rows[0].count || 1;
     const shown = showAll ? rows : rows.slice(0, FACET_ROWS);
     facetBox.replaceChildren(
       el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => {
-        const name = labelOf(st.tab, f.value, f.label);
         const share = facets.total ? Math.round((f.count / facets.total) * 100) : 0;
         const fill = el("i");
         fill.style.width = `${Math.max(2, (f.count / max) * 100)}%`;  // CSP で style 属性は使えない
-        return el("li", { class: "narrow-facet" },
+        return el("li", { class: `narrow-facet ${isKept(st.tab, f.value) ? "is-kept" : ""}` },
           el("div", { class: "narrow-facet-main" },
-            el("span", { class: "narrow-facet-name" }, name),
+            el("span", { class: "narrow-facet-name" }, labelOf(st.tab, f.value, f.label)),
             el("span", { class: "narrow-facet-count" }, `${f.count.toLocaleString()}点`, el("small", {}, ` ${share}%`)),
             el("span", { class: "narrow-facet-bar", "aria-hidden": "true" }, fill)),
-          el("button", {
-            type: "button", class: "narrow-cut-btn", "aria-label": `${name} を消す（${f.count}点）`,
-            onclick: () => exclude(st.tab, f.value, f.label),
-          }, "消す"));
+          actionButtons(st.tab, f.value, f.label, f.count));
       })),
       rows.length > FACET_ROWS ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
         showAll ? "少なく表示" : `もっと見る（${rows.length - FACET_ROWS}）`) : null);
@@ -240,6 +307,7 @@ export async function renderNarrow(root, setTitle) {
         deltaTimer = setTimeout(() => { delta.hidden = true; }, 2600);
       }
       lastTotal = data.total;
+      renderTabs();
       renderFacets();
     } catch (e) {
       if (e.name === "AbortError" || c !== facetCtrl) return;
@@ -273,8 +341,8 @@ export async function renderNarrow(root, setTitle) {
     const c = productCard(p, { group: groups[k], onHideBrand: (name) => exclude("brand", name) });
     c.querySelector(".card-body")?.append(el("button", {
       type: "button", class: "narrow-card-cut", "aria-haspopup": "dialog",
-      "aria-label": `${p.product_name || "この服"}から消すものを選ぶ`, onclick: () => openCutSheet(p),
-    }, el("span", { "aria-hidden": "true" }, "−"), "消す"));
+      "aria-label": `${p.product_name || "この服"}から、消す・残すものを選ぶ`, onclick: () => openCutSheet(p),
+    }, el("span", { "aria-hidden": "true" }, "±"), "選ぶ"));
     return c;
   }
 
@@ -304,7 +372,11 @@ export async function renderNarrow(root, setTitle) {
       }
       next = loaded.size + 1;
       listTotal = data.total;
-      if (!data.total) listMsg.replaceChildren(emptyState("残っている服がありません", "消したものを戻すと、また表示されます。"));
+      // 残す条件（素材・特徴）で、読み取れていないため判定できない服の数
+      const unknown = data.counts ? data.counts.unknown : 0;
+      unknownNote.hidden = !unknown;
+      unknownNote.textContent = unknown ? `ほかに、素材・特徴が読み取れず判定できない服が ${unknown.toLocaleString()}点あります（出していません）。` : "";
+      if (!data.total) listMsg.replaceChildren(emptyState("残っている服がありません", "条件を外すと、また表示されます。"));
     } catch (e) {
       if (e.name === "AbortError" || c !== listCtrl) return;
       if (!append) grid.replaceChildren();
@@ -319,32 +391,40 @@ export async function renderNarrow(root, setTitle) {
   }
   moreBtn.addEventListener("click", () => loadList(true));
 
-  // ---------------------------------------------------------------- カードの「消す」
+  // ---------------------------------------------------------------- カードの「選ぶ」
   function openCutSheet(p) {
     const opts = [];
     if (p.master_brand) opts.push(["brand", p.master_brand, null]);
     // アイテムは細かいもの（スウェットなど）を先に、大きいまとまり（トップス）をあとに
-    const cats = [...(p.own_category_ids || [])].sort((a, b) => Number(catGroups.has(a)) - Number(catGroups.has(b)));
+    const cats = [...(p.own_category_ids || [])].sort((a, b) => Number(isGroup(a)) - Number(isGroup(b)));
     for (const c of cats) opts.push(["category", c, null]);
     for (const m of p.materials || []) if (m.material && !opts.some(([k, v]) => k === "material" && v === m.material)) opts.push(["material", m.material, null]);
     if (p.material_label && p.material_label.label) opts.push(["blend", p.material_label.label, null]);
     for (const f of p.fabric_features || []) if (f && f.label) opts.push(["blend", f.label, null]);
     if (p.shop && p.shop.shop_id) opts.push(["shop", p.shop.shop_id, p.shop.name]);
     const close = () => sheet.close();
+    const act = (fn) => () => { close(); fn(); };
     sheet.replaceChildren(
       el("div", { class: "sheet-header" },
-        el("h2", { id: "narrow-sheet-title" }, "この服から消す"),
+        el("h2", { id: "narrow-sheet-title" }, "この服から選ぶ"),
         el("button", { type: "button", class: "link-btn", onclick: close }, "閉じる")),
       el("div", { class: "sheet-body" },
         el("p", { class: "hint narrow-sheet-name" }, p.product_name || ""),
         el("ul", { class: "narrow-sheet-list" }, ...opts.map(([kind, value, label]) => {
           const name = labelOf(kind, value, label);
-          const text = kind === "material" ? `${name}を含む服` : name;
-          return el("li", {}, el("button", {
-            type: "button", class: "narrow-sheet-opt", onclick: () => { close(); exclude(kind, value, label); },
-          }, el("span", { class: "narrow-sheet-kind" }, KIND_NAME[kind]), el("span", {}, text), el("span", { class: "narrow-sheet-go" }, "消す")));
+          const kept = isKept(kind, value);
+          return el("li", { class: "narrow-sheet-opt" },
+            el("span", { class: "narrow-sheet-kind" }, KIND_NAME[kind]),
+            el("span", { class: "narrow-sheet-text" }, kind === "material" ? `${name}を含む服` : name),
+            el("button", {
+              type: "button", class: "narrow-keep-btn", "aria-pressed": String(kept),
+              onclick: act(() => (kept ? release(kind, value) : keep(kind, value, label))),
+            }, kept ? "残し中" : "残す"),
+            el("button", { type: "button", class: "narrow-cut-btn", onclick: act(() => exclude(kind, value, label)) }, "消す"));
         })),
-        opts.some(([k]) => k === "material") ? el("p", { class: "hint" }, "素材で消すと、その素材が少しでも入っている服を消します（素材が読み取れていない服は残ります）。") : null));
+        opts.some(([k]) => k === "material")
+          ? el("p", { class: "hint" }, "素材で消すと、その素材が少しでも入っている服を消します（読み取れていない服は残ります）。素材で残すと、その素材が入っている服だけにします（読み取れていない服は出しません）。")
+          : null));
     sheet.showModal();
   }
   sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });

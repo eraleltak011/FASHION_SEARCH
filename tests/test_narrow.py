@@ -111,3 +111,34 @@ def test_narrow_api(client, db):  # noqa: F811
     assert client.get("/api/narrow/facets", params={"exclude_blend": "なにか"}).status_code == 400
     assert client.get("/api/narrow/facets", params={"exclude_shop": "a b"}).status_code == 400
     assert client.get("/narrow").status_code == 200
+
+
+def test_keep_material_and_shop(db):
+    _seed(db)
+    # 素材で残す: どれかが入っている服だけ。素材が読めていないパンツは判定不可（一覧には出ない）
+    r = db.search_products(keep_materials=["polyester", "nylon"])
+    assert _ids(r) == {"shirt", "jacket", "socks"}
+    assert r.counts == {"match": 3, "unknown": 1}
+    unknown = db.search_products(keep_materials=["polyester", "nylon"], verdict="unknown")
+    assert _ids(unknown) == {"pants"}
+    # ショップで残す（どれか）と、カテゴリで残す（既存の category）を組み合わせる
+    assert _ids(db.search_products(keep_shops=["a", "c"])) == {"sweat", "jacket", "socks"}
+    assert _ids(db.search_products(keep_shops=["a", "c"], category=["tops"])) == {"sweat"}
+    # 残すと消すを一緒に使う（トップスを残して、ポリエステル入りを消す）
+    got = db.search_products(category=["tops"], exclude_materials=["polyester"])
+    assert _ids(got) == {"sweat"}
+
+
+def test_facets_follow_keep_conditions(client, db):  # noqa: F811
+    _seed(db)
+    res = client.get(
+        "/api/narrow/facets",
+        params=[("category", "tops"), ("brand", "COMOLI"), ("keep_material", "cotton")],
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 1  # COMOLI のトップスで綿が入っている服は TC のシャツだけ
+    assert [x["value"] for x in body["facets"]["shop"]] == ["b"]
+    res = client.get("/api/search", params=[("keep_shop", "b"), ("grouped", "false")])
+    assert {p["source_product_id"] for p in res.json()["products"]} == {"shirt", "pants"}
+    assert client.get("/api/search", params={"keep_shop": "b c"}).status_code == 400

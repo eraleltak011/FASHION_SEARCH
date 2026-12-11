@@ -646,6 +646,9 @@ def api_search(
     exclude_fabric: ExcludeParam = None,
     exclude_category: ExcludeParam = None,
     exclude_shop: ExcludeParam = None,
+    # 消して探すの「残す」（どれかに当たる商品だけ。素材が読めていない商品は判定不可）
+    keep_material: ExcludeParam = None,
+    keep_shop: ExcludeParam = None,
 ) -> SearchResponse:
     """保存済みの商品だけを検索する。Yahoo! API は呼ばない。
 
@@ -739,6 +742,8 @@ def api_search(
             exclude_fabrics=_exclude_values(exclude_fabric, "exclude_fabric"),
             exclude_categories=_exclude_categories(exclude_category),
             exclude_shops=_exclude_values(exclude_shop, "exclude_shop"),
+            keep_materials=_exclude_values(keep_material, "keep_material"),
+            keep_shops=_exclude_values(keep_shop, "keep_shop"),
         )
     except (psycopg.Error, MissingCredentialsError) as e:
         logger.warning("database error: %s", type(e).__name__)
@@ -785,6 +790,10 @@ def api_narrow_facets(
     exclude_fabric: ExcludeParam = None,
     exclude_category: ExcludeParam = None,
     exclude_shop: ExcludeParam = None,
+    brand: Annotated[list[str] | None, Query(max_length=200)] = None,
+    blend: ExcludeParam = None,
+    keep_material: ExcludeParam = None,
+    keep_shop: ExcludeParam = None,
 ) -> FacetsResponse:
     """消して探す: 条件に一致する商品を、ブランド・カテゴリ・素材・特徴・ショップ別に数える。"""
     categories = list(dict.fromkeys(category or []))
@@ -806,6 +815,10 @@ def api_narrow_facets(
             exclude_fabrics=_exclude_values(exclude_fabric, "exclude_fabric"),
             exclude_categories=_exclude_categories(exclude_category),
             exclude_shops=_exclude_values(exclude_shop, "exclude_shop"),
+            brands=[b[:80] for b in brand or [] if b][:200],
+            blend=_exclude_blends(blend),
+            keep_materials=_exclude_values(keep_material, "keep_material"),
+            keep_shops=_exclude_values(keep_shop, "keep_shop"),
         )
     )
     return FacetsResponse(total=result.total, facets=result.facets)
