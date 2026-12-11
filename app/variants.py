@@ -408,6 +408,20 @@ def apply_variants(
     p.stock_color_families = color_families(p.stock_colors)
 
 
+def color_stock_known(status: str | None, rows: Iterable[tuple[Any, Any]]) -> bool:
+    """色ごとの在庫で色を判定できるか（検索・カードのカラーパレット・商品ページで同じ意味）。
+
+    rows: (色, 在庫) の組。色×サイズの在庫が取れていて、在庫ありの行があり、色の区別がある。
+    サイズの有無は問わない（サイズを扱わない小物・色だけの商品も色ごとの在庫で判定する）。
+    """
+    rows = list(rows)
+    return (
+        status == "found"
+        and any(stock is True for _, stock in rows)
+        and any(color for color, _ in rows)
+    )
+
+
 # サイズを扱わないカテゴリ（2026-12-11 ユーザー決定: 小物はサイズ不要）
 NO_SIZE_CATEGORIES = frozenset({"goods"})
 

@@ -640,3 +640,47 @@ def test_market_sync_keeps_goods_sizeless_and_stale_rows_are_not_marked_done(db)
     assert stats.market_synced == 1 and stats.stale_skipped == 0
     _, in_stock = product()
     assert in_stock is False
+
+
+def test_unknown_stock_variants_make_the_result_unknown_not_mismatch(db):
+    """在庫が不明（in_stock=None）のバリエーションがあると、一致がなければ判定不可。
+    在庫が不明のサイズは強調しない（買えるとは言えない）。"""
+    # S: 在庫あり 裾幅22 / M: 在庫不明 裾幅18 / L: 在庫なし 裾幅19
+    _insert(
+        db, "a",
+        variants=[_var("BLACK", "S", True), _var("BLACK", "M", None), _var("BLACK", "L", False)],
+        variants_status="found", stock_sizes=["S"], colors=["BLACK"], color_families=["黒"],
+        measurements=_ms(("S", "S", 22), ("M", "M", 18), ("L", "L", 19)),
+        measurements_status="found",
+    )  # fmt: skip
+    hem20 = {"hem_width_cm": (None, 20)}
+    ids, counts, hits = _search(db, measures=hem20)
+    assert (ids, counts) == ([], {"match": 0, "unknown": 1})
+    r = db.search_products(grouped=False, measures=hem20, verdict="unknown")
+    assert r.hit_sizes == {"test:a": []} and r.matched_sizes == {"test:a": []}
+    # サイズだけの検索も同じ: M は在庫不明 → 判定不可、S は一致、XL（ない）は不一致
+    assert _search(db, stock_sizes=["M"])[:2] == ([], {"match": 0, "unknown": 1})
+    assert _search(db, stock_sizes=["S"]) == (["a"], {"match": 1, "unknown": 0}, {"test:a": ["S"]})
+    assert _search(db, stock_sizes=["L"])[:2] == ([], {"match": 0, "unknown": 0})
+    assert _search(db, stock_sizes=["XL"])[:2] == ([], {"match": 0, "unknown": 0})
+    # 色だけ: 黒の S が在庫あり → 一致
+    assert _search(db, color_families=["黒"])[0] == ["a"]
+
+
+def test_goods_palette_uses_color_stock():
+    """サイズのない小物でも、カードのカラーパレットは色ごとの在庫で在庫ありを示す
+    （検索の色の判定と同じ意味）。"""
+    from app.models.product import Product, Variant
+    from app.palette import palette
+
+    p = Product.model_validate(
+        {"source": "colorme", "source_product_id": "w", "product_name": "WALLET",
+         "own_category_ids": ["goods", "wallet"], "variants_status": "found",
+         "colors": ["BLACK", "BROWN"], "color_families": ["黒", "ブラウン"]}
+    )  # fmt: skip
+    p.availability.item_in_stock = True
+    p.variants = [
+        Variant(color="BLACK", in_stock=True, families=["黒"]),
+        Variant(color="BROWN", in_stock=False, families=["ブラウン"]),
+    ]
+    assert [(c.label, c.in_stock) for c in palette([p])] == [("ブラック", True)]

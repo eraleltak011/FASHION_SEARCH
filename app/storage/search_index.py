@@ -14,7 +14,7 @@ from typing import Any
 from psycopg import Connection
 
 from app.colors import color_families
-from app.variants import normalize_size, sizes_applicable
+from app.variants import color_stock_known, normalize_size, sizes_applicable
 
 MEASURE_FIELDS = (
     "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
@@ -62,10 +62,9 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
     variants = [v for v in p.get("variants") or [] if isinstance(v, dict)]
     measures = [m for m in p.get("measurements") or [] if isinstance(m, dict)]
     stock = _texts(p.get("stock_sizes"))
-    status_found = (p.get("variants_status") or "unknown") == "found"
-    found = status_found and bool(stock)  # 在庫のあるサイズがある
-    # 在庫のあるバリエーションがある（サイズのない小物・色だけの商品も色ごとの在庫で判定できる）
-    live = status_found and any(v.get("in_stock") is True for v in variants)
+    found = (p.get("variants_status") or "unknown") == "found" and bool(
+        stock
+    )  # 在庫のあるサイズがある
     v_rows = []
     for v in variants:
         fam = v.get("families")
@@ -117,7 +116,9 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
         # 小物はサイズを扱わない（サイズの条件では「判定不可」ではなく「当たらない」）
         "s_sizes_known": (found and any(r[1] for r in v_rows))
         or not sizes_applicable(_texts(p.get("own_category_ids"))),
-        "s_variant_colors": live and any(r[0] for r in v_rows),
+        "s_variant_colors": color_stock_known(
+            p.get("variants_status"), ((r[0], r[3]) for r in v_rows)
+        ),
         "s_measures_on_variants": bool(m_rows) and all(r[1] in v_sizes for r in m_rows),
     }
     return cols, v_rows, m_rows

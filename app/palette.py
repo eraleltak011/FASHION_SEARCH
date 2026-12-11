@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from app.colors import color_families, load_colors
 from app.models.product import Product
+from app.variants import color_stock_known
 
 
 class PaletteColor(BaseModel):
@@ -30,7 +31,7 @@ def listing_colors(p: Product) -> tuple[list[str], bool]:
     """出品の色の系統（保存名）と、その色に在庫があると言えるか。"""
     if p.availability.item_in_stock is not True:
         return [], False
-    if p.variants_status == "found" and p.stock_sizes and any(v.color for v in p.variants):
+    if color_stock_known(p.variants_status, ((v.color, v.in_stock) for v in p.variants)):
         names: dict[str, None] = {}
         for v in p.variants:
             if v.in_stock is True and v.color:

@@ -213,18 +213,21 @@ def _same_variant(
     """色・在庫のあるサイズ・実寸の条件を「買える同じバリエーション」で判定する。
 
     色×サイズの在庫が取れている商品では、条件ごとに別のサイズ・色で一致するのを防ぐ
-    （「裾幅20以下」は S で、「在庫M」は M で…を一致にしない）。バリエーションごとに3値で見る:
-    - 一致: 在庫のある（in_stock=true）バリエーションで、選んだサイズ・色に当たり、
-      そのサイズの実寸がそろっていて範囲内のものがある
-    - 判定不可: 一致はないが、選んだサイズ・色に当たる在庫ありのバリエーションのうち、
-      実寸の行がない・項目が欠けているものがある（実寸表と在庫表のサイズ名が合わない場合も）
-    - 不一致: それ以外
+    （「裾幅20以下」は S で、「在庫M」は M で…を一致にしない）。
+    バリエーションごとに 在庫・サイズ・色・実寸 を3値（真 / 偽 / 不明＝NULL）で見て AND する
+    （SQL の3値論理: 偽が1つでもあれば偽、すべて真なら真、それ以外は不明）:
+    - 在庫: in_stock（不明なら不明）
+    - サイズ: 選んだサイズか（サイズのない行は偽）
+    - 色: 選んだ色・系統か（色のない行は不明）
+    - 実寸: そのサイズの実寸がそろっていて範囲内なら真、そろっていて範囲外なら偽、
+      行がない・項目が欠けているなら不明（実寸表と在庫表のサイズ名が合わない場合も不明）
+    商品は、真のバリエーションが1つでもあれば一致、なければ不明が1つでもあれば判定不可、
+    すべて偽なら不一致。在庫が不明のバリエーションは、強調する（買える）サイズには入れない。
     在庫の表がない商品は、今までどおり条件ごとの判定（商品全体からサイズ別の在庫を推測しない）。
     """
     use_color = bool(color or color_families)
-    none = _Refinement(checks, "NULL::text[]", [], "NULL::text[]", [])
     if size_ok is None and not use_color and not stock_sizes:
-        return none
+        return _Refinement(checks, "NULL::text[]", [], "NULL::text[]", [])
     ok = []
     if stock_sizes or size_ok is not None:
         ok.append("{a}.s_sizes_known")
@@ -234,74 +237,66 @@ def _same_variant(
     def applicable(a: str) -> str:
         return "(" + " AND ".join(x.format(a=a) for x in ok) + ")"
 
-    # 在庫のある同じバリエーションの条件（実寸以外）
-    cond, cargs = ["v.in_stock IS TRUE"], []
-    if stock_sizes:
-        cond.append("(v.size = ANY(%s) OR v.size_alias = ANY(%s))")
-        cargs += [list(stock_sizes), list(stock_sizes)]
-    if color:
-        from app.colors import color_families as families_of
+    def judged(a: str) -> tuple[str, list]:
+        """バリエーション v の3値（真 / 偽 / NULL）と引数。"""
+        parts, eargs = ["v.in_stock"], []
+        if stock_sizes:
+            parts.append("coalesce(v.size = ANY(%s) OR v.size_alias = ANY(%s), false)")
+            eargs += [list(stock_sizes), list(stock_sizes)]
+        if color:
+            from app.colors import color_families as families_of
 
-        cond.append(
-            "(position(lower(%s) in lower(coalesce(v.color, ''))) > 0 OR v.families && %s::text[])"
-        )
-        cargs += [color, families_of([color])]
-    if color_families:
-        cond.append("v.families && %s::text[]")
-        cargs.append(list(color_families))
-    where_v = " AND ".join(cond)
+            parts.append(
+                "CASE WHEN v.color IS NULL THEN NULL ELSE "
+                "(position(lower(%s) in lower(v.color)) > 0 OR v.families && %s::text[]) END"
+            )
+            eargs += [color, families_of([color])]
+        if color_families:
+            parts.append("CASE WHEN v.color IS NULL THEN NULL ELSE v.families && %s::text[] END")
+            eargs.append(list(color_families))
+        if size_ok is not None:
+            same = "m.size_key IN (v.size, v.size_alias)"
+            parts.append(
+                f"CASE WHEN EXISTS (SELECT 1 FROM {_measures_of(a)} AND {size_ok} AND {same}) "  # noqa: S608
+                f"THEN TRUE WHEN EXISTS (SELECT 1 FROM {_measures_of(a)} AND {has_all} "
+                f"AND {same}) THEN FALSE END"
+            )
+            eargs += range_args
+        return "(" + " AND ".join(parts) + ")", eargs
 
-    def measured(a: str) -> str:  # そのバリエーションのサイズの実寸が範囲内（引数: range_args）
-        return (
-            f"EXISTS (SELECT 1 FROM {_measures_of(a)} AND {size_ok} "  # noqa: S608
-            "AND m.size_key IN (v.size, v.size_alias))"
-        )
-
-    def hits(a: str) -> tuple[str, list]:
-        extra, eargs = ("", []) if size_ok is None else (f" AND {measured(a)}", range_args)
-        return (
-            f"CASE WHEN {applicable(a)} THEN ARRAY(SELECT DISTINCT v.size FROM {_variants_of(a)} "  # noqa: S608
-            f"AND {where_v} AND v.size IS NOT NULL{extra}) END",
-            [*cargs, *eargs],
-        )
-
-    hits_sql, hits_args = hits("r")
+    e_r, eargs_r = judged("r")
+    # 強調するサイズ: 真のバリエーション（在庫あり・条件をすべて満たす）のサイズだけ
+    hits_sql = (
+        f"CASE WHEN {applicable('r')} THEN ARRAY(SELECT DISTINCT v.size FROM {_variants_of('r')} "  # noqa: S608
+        f"AND v.size IS NOT NULL AND {e_r} IS TRUE) END"
+    )
+    hits_args = list(eargs_r)
     sizes_sql, sizes_args = "NULL::text[]", []
     if size_ok is not None:
         sizes_sql = (
             f"ARRAY(SELECT m.size FROM {_measures_of('r')} AND {size_ok} "  # noqa: S608
             f"AND (NOT {applicable('r')} OR EXISTS (SELECT 1 FROM {_variants_of('r')} "
-            f"AND {where_v} AND m.size_key IN (v.size, v.size_alias))))"
+            f"AND m.size_key IN (v.size, v.size_alias) AND {e_r} IS TRUE)))"
         )
-        sizes_args = [*range_args, *cargs]
-    if size_ok is None and not use_color:
-        # 在庫のあるサイズだけなら、個別の判定のまま（在庫のあるバリエーションから作った
-        # s_stock_sizes で判定でき、結果は同じ）
-        return _Refinement(checks, sizes_sql, sizes_args, hits_sql, hits_args)
+        sizes_args = [*range_args, *eargs_r]
     app = applicable("p")
+    e_p, eargs_p = judged("p")
     # 突き合わせられる商品では、色・系統・在庫サイズ・実寸の個別の判定を通し、まとめた判定だけで
-    # 決める
+    # 決める（個別の判定の SQL と引数はそのまま残す）
     out = [
         _Check(f"({app} OR ({c.match}))", f"({app} OR ({c.known}))", c.margs, c.kargs)
         if i in vidx
         else c
         for i, c in enumerate(checks)
     ]
-    if size_ok is None:
-        match = f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v})"  # noqa: S608
-        out.append(_Check(f"(NOT {app}) OR {match}", app, list(cargs)))
-    else:
-        match = f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v} AND {measured('p')})"  # noqa: S608
-        # 実寸が分からないバリエーション（行がない・項目が欠けている）があれば判定できない
-        unknown = (
-            f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v} "  # noqa: S608
-            f"AND NOT EXISTS (SELECT 1 FROM {_measures_of('p')} AND {has_all} "
-            "AND m.size_key IN (v.size, v.size_alias)))"
+    out.append(
+        _Check(
+            f"(NOT {app}) OR EXISTS (SELECT 1 FROM {_variants_of('p')} AND {e_p} IS TRUE)",  # noqa: S608
+            f"{app} AND NOT EXISTS (SELECT 1 FROM {_variants_of('p')} AND {e_p} IS NULL)",  # noqa: S608
+            list(eargs_p),
+            list(eargs_p),
         )
-        out.append(
-            _Check(f"(NOT {app}) OR {match}", f"{app} AND NOT {unknown}",
-                   [*cargs, *range_args], list(cargs))
-        )  # fmt: skip
+    )
     return _Refinement(out, sizes_sql, sizes_args, hits_sql, hits_args)
 
 

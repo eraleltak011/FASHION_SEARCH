@@ -70,6 +70,11 @@ python -m collection review apply decisions.json        # --by user は人の判
 python -m collection group                              # 重複まとめの判断を反映
 python -m collection reindex                            # 検索用の列・行を products.product から書き直す（列を足したとき）
 ```
+- 検索用の列の作り方（`app/storage/search_index.py`・`app/variants.py` の `color_stock_known` など）を
+  変えたときの既存商品への反映: DBのダンプ → `python -m collection reindex`（加工はしない。5万件で約30秒）
+  → `docker compose restart app`。加工ルール（RULE_FILES）も変えたときは reindex の代わりに
+  `python -m collection process` → `python -m collection group`（process が検索用の列も書き直す）。
+  検索の判定・カードのパレット（`app/palette.py`）は検索時に計算するので、app の再起動だけで反映される。
 - 色違い（色の語だけが違う商品名・同じブランド・同じ価格）は `app/grouping.py` が自動でまとめる。
   価格だけが違う色違い（価格の比 0.6 以上）も自動でまとめる（2026-12-11 ユーザー決定。1ページで価格を並べる）。
   同じ店・同じ型番で名前の違いが色だけの出品（辞書にない色名1語まで）も自動でまとめる。袖丈・柄・W's の違いは結ばない。
