@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS,
+  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, hitSizeSet,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -927,6 +927,7 @@ function searchCard(p, bucket, verdict) {
     group: bucket.groups[productKey(p)],
     fit: fitText(p, sizes),
     fitSizes: sizes,
+    hitSizes: hitSizeSet(p, { stockSizes: S.query.stock_sizes, fitSizes: sizes || [] }),
     flags: verdict === "unknown" ? ["判定不可"] : [],
     onHideBrand: (name) => hideBrand(name),
     // 素材・生地のタグ（コットン・リップストップなど）を押すと、その条件で絞り込む

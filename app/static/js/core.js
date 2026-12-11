@@ -346,6 +346,7 @@ export function brandName(p) {
 
 /**
  * 商品カード。
+ * opts.hitSizes: 検索条件に合ったサイズ（hitSizeSet。在庫のサイズで強調する）
  * opts.group: {offers, total_offers, shops, palette}（同じ商品のまとめ。palette は在庫のある色）/ opts.fit: 一致した実寸の文 / opts.fitSizes
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
  * opts.onTag: 素材・生地のタグを押したときの処理（{label, kind, value} を受け取る。なければただの文字）
@@ -356,24 +357,44 @@ export const variantSizeLabel = (v) => (v.size_alias ? `${v.size}(${v.size_alias
 // 在庫の取得日（「12/8」）
 export const monthDay = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
 
-// 在庫のあるサイズ（取得元のサイズ別在庫があるときだけ。商品全体の在庫からは推測しない）
-export function stockSizeLabels(p) {
-  if (p.variants_status !== "found") return [];
+// 検索条件に合ったサイズ（正規化したサイズ名の集合）。stockSizes: 在庫サイズの条件、
+// fitSizes: 実寸の条件に合った実寸の行のサイズ（表記のまま。実寸の size_key で在庫のサイズに合わせる）
+export function hitSizeSet(p, { stockSizes = [], fitSizes = [] } = {}) {
+  const hit = new Set(stockSizes);
+  for (const m of p.measurements || []) if (fitSizes.includes(m.size)) hit.add(m.size_key || m.size);
+  return hit;
+}
+
+// カードの「在庫 S・M・L」。Yahoo! の在庫（商品詳細）は取り直さないので、1日以上前なら取得日を添える。
+// 在庫のあるサイズは取得元のサイズ別在庫があるときだけ（商品全体の在庫からは推測しない）。
+// hit: 検索条件に合ったサイズ（hitSizeSet）。合ったサイズは強調し、8つを超えて省くときも残す
+function cardStock(p, hit = new Set()) {
+  if (p.variants_status !== "found") return null;
   const order = p.stock_sizes || [];
   const rank = (v) => { const i = order.indexOf(v.size); return i < 0 ? order.length : i; };
   const live = (p.variants || []).filter((v) => v.in_stock === true && v.size).sort((a, b) => rank(a) - rank(b));
-  return [...new Set(live.map(variantSizeLabel))];
-}
-
-// カードの「在庫 S・M・L」。Yahoo! の在庫（商品詳細）は取り直さないので、1日以上前なら取得日を添える
-function cardStock(p) {
-  const sizes = stockSizeLabels(p);
+  const sizes = [];
+  for (const v of live) {
+    const label = variantSizeLabel(v);
+    const isHit = hit.has(v.size) || (v.size_alias && hit.has(v.size_alias));
+    const prev = sizes.find((x) => x.label === label);
+    if (prev) prev.hit ||= isHit; else sizes.push({ label, hit: isHit });
+  }
   if (!sizes.length) return null;
-  const shown = sizes.length > 8 ? [...sizes.slice(0, 8), "…"] : sizes;
+  let shown = sizes;
+  if (sizes.length > 8) {
+    const keep = new Set([...sizes.slice(0, 8), ...sizes.filter((x) => x.hit)]);
+    shown = [...sizes.filter((x) => keep.has(x)), { label: "…", hit: false }];
+  }
   const at = p.variants_as_of ? new Date(p.variants_as_of) : null;
   const old = at && p.source === "yahoo" && Date.now() - at.getTime() > 24 * 3600 * 1000;
+  const parts = [];
+  shown.forEach((x, i) => {
+    if (i) parts.push("・");
+    parts.push(x.hit ? el("strong", { class: "stock-hit", title: "検索条件に合ったサイズ" }, x.label) : x.label);
+  });
   return el("p", { class: "card-stock", title: "在庫のあるサイズ（ショップの在庫は変わります）" },
-    `在庫 ${shown.join("・")}`, old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
+    "在庫 ", ...parts, old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
 }
 
 // ---------------------------------------------------------------- 在庫のカラーパレット
@@ -445,7 +466,7 @@ export function productCard(p, opts = {}) {
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
     paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
-    cardStock(p),
+    cardStock(p, opts.hitSizes),
     tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}`, title: t.title || null }, opts.onTag && t.kind !== "blend"
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,

@@ -363,6 +363,8 @@ a.chip:hover, button.chip:hover { border-color: var(--c-accent); }
 /* 在庫のあるサイズ（カード）と色×サイズの在庫表（商品ページ） */
 .card-stock { font-size: var(--fs-xs); color: var(--c-muted); margin-top: 2px; overflow-wrap: anywhere; }
 .card-stock-asof { margin-left: .5em; opacity: .75; }
+/* 検索条件（在庫のサイズ・実寸）に合ったサイズ */
+.card-stock .stock-hit { color: var(--c-accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .grid[data-density="3"] .card-stock { display: none; }
 .stock-table td { text-align: center; color: var(--c-muted); }
 .stock-table thead th:not(:first-child) { text-align: center; }
