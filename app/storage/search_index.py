@@ -25,6 +25,7 @@ MEASURE_FIELDS = (
 COLUMNS = (
     "s_materials",  # 素材名の配列
     "s_materials_known",  # 素材が読めているか（materials_status = found）
+    "s_material_label",  # 素材の組み合わせの表示名（綿100・TC など。当たらない商品は NULL）
     "s_fabrics",  # 生地構造の配列
     "s_fabrics_known",
     "s_colors",  # 色の表記（商品の色＋色×サイズの在庫の色）
@@ -96,6 +97,7 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
             if isinstance(x, dict) and x.get("material")
         ],
         "s_materials_known": (p.get("materials_status") or "unknown") == "found",
+        "s_material_label": (p.get("material_label") or {}).get("label") or None,
         "s_fabrics": [
             str(x["name"])
             for x in p.get("fabric_structure") or []

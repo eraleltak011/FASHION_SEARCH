@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, hitSizeSet,
+  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, BLENDS, hitSizeSet,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -49,7 +49,7 @@ function defaultQuery() {
   return {
     // categories: 最上位カテゴリ1つ、または同じ最上位の詳細カテゴリ（複数可。どれかに当たる商品）
     q: "", gender: "men", categories: [], length: "", brands: new Set(), sources: new Set(SOURCES),
-    price_from: "", price_to: "", sale: "", material: "", fabric: "", color: "", measures: {},
+    price_from: "", price_to: "", sale: "", material: "", blend: "", fabric: "", color: "", measures: {},
     color_families: [],  // 色の系統の id（複数可。どれかに当たる商品）
     origins: [],  // 生産国の id（複数可。どれかに当たる商品。other = 選択肢にない国）
     stock_sizes: [],  // 在庫のあるサイズ（正規化したサイズ名。複数可。どれかに在庫がある商品）
@@ -92,7 +92,7 @@ function queryToParams(q, { forApi = false } = {}) {
     if (!q.silhouette_estimated) p.set("silhouette_estimated", "false");
   }
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
-  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
+  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "color", "seller_id"]) {
     if (q[k]) p.set(k, q[k]);
   }
   for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
@@ -125,7 +125,7 @@ function paramsToQuery(p) {
   q.silhouette_estimated = p.get("silhouette_estimated") !== "false";
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
-  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
+  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
   // 色の系統: 選択肢を読めていれば知っている id だけ（読めなかったときはそのまま API に任せる）
   q.color_families = [...new Set(p.getAll("color_family"))]
     .filter((c) => /^[a-z]{1,20}$/.test(c) && (!S.colorById.size || S.colorById.has(c)));
@@ -151,7 +151,7 @@ function paramsToQuery(p) {
 }
 
 const queryKey = (q) => queryToParams(q).toString();
-const hasRefinement = (q) => Boolean(q.material || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || q.stock_sizes.length || Object.keys(q.measures).length);
+const hasRefinement = (q) => Boolean(q.material || q.blend || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || q.stock_sizes.length || Object.keys(q.measures).length);
 
 // ================================================================= カテゴリ・実寸
 function topCategory(id) {
@@ -250,7 +250,7 @@ function writeForm(q) {
   syncLengthField(top, q.length);
   renderMeasureFields(top, q.measures);
   renderStockSizeChips(top, q.stock_sizes);
-  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) {
+  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
   for (const box of $$('input[name="color_family"]', f)) box.checked = q.color_families.includes(box.value);
@@ -275,7 +275,7 @@ function readForm() {
   q.length = group === "pants" ? f.elements.pants_length.value : "";
   q.silhouettes = group === "pants" ? $$('input[name="silhouette"]', f).filter((b) => b.checked).map((b) => b.value) : [];
   q.silhouette_estimated = f.elements.silhouette_estimated.checked;
-  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
+  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
   // 自由入力のカラー（q.color）はフォームにない。URL で来たものは条件チップから外せる
   q.color_families = $$('input[name="color_family"]', f).filter((b) => b.checked).map((b) => b.value);
   q.origins = $$('input[name="origin"]', f).filter((b) => b.checked).map((b) => b.value);
@@ -319,6 +319,7 @@ function activeConditions(q) {
     if (lo || hi) add(`${label} ${lo || ""}〜${hi || ""}cm`, (x) => { delete x.measures[`${key}_min`]; delete x.measures[`${key}_max`]; });
   }
   if (q.material) add(MATERIALS[q.material] || q.material, (x) => { x.material = ""; });
+  if (q.blend) add(q.blend, (x) => { x.blend = ""; });
   if (q.fabric) add(FABRICS[q.fabric] || q.fabric, (x) => { x.fabric = ""; });
   if (q.color) add(`カラー: ${q.color}`, (x) => { x.color = ""; });
   for (const c of q.color_families) {
@@ -1035,6 +1036,7 @@ async function loadOptions() {
   }
   $("#category-group").disabled = !S.categories.length;
   for (const [k, v] of Object.entries(MATERIALS)) $("#material-select").append(el("option", { value: k }, v));
+  for (const v of BLENDS) $("#blend-select").append(el("option", { value: v }, v));
   for (const [k, v] of Object.entries(FABRICS)) $("#fabric-select").append(el("option", { value: k }, v));
 }
 

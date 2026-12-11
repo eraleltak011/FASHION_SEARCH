@@ -108,3 +108,27 @@ def test_labels_js(monkeypatch):
     assert 'export const MATERIALS = {"cotton": "コットン"' in r.text
     assert '"mohair": "モヘア"' in r.text
     assert "export const FABRICS = {" in r.text
+    assert 'export const BLENDS = ["ポリ混", "TC", "ナイロン混", "綿100", "ウール100"]' in r.text
+
+
+def test_search_by_blend_label(db):
+    """素材の組み合わせ（綿100・TC など）で絞り込む。素材が読めていない商品は判定不可、
+    読めていて表示名が違う・ない商品は不一致。"""
+    from tests.test_storage import _insert
+
+    def mat(name, pct):
+        return {"material": name, "percent": pct, "part": None,
+                "evidence": {"snippet": "x", "source_field": "description"}}  # fmt: skip
+
+    _insert(db, "tc", materials=[mat("cotton", 65), mat("polyester", 35)],
+            materials_status="found", material_label={"label": "TC",
+            "materials": ["cotton", "polyester"]})  # fmt: skip
+    _insert(db, "c100", materials=[mat("cotton", 100)], materials_status="found",
+            material_label={"label": "綿100", "materials": ["cotton"]})  # fmt: skip
+    _insert(db, "silk", materials=[mat("silk", 100)], materials_status="found")
+    _insert(db, "unread")
+    r = db.search_products(grouped=False, blend="TC")
+    assert [p.source_product_id for p in r.products] == ["tc"]
+    assert r.counts == {"match": 1, "unknown": 1}
+    r = db.search_products(grouped=False, blend="TC", verdict="unknown")
+    assert [p.source_product_id for p in r.products] == ["unread"]

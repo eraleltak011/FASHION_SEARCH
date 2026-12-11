@@ -2,8 +2,8 @@
 // DOM は textContent で組み立てる（innerHTML は使わない）。リンクと画像は https のみ。
 
 // 素材・生地の表示名はサーバーの一覧（app/extraction.py）から受け取る（/js/labels.js。app/main.py）
-import { MATERIALS, FABRICS } from "/js/labels.js";
-export { MATERIALS, FABRICS };
+import { MATERIALS, FABRICS, BLENDS } from "/js/labels.js";
+export { MATERIALS, FABRICS, BLENDS };
 export const TABLE_COLUMNS = [
   ["waist_cm", "ウエスト"], ["rise_cm", "股上"], ["inseam_cm", "股下"], ["thigh_width_cm", "わたり"],
   ["hem_width_cm", "裾幅"], ["length_cm", "丈"], ["chest_width_cm", "身幅"], ["shoulder_cm", "肩幅"],
@@ -313,7 +313,7 @@ export function priceNodes(p, { prefix = "", basis = false } = {}) {
   return box;
 }
 
-// カードの素材・生地のタグ: [{label, kind: "blend" | "material" | "fabric" | "origin", value}]（blend は押せない）（value は検索条件の値）
+// カードの素材・生地のタグ: [{label, kind: "blend" | "material" | "fabric" | "origin", value}]（value は検索条件の値。blend は blend=）
 export function mainTags(p) {
   const tags = [];
   // 素材の組み合わせの表示名（「TC」「綿100」など。config/material_labels.yaml）があれば素材名の代わりに出す
@@ -493,7 +493,7 @@ export function productCard(p, opts = {}) {
     el("p", { class: "card-shop" }, shopText),
     paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
     cardStock(p, opts.hitSizes),
-    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}`, title: t.title || null }, opts.onTag && t.kind !== "blend"
+    tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}`, title: t.title || null }, opts.onTag
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,
     opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));

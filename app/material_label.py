@@ -100,3 +100,8 @@ def judge(
 def apply_material_label(product: Any, rules: tuple[LabelRule, ...] | None = None) -> None:
     """product（Product）に素材の表示名を付ける。素材・カテゴリが決まったあとに呼ぶ。"""
     product.material_label = judge(product.materials, product.own_category_ids, rules)
+
+
+def blend_labels() -> list[str]:
+    """素材の組み合わせの表示名（設定ファイルの順、重複なし）。検索の選択肢に使う。"""
+    return list(dict.fromkeys(r.label for r in load_rules()))

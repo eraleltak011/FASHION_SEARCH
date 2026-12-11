@@ -110,6 +110,7 @@ def _measures_of(a: str) -> str:
 
 def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
+    blend: str | None = None,
     color_families: list[str] | None = None,
     silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
     origins: list[str] | None = None,
@@ -125,6 +126,12 @@ def _refinement_checks(
     checks: list[_Check] = []
     if material:
         checks.append(_Check("%s = ANY(p.s_materials)", "p.s_materials_known", [material]))
+    if blend:
+        # 素材の組み合わせ（綿100・TC など。config/material_labels.yaml）。素材が読めている商品は
+        # 表示名が違う・ない → 不一致、素材が読めていない商品は判定不可
+        checks.append(
+            _Check("p.s_material_label IS NOT DISTINCT FROM %s", "p.s_materials_known", [blend])
+        )
     if fabric:
         checks.append(_Check("%s = ANY(p.s_fabrics)", "p.s_fabrics_known", [fabric]))
     vidx: list[int] = []  # 色・系統・在庫サイズ・実寸の判定（同じバリエーションでまとめ直す）
@@ -416,6 +423,7 @@ class Repository:
         sale_kinds: list[str] | None = None,
         min_discount: int | None = None,
         material: str | None = None,
+        blend: str | None = None,
         fabric: str | None = None,
         color: str | None = None,
         color_families: list[str] | None = None,
@@ -549,6 +557,7 @@ class Repository:
 
         ref = _refinement_checks(
             material=material,
+            blend=blend,
             fabric=fabric,
             color=color,
             color_families=color_families,

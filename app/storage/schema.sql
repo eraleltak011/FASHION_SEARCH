@@ -82,6 +82,7 @@ CREATE INDEX IF NOT EXISTS products_group ON products (group_id);
 -- `python -m collection reindex` で入れる
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials            text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials_known      boolean NOT NULL DEFAULT false;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_material_label       text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics              text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics_known        boolean NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_colors               text[] NOT NULL DEFAULT '{}';

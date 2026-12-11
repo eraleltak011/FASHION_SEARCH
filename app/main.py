@@ -37,6 +37,7 @@ from app.config import MissingCredentialsError, get_settings
 from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
 from app.logging_setup import setup_logging
 from app.masters import load_masters
+from app.material_label import blend_labels
 from app.models.product import Product
 from app.origin import OTHER as ORIGIN_OTHER
 from app.origin import load_origins
@@ -210,6 +211,7 @@ def labels_js() -> Response:
     body = (
         f"export const MATERIALS = {json.dumps(MATERIAL_LABELS, ensure_ascii=False)};\n"
         f"export const FABRICS = {json.dumps(FABRIC_LABELS, ensure_ascii=False)};\n"
+        f"export const BLENDS = {json.dumps(blend_labels(), ensure_ascii=False)};\n"
     )
     return Response(
         body,
@@ -545,6 +547,9 @@ def api_search(
     ] = None,
     min_discount: int | None = Query(default=None, ge=1, le=99, description="割引率の下限（%）"),
     material: str | None = Query(default=None, max_length=40),
+    blend: str | None = Query(
+        default=None, max_length=20, description="素材の組み合わせ（綿100・TC など）"
+    ),
     fabric: str | None = Query(default=None, max_length=40),
     color: str | None = Query(default=None, max_length=20),
     color_family: Annotated[
@@ -653,6 +658,7 @@ def api_search(
             sale_kinds=list(dict.fromkeys(sale_kind or [])),
             min_discount=min_discount,
             material=material,
+            blend=blend,
             fabric=fabric,
             color=color,
             color_families=families,
