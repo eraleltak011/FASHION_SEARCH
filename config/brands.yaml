@@ -2262,6 +2262,7 @@ brands:
 - name: REMI RELIEF
   aliases:
   - REMI RELIEF
+  - REMI RELIEF NAVY LABEL  # 2026-12-12 ユーザー判断: サブラインはレミレリーフにまとめる
   group: sweat_knit_fabric
   priority: normal
   yahoo_brand_ids:
