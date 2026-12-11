@@ -92,3 +92,30 @@ def test_debug_no_measurements(client, db):  # noqa: F811
     assert client.get("/api/debug/no-measurements?stock=all").json()["total"] == 3
     one = client.get("/api/debug/no-measurements?category=tops&q=c%20pants").json()
     assert [i["product_id"] for i in one["items"]] == ["unk"]
+
+
+def test_debug_shops_are_grouped_by_platform(client, db):  # noqa: F811
+    _raw(db, "a", shop="cm-x")
+    shops = client.get("/api/debug/shops").json()
+    groups = {(s["source"], s["shop_id"]): s["group"] for s in shops}
+    assert groups[("test", "cm-x")] == "other"  # 取得元が yahoo / colorme 以外
+    # 設定（config/colorme_shops.yaml）にあるがまだ取れていない店も「未取得」として出る
+    cm = [s for s in shops if s["group"] == "colorme"]
+    assert cm and all(s["raw"] == 0 and s["configured_name"] for s in cm)
+
+
+def test_debug_overview_and_groups(client, db):  # noqa: F811
+    _insert(db, "g1", group_id=None, product_name="SAME PANTS")
+    _insert(db, "g2", group_id=None, product_name="SAME PANTS", price=1200)
+    with db.connect() as conn:
+        (gid,) = conn.execute(
+            "INSERT INTO product_groups (group_key, method, brand, name, min_price, max_price, "
+            "offer_count, shop_count, updated_at) VALUES ('k', 'color_variant', 'B', 'SAME PANTS', "
+            "1000, 1200, 2, 1, now()) RETURNING id"
+        ).fetchone()
+        conn.execute("UPDATE products SET group_id = %s", (gid,))
+    ov = client.get("/api/debug/overview").json()
+    assert ov["multi_groups"] == 1 and ov["coverage"][0]["products"] == 2
+    d = client.get("/api/debug/groups?method=color_variant").json()
+    assert d["total"] == 1 and [m["product_id"] for m in d["items"][0]["members"]] == ["g1", "g2"]
+    assert client.get("/api/debug/groups?method=model").json()["total"] == 0

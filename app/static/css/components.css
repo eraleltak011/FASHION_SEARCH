@@ -281,6 +281,20 @@ dialog::backdrop { background: var(--c-overlay); }
 .debug-menu a:hover { border-color: var(--c-accent); }
 .debug-menu .debug-mute { font-size: var(--fs-sm); }
 .debug-details { margin: 8px 0; } .debug-details summary { cursor: pointer; color: var(--c-muted); }
+.debug-h { font-size: 1rem; margin: 24px 0 8px; }
+.debug-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); cursor: pointer; }
+.debug-check input { width: 18px; height: 18px; accent-color: var(--c-accent); }
+.debug-stats { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.debug-stats li, .debug-stats a { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--c-line); border-radius: 10px; background: var(--c-raise); color: var(--c-ink); text-decoration: none; }
+.debug-stats li:has(a) { padding: 0; border: 0; background: none; }
+.debug-stats a:hover { border-color: var(--c-accent); }
+.debug-stats b { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.debug-stats span { font-size: var(--fs-sm); color: var(--c-muted); }
+.debug-table tfoot th { border-top: 2px solid var(--c-line); background: none; position: static; }
+.debug-table tr.is-off td { opacity: 0.55; }
+.debug-group { border: 1px solid var(--c-line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--c-raise); }
+.debug-group header { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+.debug-group header p { margin: 2px 0 0; font-size: var(--fs-sm); }
 .debug-form { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .debug-nav { margin: 8px 0; }
 .chip.is-active { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }

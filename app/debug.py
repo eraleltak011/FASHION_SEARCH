@@ -3,6 +3,8 @@
 GET /api/debug/shops                      ショップ（カラーミー・Yahoo!）ごとの件数と非掲載の内訳
 GET /api/debug/shops/{source}/{shop_id}   そのショップの全商品（掲載・非掲載と理由・カテゴリ・在庫）
 GET /api/debug/no-measurements            採寸（実寸）が読めていない掲載中の商品
+GET /api/debug/overview                   データの状態（件数・読み取りの割合・名寄せ・収集）
+GET /api/debug/groups                     名寄せ（同じ商品のまとめ）とその出品
 
 DEBUG_PAGES=true（.env）のときだけ使える（オフのときは API もページも 404。app/main.py）。
 
@@ -46,6 +48,14 @@ class DebugShop(BaseModel):
     source: str
     shop_id: str
     name: str
+    # まとまり: colorme（設定の店）/ yahoo_registered（店舗マスタ）/
+    # yahoo_other（キーワード検索などで取れた店）/ other
+    group: str = "other"
+    configured_name: str | None = None  # 設定（colorme_shops.yaml・shops.yaml）の店名
+    enabled: bool | None = None  # カラーミー: 収集の対象か（enabled: false で止めている）
+    url: str | None = None
+    checked_pages: int | None = None  # カラーミー: 見た商品ページの数（colorme_pages）
+    last_checked: datetime | None = None
     raw: int  # 取った件数
     in_stock: int  # 取ったうち在庫あり
     published: int  # 掲載（products にある）
@@ -79,10 +89,239 @@ ORDER BY r.provider, count(*) DESC
 """
 
 
+def _config_shops() -> tuple[dict[str, dict], dict[str, dict]]:
+    """設定の店: (カラーミー {id: 設定}, Yahoo! の店舗マスタ {seller_id: 設定})。"""
+    import yaml
+
+    from app.brand_master import CONFIG
+
+    cm = yaml.safe_load((CONFIG / "colorme_shops.yaml").read_text(encoding="utf-8")) or {}
+    yh = yaml.safe_load((CONFIG / "shops.yaml").read_text(encoding="utf-8")) or {}
+    return (
+        {s["id"]: s for s in cm.get("shops") or [] if s.get("id")},
+        {s["yahoo_seller_id"]: s for s in yh.get("shops") or [] if s.get("yahoo_seller_id")},
+    )
+
+
 @router.get("/shops", response_model=list[DebugShop])
 def debug_shops() -> list[DebugShop]:
-    keys = list(DebugShop.model_fields)
-    return [DebugShop(**dict(zip(keys, row, strict=True))) for row in _rows(SHOPS_SQL)]
+    keys = [
+        *("source", "shop_id", "name", "raw", "in_stock", "published", "shown"),
+        *("not_master_brand", "non_wear", "other_unpublished", "unprocessed", "fetched_at"),
+    ]
+    cm, yh = _config_shops()
+    pages = {
+        sid: (n, at)
+        for sid, n, at in _rows(
+            "SELECT shop_id, count(*), max(checked_at) FROM colorme_pages GROUP BY 1"
+        )
+    }
+    out: list[DebugShop] = []
+    seen: set[tuple[str, str]] = set()
+    for row in _rows(SHOPS_SQL):
+        d = DebugShop(**dict(zip(keys, row, strict=True)))
+        seen.add((d.source, d.shop_id))
+        out.append(d)
+    # 設定にあるがまだ1件も取れていない店も出す（取り忘れ・止めている店に気づくため）
+    for sid in cm:
+        if ("colorme", sid) not in seen:
+            out.append(DebugShop(source="colorme", shop_id=sid, name="", raw=0, in_stock=0,
+                                 published=0, shown=0, not_master_brand=0, non_wear=0,
+                                 other_unpublished=0, unprocessed=0, fetched_at=None))  # fmt: skip
+    for d in out:
+        if d.source == "colorme":
+            c = cm.get(d.shop_id) or {}
+            d.group = "colorme"
+            d.configured_name, d.url = c.get("name"), c.get("url")
+            d.enabled = c.get("enabled", True) if c else None
+            d.checked_pages, d.last_checked = pages.get(d.shop_id, (None, None))
+        elif d.source == "yahoo":
+            c = yh.get(d.shop_id)
+            d.group = "yahoo_registered" if c else "yahoo_other"
+            d.configured_name = c.get("name") if c else None
+    return out
+
+
+# ---------------------------------------------------------------- 概要（データの状態）
+class SourceCoverage(BaseModel):
+    source: str
+    products: int  # 掲載中（products）
+    in_stock: int
+    measured: int  # 在庫ありのうち実寸が読めている
+    measure_target: int  # 在庫ありのうち実寸を扱う商品（not_applicable 以外）
+    materials: int  # 在庫ありのうち素材が読めている
+    colors: int  # 在庫ありのうち色の系統がある
+    variants: int  # 在庫ありのうち色×サイズの在庫がある
+    origin: int  # 在庫ありのうち生産国が読めている
+    category_other: int  # 在庫ありのうちカテゴリが other（服以外の混入の候補）
+    no_category: int  # 在庫ありのうち独自カテゴリなし
+
+
+class DebugRun(BaseModel):
+    id: int
+    status: str
+    shops: list[str]
+    request_count: int
+    started_at: datetime
+    finished_at: datetime | None
+    error: str | None
+
+
+class DebugOverview(BaseModel):
+    raw: list[Count]  # 取得元ごとの取得件数（raw_products）
+    coverage: list[SourceCoverage]
+    groups: list[Count]  # まとめの理由ごとのグループ数
+    multi_groups: int  # 出品が2つ以上のグループ
+    candidates: int  # 未確定の重複候補
+    review_pending: int  # 判断待ちの項目（抽出・カテゴリ。商品×項目の数）
+    brand_additions: int  # 自動で追加したブランド
+    runs: list[DebugRun]  # Yahoo! の収集の実行（新しい順）
+    colorme_last_checked: datetime | None
+    last_processed: datetime | None
+    last_grouped: str | None
+
+
+COVERAGE_SQL = """
+SELECT source, count(*),
+  count(*) FILTER (WHERE in_stock),
+  count(*) FILTER (WHERE in_stock AND product->>'measurements_status' = 'found'),
+  count(*) FILTER (WHERE in_stock
+                     AND coalesce(product->>'measurements_status', '') <> 'not_applicable'),
+  count(*) FILTER (WHERE in_stock AND s_materials_known),
+  count(*) FILTER (WHERE in_stock AND cardinality(s_color_families) > 0),
+  count(*) FILTER (WHERE in_stock AND s_sizes_known),
+  count(*) FILTER (WHERE in_stock AND s_origin IS NOT NULL),
+  count(*) FILTER (WHERE in_stock AND own_category_id = 'other'),
+  count(*) FILTER (WHERE in_stock AND own_category_id IS NULL)
+FROM products GROUP BY 1 ORDER BY 1
+"""
+
+
+@router.get("/overview", response_model=DebugOverview)
+def debug_overview() -> DebugOverview:
+    """データの状態のまとめ（件数・読み取りの割合・名寄せ・収集）。"""
+    keys = list(SourceCoverage.model_fields)
+    run_keys = list(DebugRun.model_fields)
+
+    def one(sql: str):
+        rows = _rows(sql)
+        return rows[0][0] if rows else None
+
+    return DebugOverview(
+        raw=[Count(value=v, count=n) for v, n in _rows(
+            "SELECT provider, count(*) FROM raw_products GROUP BY 1 ORDER BY 2 DESC")],
+        coverage=[SourceCoverage(**dict(zip(keys, r, strict=True))) for r in _rows(COVERAGE_SQL)],
+        groups=[Count(value=v, count=n) for v, n in _rows(
+            "SELECT method, count(*) FROM product_groups GROUP BY 1 ORDER BY 2 DESC")],
+        multi_groups=one("SELECT count(*) FROM product_groups WHERE offer_count > 1") or 0,
+        candidates=one("SELECT count(*) FROM group_candidates") or 0,
+        review_pending=one(
+            # 掲載する商品の、人・LLM の判断待ち（collection review status と同じ数え方）
+            "SELECT count(*) FROM product_processing p, jsonb_each(p.units) u "
+            "WHERE p.publish AND u.value->>'status' = 'review'"
+        ) or 0,
+        brand_additions=one("SELECT count(*) FROM brand_additions") or 0,
+        runs=[DebugRun(**dict(zip(run_keys, r, strict=True))) for r in _rows(
+            "SELECT id, status, shops, request_count, started_at, finished_at, error "
+            "FROM collection_runs ORDER BY id DESC LIMIT 10")],
+        colorme_last_checked=one("SELECT max(checked_at) FROM colorme_pages"),
+        last_processed=one("SELECT max(processed_at) FROM product_processing"),
+        last_grouped=one("SELECT value->>'at' FROM collection_meta WHERE key = 'grouping'"),
+    )  # fmt: skip
+
+
+# ---------------------------------------------------------------- 名寄せ（同じ商品のまとめ）
+class DebugGroupMember(BaseModel):
+    source: str
+    product_id: str
+    name: str | None
+    shop_name: str | None
+    price: int | None
+    in_stock: bool | None
+    colors: list[str]
+
+
+class DebugGroup(BaseModel):
+    id: int
+    method: str
+    brand: str | None
+    model_number: str | None
+    name: str | None
+    image_url: str | None
+    min_price: int | None
+    max_price: int | None
+    offer_count: int
+    shop_count: int
+    members: list[DebugGroupMember]
+
+
+class DebugGroups(BaseModel):
+    total: int
+    page: int
+    pages: int
+    methods: list[Count]  # 出品が2つ以上のグループの、まとめの理由ごとの数
+    items: list[DebugGroup]
+
+
+@router.get("/groups", response_model=DebugGroups)
+def debug_groups(
+    method: str | None = Query(None, max_length=32),
+    q: str | None = Query(None, max_length=100),
+    min_offers: int = Query(2, ge=1, le=100),
+    page: int = Query(1, ge=1, le=10000),
+) -> DebugGroups:
+    """出品をまとめたグループ（同じ商品）と、その出品。まとめ方の確認用。"""
+    where, args = ["g.offer_count >= %s"], [min_offers]
+    if method:
+        where.append("g.method = %s")
+        args.append(method)
+    if q:
+        where.append("(g.name ILIKE %s OR g.brand ILIKE %s OR g.model_number ILIKE %s)")
+        args += [f"%{q}%"] * 3
+    w = " AND ".join(where)
+    size = 50
+    rows = _rows(
+        "SELECT g.id, g.method, g.brand, g.model_number, g.name, g.image_url, g.min_price, "  # noqa: S608
+        "g.max_price, g.offer_count, g.shop_count, count(*) OVER () FROM product_groups g "
+        f"WHERE {w} ORDER BY g.offer_count DESC, g.id DESC LIMIT %s OFFSET %s",
+        [*args, size, (page - 1) * size],
+    )
+    ids = [r[0] for r in rows]
+    members: dict[int, list[DebugGroupMember]] = {}
+    for gid, src, pid, name, shop, price, stock, colors in _rows(
+        "SELECT group_id, source, source_product_id, product->>'product_name', "
+        "product->'shop'->>'name', price, in_stock, s_colors FROM products "
+        "WHERE group_id = ANY(%s) ORDER BY in_stock DESC NULLS LAST, price",
+        (ids,),
+    ):
+        members.setdefault(gid, []).append(
+            DebugGroupMember(
+                source=src,
+                product_id=pid,
+                name=name,
+                shop_name=shop,
+                price=price,
+                in_stock=stock,
+                colors=list(colors or []),
+            )  # fmt: skip
+        )
+    methods = _rows(
+        "SELECT method, count(*) FROM product_groups WHERE offer_count >= %s "
+        "GROUP BY 1 ORDER BY 2 DESC",
+        (min_offers,),
+    )
+    total = rows[0][-1] if rows else 0
+    keys = [k for k in DebugGroup.model_fields if k != "members"]
+    return DebugGroups(
+        total=total,
+        page=page,
+        pages=max(1, (total + size - 1) // size),
+        methods=[Count(value=v, count=n) for v, n in methods],
+        items=[
+            DebugGroup(**dict(zip(keys, r[:-1], strict=True)), members=members.get(r[0], []))
+            for r in rows
+        ],
+    )
 
 
 class DebugItem(BaseModel):
