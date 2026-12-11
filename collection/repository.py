@@ -12,6 +12,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from app.storage import search_index
 from app.storage.repository import Repository
 
 RAW_COLUMNS = (
@@ -322,7 +323,7 @@ class CollectionRepository:
                         (raw.provider, raw.product_id),
                     )
                 if p is not None:
-                    conn.execute(
+                    cur = conn.execute(
                         """
                         INSERT INTO products
                             (source, source_product_id, brand, brand_id, shop_id, price,
@@ -346,9 +347,12 @@ class CollectionRepository:
                             discount_rate = EXCLUDED.discount_rate,
                             sale_period_end = EXCLUDED.sale_period_end
                         WHERE products.fetched_at <= EXCLUDED.fetched_at
+                        RETURNING 1
                         """,
                         {**p, "product": Jsonb(p["product"])},
                     )
+                    if cur.fetchone():  # 書き換えたときだけ検索用の列・行も書き直す
+                        search_index.write(conn, raw.provider, raw.product_id, p["product"])
                 conn.execute(
                     """
                     INSERT INTO product_processing
@@ -381,12 +385,31 @@ class CollectionRepository:
                     ),
                 )
 
+    def reindex_search(self, batch: int = 500) -> int:
+        """全商品の検索用の列・行を products.product から書き直す（検索用の列を足した・
+        作り方を変えたとき）。加工はしない。"""
+        done, last = 0, ("", "")
+        while True:
+            with self.connect() as conn, conn.transaction():
+                rows = conn.execute(
+                    "SELECT source, source_product_id, product FROM products "
+                    "WHERE (source, source_product_id) > (%s, %s) "
+                    "ORDER BY source, source_product_id LIMIT %s",
+                    (*last, batch),
+                ).fetchall()
+                for source, pid, product in rows:
+                    search_index.write(conn, source, pid, product)
+            if not rows:
+                return done
+            done += len(rows)
+            last = (rows[-1][0], rows[-1][1])
+
     def save_market(self, items: list[dict[str, Any]]) -> None:
         """価格・在庫・セール・URL・画像だけを同期する（意味の判定はしない）。"""
         with self.connect() as conn, conn.transaction():
             for it in items:
                 if it.get("product") is not None:
-                    conn.execute(
+                    cur = conn.execute(
                         """
                         UPDATE products SET product = %(product)s, price = %(price)s,
                             in_stock = %(in_stock)s, sale_kind = %(sale_kind)s,
@@ -394,9 +417,12 @@ class CollectionRepository:
                             fetched_at = %(fetched)s
                         WHERE source = %(source)s AND source_product_id = %(id)s
                           AND fetched_at <= %(fetched)s
+                        RETURNING 1
                         """,
                         {**it, "product": Jsonb(it["product"])},
                     )
+                    if cur.fetchone():
+                        search_index.write(conn, it["source"], it["id"], it["product"])
                 conn.execute(
                     "UPDATE product_processing SET market_hash = %s "
                     "WHERE source = %s AND source_product_id = %s",

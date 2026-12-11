@@ -44,7 +44,8 @@ def db():
         repo.migrate()
         with repo.connect() as conn:
             conn.execute(
-                "TRUNCATE search_results, search_requests, products, raw_products, "
+                "TRUNCATE search_results, search_requests, products, product_variants, "
+                "product_measurements, raw_products, "
                 "product_processing, product_overrides, collection_runs, collection_tasks, "
                 "collection_meta, legacy_migration, migration_snapshots, hidden_brands, "
                 "colorme_pages, item_details, product_sizes, brand_additions"

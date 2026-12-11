@@ -167,6 +167,7 @@ def _insert(
     from psycopg.types.json import Jsonb
 
     from app.models.product import Product
+    from app.storage import search_index
 
     data = Product(source="test", source_product_id=sid, price=price).model_dump(mode="json")
     data.update(fields)
@@ -177,6 +178,7 @@ def _insert(
             "VALUES ('test', %s, %s, %s, %s, %s, %s, now(), now(), %s, %s)",
             (sid, Jsonb(data), Jsonb({}), price, shop, group_id, list(categories), in_stock),
         )
+        search_index.write(conn, "test", sid, data)
 
 
 def test_refinements_search_all_products_before_pagination(db):

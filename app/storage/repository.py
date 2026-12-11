@@ -80,88 +80,54 @@ def _refinement_checks(
 
     一致しない かつ 判定できる → 不一致。一致しない かつ 判定できない → 判定不可。
     戻り値の3・4番目は「条件に合ったサイズ」を返す列のSQLと引数（実寸条件がなければ NULL）。
+    商品の JSON は見ず、加工バッチが書き出した検索用の列（products.s_*）と子テーブル
+    （product_variants・product_measurements）だけで判定する（app/storage/search_index.py）。
     """
     checks: list[tuple[str, str]] = []
     args: list = []
-    for value, field, status, key in (
-        (material, "materials", "materials_status", "material"),
-        (fabric, "fabric_structure", "fabric_structure_status", "name"),
-    ):
-        if value:
-            checks.append(
-                (
-                    f"EXISTS (SELECT 1 FROM jsonb_array_elements(p.product->'{field}') x "  # noqa: S608
-                    f"WHERE x->>'{key}' = %s)",
-                    f"coalesce(p.product->>'{status}', 'unknown') = 'found'",
-                )
-            )
-            args.append(value)
+    if material:
+        checks.append(("%s = ANY(p.s_materials)", "p.s_materials_known"))
+        args.append(material)
+    if fabric:
+        checks.append(("%s = ANY(p.s_fabrics)", "p.s_fabrics_known"))
+        args.append(fabric)
     vidx: list[int] = []  # 色・系統・在庫サイズ・実寸の判定（同じバリエーションでまとめ直す）
     if color:
         vidx.append(len(checks))
-        checks.append(
-            (
-                "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
-                "coalesce(p.product->'colors', '[]'::jsonb) || "
-                "coalesce(p.product->'color_families', '[]'::jsonb) || "
-                "jsonb_build_array(coalesce(p.product->>'product_name', ''))) x "
-                "WHERE position(lower(%s) in lower(x)) > 0)",
-                "jsonb_array_length(coalesce(p.product->'colors', '[]'::jsonb)) > 0",
-            )
-        )
+        checks.append(("position(lower(%s) in p.s_color_text) > 0", "cardinality(p.s_colors) > 0"))
         args.append(color)
     if color_families:
         # 色の系統（複数はどれかに当たる）。系統が1つもない商品は判定不可
         vidx.append(len(checks))
-        checks.append(
-            (
-                "coalesce(p.product->'color_families', '[]'::jsonb) ?| %s::text[]",
-                "jsonb_array_length(coalesce(p.product->'color_families', '[]'::jsonb)) > 0",
-            )
-        )
+        checks.append(("p.s_color_families && %s::text[]", "cardinality(p.s_color_families) > 0"))
         args.append(list(color_families))
     if silhouettes:
         # パンツのシルエット（複数はどれかに当たる）。シルエットのない商品は判定不可。
-        # 推定を含めないときは、推定（estimated=true）のシルエットも判定不可にする
-        # （不一致にはしない）
-        known = "jsonb_typeof(p.product->'silhouette') = 'object'"
+        # 推定を含めないときは、推定のシルエットも判定不可にする（不一致にはしない）
+        known = "p.s_silhouette IS NOT NULL"
         if not silhouette_estimated:
-            known += " AND coalesce((p.product->'silhouette'->>'estimated')::boolean, true) = false"
-        checks.append((f"({known}) AND p.product->'silhouette'->>'value' = ANY(%s)", known))
+            known += " AND p.s_silhouette_estimated IS FALSE"
+        checks.append((f"({known}) AND p.s_silhouette = ANY(%s)", known))
         args.append(list(silhouettes))
     if origins:
         # 生産国（複数はどれかに当たる）。other は検索のチップにない国（config/origin.yaml の
         # facet でない国）。生産国が読めていない商品は判定不可
-        country = "p.product->'origin'->>'country'"
         ors = []
         if named := [o for o in origins if o != OTHER]:
-            ors.append(f"{country} = ANY(%s)")
+            ors.append("p.s_origin = ANY(%s)")
             args.append(named)
         if OTHER in origins:
-            ors.append(f"NOT ({country} = ANY(%s))")
+            ors.append("NOT (p.s_origin = ANY(%s))")
             args.append([c.id for c in load_origins().facets()])
-        known = (
-            "coalesce(p.product->>'origin_status', 'unknown') = 'found' "
-            "AND jsonb_typeof(p.product->'origin') = 'object'"
-        )
+        known = "p.s_origin IS NOT NULL"
         checks.append((f"({known}) AND (" + " OR ".join(ors) + ")", known))
     if stock_sizes:
         # 在庫のあるサイズ（複数はどれかに在庫があれば一致）。色×サイズの在庫が取れていて、
-        # サイズの区別がある商品だけ判定できる（取れていない・サイズのない商品は判定不可。
-        # 商品全体の在庫からサイズ別の在庫を推測しない）
-        known = (
-            "coalesce(p.product->>'variants_status', 'unknown') = 'found' "
-            "AND jsonb_path_exists(p.product, '$.variants[*] ? (@.size != null)')"
-            # 一覧では在庫ありなのに、保存した詳細では全サイズ在庫なし（詳細が古い）→ 判定不可
-            " AND jsonb_array_length(coalesce(p.product->'stock_sizes', '[]'::jsonb)) > 0"
-        )
+        # サイズの区別があり、在庫のあるサイズがある商品だけ判定できる（一覧では在庫ありなのに
+        # 保存した詳細では全サイズ在庫なし＝詳細が古い商品も判定不可。商品全体の在庫から
+        # サイズ別の在庫を推測しない）
         vidx.append(len(checks))
-        checks.append(
-            (
-                f"({known}) AND coalesce(p.product->'stock_sizes', '[]'::jsonb) ?| %s::text[]",
-                known,
-            )
-        )
+        checks.append(("p.s_sizes_known AND p.s_stock_sizes && %s::text[]", "p.s_sizes_known"))
         args.append(list(stock_sizes))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
@@ -172,40 +138,40 @@ def _refinement_checks(
     for f, _, _ in ranges:
         if f not in MEASURE_FIELDS:
             raise ValueError(f"unknown measure: {f}")
-    # キーがない要素でも NULL にならないよう coalesce する（NOT(NULL) で判定がすり抜けないように）
-    has_all = " AND ".join(f"coalesce(jsonb_typeof(m->'{f}'), '') = 'number'" for f, _, _ in ranges)
+    has_all = " AND ".join(f"m.{f} IS NOT NULL" for f, _, _ in ranges)
     in_range, range_args = [], []
     for f, lo, hi in ranges:
         if lo is not None:
-            in_range.append(f"(m->>'{f}')::numeric >= %s")
+            in_range.append(f"m.{f} >= %s")
             range_args.append(lo)
         if hi is not None:
-            in_range.append(f"(m->>'{f}')::numeric <= %s")
+            in_range.append(f"m.{f} <= %s")
             range_args.append(hi)
     size_ok = f"{has_all} AND " + " AND ".join(in_range)
-    sizes = "jsonb_array_elements(coalesce(p.product->'measurements', '[]'::jsonb)) m"
-    match_sql = f"EXISTS (SELECT 1 FROM {sizes} WHERE {size_ok})"  # noqa: S608
+    match_sql = f"EXISTS (SELECT 1 FROM {_MEASURES} AND {size_ok})"  # noqa: S608
     # すべてのサイズに指定の項目がそろっていれば判定できる（1つでも欠けたら判定不可）
-    missing = f"EXISTS (SELECT 1 FROM {sizes} WHERE NOT ({has_all}))"  # noqa: S608
-    nonempty = "jsonb_array_length(coalesce(p.product->'measurements', '[]'::jsonb)) > 0"
+    known = (
+        f"EXISTS (SELECT 1 FROM {_MEASURES}) "  # noqa: S608
+        f"AND NOT EXISTS (SELECT 1 FROM {_MEASURES} AND NOT ({has_all}))"
+    )
     vidx.append(len(checks))
-    checks.append((match_sql, f"{nonempty} AND NOT {missing}"))
+    checks.append((match_sql, known))
     args += range_args
     checks, args = _same_variant(
         checks, args, vidx, color=color, color_families=color_families,
         stock_sizes=stock_sizes, size_ok=size_ok, range_args=range_args,
     )  # fmt: skip
-    # 返すときは r.product を使う（同じ条件。引数も同じ順）
-    sizes_r = sizes.replace("p.product", "r.product")
-    sizes_sql = f"ARRAY(SELECT m->>'size' FROM {sizes_r} WHERE {size_ok})"  # noqa: S608
+    # 返すときは r の行で（同じ条件。引数も同じ順）
+    sizes_r = _MEASURES.replace("p.source", "r.source")
+    sizes_sql = f"ARRAY(SELECT m.size FROM {sizes_r} AND {size_ok})"  # noqa: S608
     return checks, args, sizes_sql, range_args
 
 
-_VARIANTS = "jsonb_array_elements(coalesce(p.product->'variants', '[]'::jsonb)) v"
-_MEASURES = "jsonb_array_elements(coalesce(p.product->'measurements', '[]'::jsonb)) m"
-# 実寸のサイズ（正規化済みの size_key。古いデータは表記をそのまま大文字に）
-_M_SIZE = (
-    "coalesce(m->>'size_key', upper(regexp_replace(normalize(m->>'size', NFKC), '\\s', '', 'g')))"
+_VARIANTS = (
+    "product_variants v WHERE v.source = p.source AND v.source_product_id = p.source_product_id"
+)
+_MEASURES = (
+    "product_measurements m WHERE m.source = p.source AND m.source_product_id = p.source_product_id"
 )
 
 
@@ -223,51 +189,45 @@ def _same_variant(
     条件ごとの判定（商品全体からサイズ別の在庫を推測しない）。
     """
     use_color = bool(color or color_families)
-    if sum((use_color, bool(stock_sizes), size_ok is not None)) == 0:
+    if size_ok is None and not use_color:
+        # 在庫のあるサイズだけなら、個別の判定のまま（在庫のあるバリエーションから作った
+        # s_stock_sizes で判定でき、結果は同じ）
         return checks, args
     # 突き合わせられるか（引数なしのSQL。判定できるか known にも使う）
-    ok = [
-        "coalesce(p.product->>'variants_status', 'unknown') = 'found'",
-        "jsonb_array_length(coalesce(p.product->'stock_sizes', '[]'::jsonb)) > 0",
-    ]
+    ok = []
     if stock_sizes or size_ok is not None:
-        ok.append(f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE v->>'size' IS NOT NULL)")  # noqa: S608
+        ok.append("p.s_sizes_known")
     if use_color:
-        ok.append(f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE v->>'color' IS NOT NULL)")  # noqa: S608
+        ok.append("p.s_variant_colors")
     if size_ok is not None:
-        # 実寸のサイズがすべて在庫の表のサイズに当たる（表記が食い違う商品は突き合わせない）
-        ok.append(
-            f"NOT EXISTS (SELECT 1 FROM {_MEASURES} WHERE NOT EXISTS (SELECT 1 FROM {_VARIANTS} "  # noqa: S608
-            f"WHERE {_M_SIZE} IN (v->>'size', v->>'size_alias')))"
-        )
+        ok.append("p.s_measures_on_variants")  # 実寸のサイズがすべて在庫の表のサイズに当たる
     applicable = "(" + " AND ".join(ok) + ")"
     # 在庫のある同じバリエーションの条件
-    cond, cargs = ["(v->>'in_stock')::boolean IS TRUE"], []
+    cond, cargs = ["v.in_stock IS TRUE"], []
     if stock_sizes:
-        cond.append("(v->>'size' = ANY(%s) OR v->>'size_alias' = ANY(%s))")
+        cond.append("(v.size = ANY(%s) OR v.size_alias = ANY(%s))")
         cargs += [list(stock_sizes), list(stock_sizes)]
     if color:
         from app.colors import color_families as families_of
 
         cond.append(
-            "(position(lower(%s) in lower(coalesce(v->>'color', ''))) > 0 "
-            "OR coalesce(v->'families', '[]'::jsonb) ?| %s::text[])"
+            "(position(lower(%s) in lower(coalesce(v.color, ''))) > 0 OR v.families && %s::text[])"
         )
         cargs += [color, families_of([color])]
     if color_families:
-        cond.append("coalesce(v->'families', '[]'::jsonb) ?| %s::text[]")
+        cond.append("v.families && %s::text[]")
         cargs.append(list(color_families))
     if size_ok is not None:
         cond.append(
-            f"EXISTS (SELECT 1 FROM {_MEASURES} WHERE {size_ok} "  # noqa: S608
-            f"AND {_M_SIZE} IN (v->>'size', v->>'size_alias'))"
+            f"EXISTS (SELECT 1 FROM {_MEASURES} AND {size_ok} "  # noqa: S608
+            "AND m.size_key IN (v.size, v.size_alias))"
         )
         cargs += range_args
-    combined = f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE " + " AND ".join(cond) + ")"  # noqa: S608
+    combined = f"EXISTS (SELECT 1 FROM {_VARIANTS} AND " + " AND ".join(cond) + ")"  # noqa: S608
     # 突き合わせられる商品では、色・系統・在庫サイズ・実寸の個別の判定を通し、まとめた判定
     # だけで決める（個別の判定の SQL は残すので、引数の順は変わらない）
     out = [
-        (f"(({applicable}) OR ({m}))", f"(({applicable}) OR ({k}))") if i in vidx else (m, k)
+        (f"({applicable} OR ({m}))", f"({applicable} OR ({k}))") if i in vidx else (m, k)
         for i, (m, k) in enumerate(checks)
     ]
     out.append((f"(NOT {applicable}) OR {combined}", applicable))
@@ -317,7 +277,9 @@ class Repository:
         self._conninfo = conninfo
 
     def connect(self) -> psycopg.Connection:
-        return psycopg.connect(self._conninfo)
+        # JIT は切る: 検索の SQL は見積もりのコストが大きくなりやすく、JIT のコンパイル
+        # （1秒以上）が実行より長くかかる。件数は数万なので JIT の得はない
+        return psycopg.connect(self._conninfo, options="-c jit=off")
 
     def migrate(self) -> None:
         with self.connect() as conn:
@@ -431,15 +393,9 @@ class Repository:
             mats, fabs, cats = term_vocab(t)
             extra = ""
             if mats:
-                extra += (
-                    " OR EXISTS (SELECT 1 FROM jsonb_array_elements("
-                    "coalesce(product->'materials', '[]')) m WHERE m->>'material' = ANY(%s))"
-                )
+                extra += " OR s_materials && %s::text[]"
             if fabs:
-                extra += (
-                    " OR EXISTS (SELECT 1 FROM jsonb_array_elements("
-                    "coalesce(product->'fabric_structure', '[]')) f WHERE f->>'name' = ANY(%s))"
-                )
+                extra += " OR s_fabrics && %s::text[]"
             if cats:
                 extra += " OR own_category_ids && %s::text[]"
             where.append(
@@ -599,8 +555,13 @@ class Repository:
             ).fetchone()
             rows = conn.execute(
                 f"SELECT r.product, r.source, r.source_product_id, r.group_id, r.offers, "  # noqa: S608
-                f"r.minp, r.maxp, g.shop_count, {sizes_sql}, g.offer_count "
-                f"FROM ({ranked}) r LEFT JOIN product_groups g ON g.id = r.group_id "
+                # グループの店数・出品数は表示する行だけ主キーで引く（JOIN にすると件数の
+                # 見積もりが外れたとき product_groups を行ごとに全件読むことがある）
+                f"r.minp, r.maxp, "
+                f"(SELECT g.shop_count FROM product_groups g WHERE g.id = r.group_id), "
+                f"{sizes_sql}, "
+                f"(SELECT g.offer_count FROM product_groups g WHERE g.id = r.group_id) "
+                f"FROM ({ranked}) r "
                 f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
                 [*sizes_args, *base_args, target, offset, limit],
             ).fetchall()
@@ -742,9 +703,8 @@ class Repository:
         with self.connect() as conn:
             rows = conn.execute(
                 f"SELECT c, s, count(*) FROM products, "  # noqa: S608
-                "jsonb_array_elements_text(coalesce(product->'stock_sizes', '[]'::jsonb)) s, "
-                "unnest(array_append(own_category_ids, '')) c "
-                f"WHERE {LISTED} AND product->>'variants_status' = 'found' "
+                "unnest(s_stock_sizes) s, unnest(array_append(own_category_ids, '')) c "
+                f"WHERE {LISTED} AND s_sizes_known "
                 "AND (c = '' OR c = ANY(%s)) GROUP BY 1, 2 ORDER BY 1, 3 DESC",
                 (tops,),
             ).fetchall()

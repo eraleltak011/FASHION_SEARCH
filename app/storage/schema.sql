@@ -77,6 +77,50 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS group_method text;   -- product_gr
 ALTER TABLE products ADD COLUMN IF NOT EXISTS group_status text;   -- confirmed / pending / single
 CREATE INDEX IF NOT EXISTS products_group ON products (group_id);
 
+-- 検索用の列と子テーブル（2026-12-11）。products.product（JSON）を検索のたびに展開すると遅いので、
+-- 加工バッチが保存のときに書き出す（app/storage/search_index.py）。古い行は
+-- `python -m collection reindex` で入れる
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials            text[] NOT NULL DEFAULT '{}';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials_known      boolean NOT NULL DEFAULT false;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics              text[] NOT NULL DEFAULT '{}';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics_known        boolean NOT NULL DEFAULT false;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_colors               text[] NOT NULL DEFAULT '{}';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_text           text NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_families       text[] NOT NULL DEFAULT '{}';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette           text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette_estimated boolean;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_origin               text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_stock_sizes          text[] NOT NULL DEFAULT '{}';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_sizes_known          boolean NOT NULL DEFAULT false;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_variant_colors       boolean NOT NULL DEFAULT false;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_measures_on_variants boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS products_s_stock_sizes ON products USING gin (s_stock_sizes);
+CREATE INDEX IF NOT EXISTS products_s_color_families ON products USING gin (s_color_families);
+CREATE INDEX IF NOT EXISTS products_s_materials ON products USING gin (s_materials);
+CREATE TABLE IF NOT EXISTS product_variants (     -- 色×サイズの在庫（products.product.variants）
+    source            text NOT NULL,
+    source_product_id text NOT NULL,
+    color             text,
+    size              text,
+    size_alias        text,
+    in_stock          boolean,
+    families          text[] NOT NULL DEFAULT '{}',
+    FOREIGN KEY (source, source_product_id) REFERENCES products ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS product_variants_product ON product_variants (source, source_product_id);
+CREATE TABLE IF NOT EXISTS product_measurements ( -- サイズ別の実寸（products.product.measurements）
+    source            text NOT NULL,
+    source_product_id text NOT NULL,
+    size              text NOT NULL,
+    size_key          text,                       -- 在庫の表と同じ書き方のサイズ
+    waist_cm numeric, rise_cm numeric, inseam_cm numeric, thigh_width_cm numeric,
+    hem_width_cm numeric, length_cm numeric, chest_width_cm numeric, shoulder_cm numeric,
+    sleeve_cm numeric,
+    FOREIGN KEY (source, source_product_id) REFERENCES products ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS product_measurements_product
+    ON product_measurements (source, source_product_id);
+
 -- 自動ではまとめられない「同じ商品かもしれない」組（未確定）。バッチのたびに作り直す
 CREATE TABLE IF NOT EXISTS group_candidates (
     id          bigserial   PRIMARY KEY,

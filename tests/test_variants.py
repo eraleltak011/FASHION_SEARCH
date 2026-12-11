@@ -334,6 +334,12 @@ def test_processor_reads_details_per_source_in_a_mixed_batch(db):
         rows = dict(conn.execute("SELECT source, product FROM products").fetchall())
     assert rows["colorme"]["variants_status"] == "found"
     assert rows["yahoo"]["variants_status"] == "found" and rows["yahoo"]["stock_sizes"] == ["M"]
+    # 加工の保存で検索用の列・行も書かれる（検索は JSON ではなくこちらを見る）
+    with db.connect() as conn:
+        cols = dict(conn.execute("SELECT source, s_stock_sizes FROM products").fetchall())
+        (nv,) = conn.execute("SELECT count(*) FROM product_variants").fetchone()
+    assert cols == {"colorme": ["M"], "yahoo": ["M"]} and nv == 2
+    assert db.search_products(stock_sizes=["M"], grouped=False).total == 2
 
 
 def test_search_conditions_hold_on_the_same_in_stock_variant(db):
@@ -394,3 +400,33 @@ def test_apply_variants_sets_size_keys_and_variant_families():
     apply_variants(p, _cm([_v("BLACK", "2", 1)]), fetched_at=T0)
     assert [m.size_key for m in p.measurements] == ["2", "FREE"]
     assert p.variants[0].families == ["黒"]
+
+
+def test_reindex_rebuilds_search_columns_from_product_json(db):
+    """検索用の列がない（古い）行は reindex で products.product から書き直す。"""
+    from psycopg.types.json import Jsonb
+
+    from app.models.product import Product
+    from collection.repository import CollectionRepository
+
+    data = Product(source="test", source_product_id="old", price=1000).model_dump(mode="json")
+    data.update(
+        variants=_variants(("黒", "M", True), ("黒", "S", False)),
+        variants_status="found",
+        stock_sizes=["M"],
+        measurements=[{"size": "02", "hem_width_cm": 18}],
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO products (source, source_product_id, product, raw_hit, price, "
+            "first_seen_at, fetched_at, in_stock) VALUES ('test', 'old', %s, %s, 1000, now(), "
+            "now(), true)",
+            (Jsonb(data), Jsonb({})),
+        )
+    assert db.search_products(stock_sizes=["M"], grouped=False).total == 0
+    assert CollectionRepository(db).reindex_search() == 1
+    assert db.search_products(stock_sizes=["M"], grouped=False).total == 1
+    with db.connect() as conn:
+        assert conn.execute("SELECT size, size_key FROM product_measurements").fetchall() == [
+            ("02", "2")
+        ]

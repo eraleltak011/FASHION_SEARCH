@@ -105,6 +105,7 @@ def _parser() -> argparse.ArgumentParser:
     pr.add_argument("--limit", type=int)
     g = sub.add_parser("group")
     g.add_argument("--force", action="store_true")
+    sub.add_parser("reindex", help="検索用の列・行を products.product から書き直す")
     r = sub.add_parser("review")
     rs = r.add_subparsers(dest="review_cmd", required=True)
     rl = rs.add_parser("list")
@@ -572,6 +573,9 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             return code
         if cmd == "group":
             out(run_grouping(ctx.repo, ctx.db, force=args.force))
+            return 0
+        if cmd == "reindex":
+            out({"reindexed": ctx.db.reindex_search()})
             return 0
         if cmd == "review":  # apply
             text = sys.stdin.read() if args.path == "-" else Path(args.path).read_text("utf-8")

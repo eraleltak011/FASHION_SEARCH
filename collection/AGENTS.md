@@ -68,6 +68,7 @@ python -m collection review summary                     # 種類・理由・店�
 python -m collection review list --type grouping --limit 20
 python -m collection review apply decisions.json        # --by user は人の判断
 python -m collection group                              # 重複まとめの判断を反映
+python -m collection reindex                            # 検索用の列・行を products.product から書き直す（列を足したとき）
 ```
 - 色違い（色の語だけが違う商品名・同じブランド・同じ価格）は `app/grouping.py` が自動でまとめる。
   価格だけが違う色違い（価格の比 0.6 以上）も自動でまとめる（2026-12-11 ユーザー決定。1ページで価格を並べる）。
