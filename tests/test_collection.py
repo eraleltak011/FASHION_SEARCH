@@ -707,7 +707,8 @@ def test_add_brands_registers_only_flagged_yahoo_shops(db):
     rows = []
     for i, (shop, brand) in enumerate(
         [("shop-new", "NEWBRAND"), ("shop-new", "NEWBRAND"), ("shop-old", "OLDBRAND"),
-         ("shop-old", "OLDBRAND"), ("shop-new", "ONCE")]
+         ("shop-old", "OLDBRAND"), ("shop-new", "ONCE"),
+         ("shop-new", "ブランド登録なし"), ("shop-new", "ブランド登録なし")]
     ):  # fmt: skip
         hit = {"code": f"y{i}", "name": f"{brand} JACKET", "brand": {"name": brand},
                "genreCategory": {"id": 1, "name": "ジャケット"}, "seller": {"sellerId": shop}}  # fmt: skip

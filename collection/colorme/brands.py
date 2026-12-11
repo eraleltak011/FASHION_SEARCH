@@ -50,6 +50,10 @@ STOP = {
     "古着", "中古", "一点物", "ギフト", "ノベルティ", "OTHER", "OTHERS", "その他", "福袋",
     "IMPORT", "IMPORT PRODUCTS", "IMPORT PRODCTS", "IMPORT WEAR", "ETC", "ETC...",
 }  # fmt: skip
+# ブランドではないのに Yahoo! のブランド項目に入っている名前（2026-12-11）。マスタに足さない
+# - ブランド登録なし: Yahoo! の「ブランドなし」の表示
+# - OLD SKOOL（VANS）・SUPERSTAR（adidas）: 品番・モデル名。MILITARY: 一般語
+NOT_BRANDS = {"ブランド登録なし", "OLD SKOOL", "SUPERSTAR", "MILITARY"}
 READING_RE = re.compile(r"\s*[\[(（［][^\])）］]*[\])）］]\s*$")  # 末尾の［カナ］・(カナ)
 GENDER_RE = re.compile(r"(?:\s+[-–]\s*|\s+)(?:men'?s|women'?s|unisex|mens|womens|men|women)$", re.I)
 SEASON_RE = re.compile(r"\s+(?:SS|AW|FW|S/S|A/W|F/W)\s?\d{2,4}$", re.I)
@@ -162,6 +166,9 @@ def _norm(name: str) -> str:
     return re.sub(r"\s*[×|/]\s*|\s+X\s+|\s+", " ", t).strip()
 
 
+NOT_BRAND_KEYS = {brand_key(x) for x in NOT_BRANDS}
+
+
 def _word_prefix(a: str, b: str) -> bool:
     """a が b の語の頭にあるか（「MOSSIR」と「MOSSIR HIVE」、「POLER」と「POLER × FILTER017」）。"""
     return b.startswith(a + " ")
@@ -181,7 +188,7 @@ def register_brands(
     - 大文字・小文字・記号の違いは1つにまとめ、いちばん多い書き方を表示名、ほかを別名にする
     - 同じ店で min_products 件以上あるものだけ（【USED】のような読み違いを避ける）
     - ほかのブランド名で始まるもの（「Mossir Hive」「POLeR × FILTER017」）は足さない（商品名・別注）
-    - 店舗の設定の brand_ignore（ブランドではない名前）と、本・雑誌にしかない名前は足さない
+    - 店舗の設定の brand_ignore・NOT_BRANDS（ブランドではない名前）と、本・雑誌だけの名前は足さない
     provider: colorme / shopify（Shopify は vendor をブランドとして読む。shopify/brands.py）/
       yahoo（Yahoo! に登録されたブランド名。shops.yaml の add_brands の店だけ）
     shops: この店の商品だけを見る（None は全部の店）
@@ -208,7 +215,7 @@ def register_brands(
     for shop, brand, name, genre in rows:
         if brand_key(brand) in masters.brand_names:
             continue
-        skip = {brand_key(x) for x in ignore.get(shop, ())}
+        skip = {brand_key(x) for x in ignore.get(shop, ())} | NOT_BRAND_KEYS
         if brand_key(brand) in skip:
             continue
         k = brand_key(brand)  # 大文字・小文字・空白・記号の違いは同じブランド
