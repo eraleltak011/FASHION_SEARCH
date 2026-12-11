@@ -951,17 +951,6 @@ def api_home(
     )
 
 
-# ================================================================= 非表示ブランド（旧）
+# ================================================================= 非表示ブランド
 # 2026-12-11 ユーザー判断: 非表示ブランドは各ブラウザ（localStorage）に保存する（全員共通にしない）
-# 検索は exclude_brand で名前を受け取って除く。サーバーの表 hidden_brands は、以前の非表示を
-# ブラウザへ1回だけ取り込むための読み出し専用（追加・解除の API はない。表のデータは残している）
-class HiddenBrand(BaseModel):
-    name: str
-    hidden_at: datetime
-
-
-@app.get("/api/hidden-brands", response_model=list[HiddenBrand])
-def api_hidden_brands() -> list[HiddenBrand]:
-    repo = _db_call(lambda: get_service().repo)
-    rows = _db_call(repo.hidden_brands)
-    return [HiddenBrand(name=h["name"], hidden_at=h["hidden_at"]) for h in rows]
+# 検索は exclude_brand で名前を受け取って除く。以前のサーバーの表 hidden_brands のデータは削除済み

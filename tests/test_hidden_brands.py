@@ -1,8 +1,8 @@
 """非表示ブランドのテスト。実APIは呼ばない。
 
 2026-12-11 から、非表示ブランドは各ブラウザ（localStorage）に保存し、検索のたびに
-exclude_brand で名前を送る。サーバーの表 hidden_brands は全員の検索には効かず、
-ブラウザへ1回だけ取り込むための読み出し専用。
+exclude_brand で名前を送る。サーバーの表 hidden_brands は全員の検索には効かない
+（旧データは取り込み後に削除。旧リストの API もない）。
 """
 
 from datetime import UTC, datetime
@@ -75,7 +75,6 @@ def test_server_table_no_longer_hides_for_everyone(db):
     _old_row(db, "nanamica")
     assert _ids(db.search_products()) == {"n1", "n2", "f1"}
     assert len(db.grouping_rows()) == 3
-    assert db.hidden_brands()[0]["name"] == "nanamica"
 
 
 def test_exclude_brand_api(client, db):  # noqa: F811
@@ -91,8 +90,6 @@ def test_exclude_brand_api(client, db):  # noqa: F811
     assert client.get("/api/search", params=too_many).status_code == 400
 
 
-def test_old_hidden_list_is_read_only(client, db):  # noqa: F811
+def test_old_hidden_list_api_is_gone(client, db):  # noqa: F811
     _old_row(db, "nanamica")
-    assert [h["name"] for h in client.get("/api/hidden-brands").json()] == ["nanamica"]
-    assert client.post("/api/hidden-brands", json={"name": "nanamica"}).status_code == 405
-    assert client.delete("/api/hidden-brands", params={"name": "nanamica"}).status_code == 405
+    assert client.get("/api/hidden-brands").status_code in (404, 405)

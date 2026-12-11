@@ -921,15 +921,3 @@ class Repository:
                 (group_id, limit),
             ).fetchall()
         return [Product.model_validate(r[0]) for r in rows]
-
-    # ------------------------------------------------------------ 非表示ブランド（旧）
-    # 以前はサーバーに保存して全員の検索から外していた。今は各ブラウザ（localStorage）に保存する。
-    # この表は、ブラウザへ1回だけ取り込むための読み出し専用（書き込み・削除はしない）
-    def hidden_brands(self) -> list[dict[str, Any]]:
-        with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT brand_name, status, removed, hidden_at, finished_at FROM hidden_brands "
-                "ORDER BY hidden_at DESC, brand_name"
-            ).fetchall()
-        keys = ("name", "status", "removed", "hidden_at", "finished_at")
-        return [dict(zip(keys, r, strict=True)) for r in rows]

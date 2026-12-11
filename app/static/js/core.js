@@ -202,32 +202,19 @@ export function sendJSON(method, url, body) {
 // ---------------------------------------------------------------- 非表示ブランド
 // 2026-12-11 ユーザー判断: 保存先はこのブラウザ（localStorage）。ほかの人・端末には影響しない。
 // 検索・HOME の API には exclude_brand で名前を送る（サーバーは保存しない。商品も消さない）。
-// 以前サーバーに保存していた非表示は、最初の1回だけこのブラウザに取り込む。
+// （以前のサーバー側の非表示は取り込み済みのため、2026-12-11 に表のデータを削除した）
 const HIDDEN_KEY = "fs:hidden-brands";
-const HIDDEN_IMPORTED_KEY = "fs:hidden-brands-imported";
 export const HIDDEN_LIMIT = 300;  // URL の長さ（サーバーの受け付けは500まで・ヘッダー16KB）に余裕を残す
 const readHidden = () => {
   const v = store.get(HIDDEN_KEY, []);
   return Array.isArray(v) ? v.filter((h) => h && typeof h.name === "string" && h.name) : [];
 };
-let hiddenImport = null;
-function importOldHidden() {
-  if (store.get(HIDDEN_IMPORTED_KEY, false)) return Promise.resolve();
-  hiddenImport ||= getJSON("/api/hidden-brands").then((old) => {
-    const have = new Set(readHidden().map((h) => h.name));
-    const add = (Array.isArray(old) ? old : []).filter((h) => h && h.name && !have.has(h.name))
-      .map((h) => ({ name: h.name, hidden_at: h.hidden_at || new Date().toISOString() }));
-    store.set(HIDDEN_KEY, [...readHidden(), ...add].slice(0, HIDDEN_LIMIT));
-    store.set(HIDDEN_IMPORTED_KEY, true);
-  }).catch(() => { hiddenImport = null; });  // 取れなければ次の読み込みでもう一度
-  return hiddenImport;
-}
 export const hiddenBrands = {
-  /** 以前の非表示の取り込みを待つ（最初の検索の前に呼ぶ） */
-  ready: importOldHidden,
+  /** 呼び出し側の互換のため（以前はサーバーの旧リストの取り込みを待っていた） */
+  ready: () => Promise.resolve(),
   names: () => readHidden().map((h) => h.name),
   has: (name) => readHidden().some((h) => h.name === name),
-  async list() { await importOldHidden(); return readHidden(); },
+  async list() { return readHidden(); },
   async hide(name) {
     const rest = readHidden().filter((h) => h.name !== name);
     if (rest.length >= HIDDEN_LIMIT) throw new Error(`非表示にできるのは${HIDDEN_LIMIT}ブランドまでです`);
