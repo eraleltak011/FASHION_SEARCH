@@ -63,6 +63,12 @@ PRICE_RATIO = 0.6
 MIN_COLOR_VARIANT_LEN = 5
 # 同じ店・同じ型番の出品がこれより多いときは、型番がシリーズ名など（色違いの判定に使わない）
 MAX_SHOP_MODEL_VARIANTS = 12
+# 同じ店・同じ商品名・同じ価格の色違い（商品名に色がない）: 商品名の英数字・かなの最低の長さ
+# （「T-SHIRT」「パンツ」のような一般的な商品名は別の商品のことが多いので使わない）
+MIN_SAME_NAME_LEN = 8
+# ブランドではない（店のカテゴリ名がブランドとして読まれた: Revolution の「SELECT」=セレクト品）。
+# 中身は色々なブランドなので、同じ商品名でも同じ商品とは言えない（3d で使わない）
+_NOT_A_BRAND = {"SELECT", "SELECTITEMS", "SELECTED", "SELECTSHOP"}
 MAX_PAIRS_PER_BRAND = (
     3_000_000  # 1ブランドの比較回数の上限（極端に大きいブランドで止まらないように）
 )
@@ -81,6 +87,7 @@ class Item:
     category: str | None = None  # 独自カテゴリ（大分類の比較に使う）
     shop: str | None = None
     model_source: str | None = None  # "name" なら商品名から補った型番（自動の型番一致には使わない）
+    color_families: frozenset[str] = frozenset()  # 色の系統（product.color_families）
 
 
 @dataclass(frozen=True)
@@ -595,6 +602,41 @@ def build_groups(
                     continue
                 if _differs_only_by_color(words[x.key], words[y.key]):
                     link([x.key, y.key], "color_variant", f"item:{min(x.key, y.key)}")
+
+    # 3d. 同じ店・同じブランド・同じ商品名・同じ価格で、色の系統だけが違う出品（店が色ごとに
+    # 商品を分け、色は商品名でなくバリエーションにだけ書いている: 「Rip Stop Pants」の黒と茶）。
+    # 出品どうしの色の系統が1つずつで全部違うときだけ（同じ色が2つあれば柄違い等の別商品の疑い）
+    by_shop_name: dict[tuple[str, str, str, int, str], list[Item]] = defaultdict(list)
+    for it in items:
+        b = brand_of[it.key]
+        if not b or b.startswith("other:") or it.condition == "used" or not it.shop:
+            continue
+        if not it.price or len(it.color_families) != 1:
+            continue
+        if re.sub(r"[^0-9A-Z]", "", b.upper()) in _NOT_A_BRAND:
+            continue
+        n = re.sub(
+            r"[^0-9A-Z぀-ヿ一-鿿]", "", unicodedata.normalize("NFKC", it.product_name or "").upper()
+        )
+        if len(n) >= MIN_SAME_NAME_LEN:
+            by_shop_name[(b, it.shop, n, it.price, it.condition or "")].append(it)
+    for vs in by_shop_name.values():
+        if not 2 <= len(vs) <= MAX_SHOP_MODEL_VARIANTS:
+            continue
+        if len({it.color_families for it in vs}) != len(vs):
+            continue
+        cats = {it.category for it in vs if it.category} - WILDCARD_CATEGORIES
+        if len(cats) > 1:
+            continue
+        keep = [vs[0]]
+        for y in vs[1:]:
+            if any(
+                decisions.get(_pair(x.key, y.key)) == "different" or _models_conflict(x, y)
+                for x in keep
+            ):
+                continue
+            keep.append(y)
+        link([it.key for it in keep], "color_variant", f"item:{min(it.key for it in keep)}")
 
     by_brand: dict[tuple[str, str], list[Item]] = defaultdict(list)
     for it in items:

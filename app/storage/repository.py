@@ -860,13 +860,14 @@ class Repository:
     # ------------------------------------------------------------ 重複まとめ
     def grouping_rows(self) -> list[tuple]:
         """グループ判定に使う列: (key, brand_id, brand, name, model, jan, price, condition,
-        own_category_id, shop_id, image_url)"""
+        own_category_id, shop_id, image_url, model_number_source, color_families)"""
         with self.connect() as conn:
             return conn.execute(
                 "SELECT source || ':' || source_product_id, brand_id, brand, "  # noqa: S608
                 "product->>'product_name', product->>'model_number', product->>'jan_code', "
                 "price, condition, own_category_id, shop_id, "
-                "product->>'image_url', product->>'model_number_source' FROM products"
+                "product->>'image_url', product->>'model_number_source', "
+                "product->'color_families' FROM products"
             ).fetchall()
 
     def group_decisions(self) -> dict[tuple[str, str], str]:

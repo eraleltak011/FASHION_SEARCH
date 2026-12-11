@@ -33,7 +33,10 @@ META_KEY = "grouping"
 
 def signature(rows: list[tuple], decisions: dict) -> str:
     # 価格（6番目）と画像（11番目）は入れない
-    inputs = sorted((r[0], r[1], r[2], r[3], r[4], r[5], r[7], r[8], r[9], r[11]) for r in rows)
+    inputs = sorted(
+        (r[0], r[1], r[2], r[3], r[4], r[5], r[7], r[8], r[9], r[11], sorted(r[12] or []))
+        for r in rows
+    )
     return stable_hash(
         {
             "rows": stable_hash(inputs, n=32),
@@ -76,9 +79,24 @@ def run_grouping(
     master = get_master()
     resolver = BrandResolver(load_brands())  # brands.yaml ＋ 自動で追加したブランド
     items, extra = [], {}
-    for key, bid, brand, name, model, jan, price, cond, cat, shop, image, msrc in rows:
+    for key, bid, brand, name, model, jan, price, cond, cat, shop, image, msrc, fams in rows:
         top = master.group(cat) if cat and cat in master.nodes else None
-        items.append(Item(key, bid, brand, name, model, jan, price, cond, top, shop, msrc))
+        items.append(
+            Item(
+                key,
+                bid,
+                brand,
+                name,
+                model,
+                jan,
+                price,
+                cond,
+                top,
+                shop,
+                msrc,
+                frozenset(fams or []),
+            )
+        )
         extra[key] = (brand, name, model, price, shop, image)
     result = build_groups(items, resolver, decisions)
 

@@ -30,6 +30,7 @@ def item(
     category="pants",
     shop=None,
     model_source=None,
+    colors=(),
 ):
     # 店舗を指定しなければ商品ごとに別の店にする
     return Item(
@@ -44,6 +45,7 @@ def item(
         category,
         shop or f"shop-{key}",
         model_source,
+        frozenset(colors),
     )
 
 
@@ -506,3 +508,43 @@ def test_color_variants_respect_name_derived_model_numbers():
         R,
     )
     assert len(r.groups) == 2
+
+
+def test_same_shop_same_name_listings_that_differ_only_by_variant_color():
+    """商品名に色がなく、色はバリエーションにだけある出品（店が色ごとに分けている）。
+    同じ店・同じ名前・同じ価格で色の系統が1つずつ違えばまとめる。"""
+    kw = {"shop": "s1", "price": 88000}
+    r = build_groups(
+        [
+            item("c:1", "Rip Stop Pants", colors=["黒"], **kw),
+            item("c:2", "Rip Stop Pants", colors=["茶"], **kw),
+            item("c:3", "Rip Stop Pants", colors=["黒"], **{**kw, "shop": "s2"}),  # 別の店
+            item("c:4", "Rip Stop Pants", colors=["紺"], **{**kw, "price": 99000}),  # 別の価格
+        ],
+        R,
+    )
+    multi = [set(m) for m in groups_of(r) if len(m) > 1]
+    assert multi == [{"c:1", "c:2"}]
+
+
+def test_same_shop_same_name_is_not_grouped_when_colors_repeat_or_name_is_generic():
+    kw = {"shop": "s1", "price": 16500}
+    r = build_groups(
+        [
+            # 同じ名前で黒が2つ → プリント違い等の別商品の疑い。まとめない
+            item("d:1", "Graphic Long Tee", colors=["黒"], **kw),
+            item("d:2", "Graphic Long Tee", colors=["黒"], **kw),
+            item("d:3", "Graphic Long Tee", colors=["白"], **kw),
+            # 一般的な短い商品名はまとめない
+            item("e:1", "T-SHIRT", colors=["黒"], **kw),
+            item("e:2", "T-SHIRT", colors=["白"], **kw),
+            # 店のカテゴリ名がブランドとして読まれたもの（セレクト品）は使わない
+            item("g:1", "Fleece Zip Jacket", brand_id=None, brand="SELECT", colors=["黒"], **kw),
+            item("g:2", "Fleece Zip Jacket", brand_id=None, brand="SELECT", colors=["白"], **kw),
+            # 色が分からない・複数の色は使わない
+            item("f:1", "Easy Wide Trousers", colors=[], **kw),
+            item("f:2", "Easy Wide Trousers", colors=["黒", "白"], **kw),
+        ],
+        R,
+    )
+    assert [m for m in groups_of(r) if len(m) > 1] == []
