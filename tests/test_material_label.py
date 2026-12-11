@@ -27,8 +27,10 @@ def test_cotton_polyester_depends_on_category():
     assert _label(tc, ["tops", "hoodie"]) == "ポリ混"
     # スウェットパンツはパンツでも「ポリ混」（上の行が先）
     assert _label(tc, ["pants", "sweatpants"]) == "ポリ混"
+    assert _label(tc, ["tops", "shirt"]) == "TC"
+    assert _label(tc, ["outer", "jacket"]) == "TC"
     # 決めていないカテゴリには付けない
-    assert _label(tc, ["tops", "shirt"]) is None
+    assert _label(tc, ["tops", "knit"]) is None
 
 
 def test_single_material_100():

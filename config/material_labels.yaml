@@ -12,13 +12,13 @@
 #   categories: 書いたら、そのカテゴリ（グループまたは子カテゴリの id。どれかに入っていれば）の商品だけ
 # どれにも当たらなければ表示名なし（これまでどおり素材名を出す）。
 rules:
-  # 綿＋ポリエステル: スウェット・Tシャツなどは「ポリ混」、パンツは「TC」
+  # 綿＋ポリエステル: スウェット・Tシャツなどは「ポリ混」、パンツ・シャツ・ジャケットは「TC」
   - label: ポリ混
     materials: [cotton, polyester]
     categories: [tshirt, sweat, hoodie, sweatpants]
   - label: TC
     materials: [cotton, polyester]
-    categories: [pants]
+    categories: [pants, shirt, jacket]
   # ナイロン＋綿（カテゴリを問わない）
   - label: ナイロン混
     materials: [nylon, cotton]
