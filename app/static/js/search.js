@@ -947,7 +947,13 @@ async function loadOptions() {
     S.stockSizes = data.stock_sizes || {};
     S.hiddenBrands = await hiddenBrands.list();
     const shopSel = $("#shop-select");
-    for (const s of data.shops) shopSel.append(el("option", { value: s.seller_id }, s.name));
+    // 取得元ごとにまとめて並べる（カラーミーの店も選べる）
+    for (const [platform, label] of [["yahoo", "Yahoo!ショッピング"], ["colorme", "ブランド・セレクトショップ（カラーミー）"]]) {
+      const list = data.shops.filter((s) => (s.platform || "yahoo") === platform);
+      if (!list.length) continue;
+      shopSel.append(el("optgroup", { label }, ...list.map((s) =>
+        el("option", { value: s.seller_id }, s.count ? `${s.name}（${s.count.toLocaleString()}）` : s.name))));
+    }
   } catch (e) {
     showNotice(`ブランド・ショップの選択肢を読み込めませんでした（${e.message}）`, () => location.reload());
   }

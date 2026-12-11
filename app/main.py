@@ -251,6 +251,8 @@ class BrandOption(BaseModel):
 class ShopOption(BaseModel):
     name: str
     seller_id: str
+    platform: str = "yahoo"  # yahoo / colorme（検索画面で分けて並べる）
+    count: int | None = None  # 掲載中の商品数（取れたときだけ）
 
 
 class ColorOption(BaseModel):
@@ -293,6 +295,26 @@ def origin_options() -> list[OriginOption]:
     return [*facets, OriginOption(id=ORIGIN_OTHER, label="その他")]
 
 
+def _shop_options(registered: list[dict], rows: list) -> list[ShopOption]:
+    """検索の店の選択肢: 登録済みの Yahoo! ストア（設定順）＋ 商品が掲載中のほかの店
+    （カラーミーの店・登録外のストア）を商品数の多い順に。"""
+    out = [
+        ShopOption(name=s["name"], seller_id=s["yahoo_seller_id"])
+        for s in registered
+        if s.get("yahoo_seller_id")
+    ]
+    have = {o.seller_id for o in out}
+    counts = {r.seller_id: r.count for r in rows}
+    for o in out:
+        o.count = counts.get(o.seller_id)
+    for r in sorted(rows, key=lambda r: (-(r.count or 0), r.name)):
+        if r.seller_id in have or not r.count:
+            continue
+        platform = "colorme" if r.seller_id.startswith("cm-") else "yahoo"
+        out.append(ShopOption(name=r.name, seller_id=r.seller_id, platform=platform, count=r.count))
+    return out
+
+
 @app.get("/api/options", response_model=Options)
 def options() -> Options:
     """画面の選択肢。APIで確認済みのブランドID・ストアIDだけを返す。"""
@@ -304,10 +326,12 @@ def options() -> Options:
         tags = repo.brand_tags()
         counts = repo.master_brand_counts()
         stock_sizes = stock_size_options()
+        shop_rows = _shop_summaries()
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
         tags = {}
         stock_sizes = {}
+        shop_rows = []
     return Options(
         groups=brand_master()["groups"],  # タグID → 表示名（HOME の tags と同じ）
         brands=[
@@ -325,11 +349,7 @@ def options() -> Options:
             for b in brands_doc["brands"]
             if b.get("yahoo_brand_ids") or counts.get(b["name"])
         ],
-        shops=[
-            ShopOption(name=s["name"], seller_id=s["yahoo_seller_id"])
-            for s in shops
-            if s.get("yahoo_seller_id")
-        ],
+        shops=_shop_options(shops, shop_rows),
         colors=[
             ColorOption(id=f.id, name=f.name, label=f.label, swatch=f.swatch)
             for f in load_colors().families

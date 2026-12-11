@@ -386,3 +386,20 @@ def test_group_price_range_uses_in_stock_offers(db):
             )
         )
     assert got == {"model:a": (12000, 12000), "model:b": (5000, 6000)}
+
+
+def test_shop_options_include_colorme_shops(monkeypatch, db):
+    """検索の店の選択肢に、カラーミーの店（商品が掲載中のもの）も出る。"""
+    import app.main as m
+
+    _insert(db, "c1", shop="cm-fixture")
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET condition = 'new'")
+    svc = type("S", (), {"repo": db, "purge": lambda self, days: None})()
+    monkeypatch.setattr(m, "_service", svc)
+    m.clear_summary_cache()
+    with TestClient(m.app) as c:
+        shops = c.get("/api/options").json()["shops"]
+        cm = [s for s in shops if s["seller_id"] == "cm-fixture"]
+        assert cm and cm[0]["platform"] == "colorme" and cm[0]["count"] == 1
+        assert c.get("/api/search", params={"seller_id": "cm-fixture"}).json()["total"] == 1
