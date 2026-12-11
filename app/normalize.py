@@ -98,7 +98,8 @@ def build_product(
     raw: 元の hit（dict）。カラーミーのバリエーション（_colorme）から色・在庫を読むときに使う。
     inventories: Yahoo! の商品詳細の (Inventories, 取得日時)。色×サイズの在庫に使う。"""
     p = to_product(hit, fetched_at)
-    ex = extract_all(hit.name, hit.head_line, hit.description)
+    seller_id = hit.seller.seller_id if hit.seller else None
+    ex = extract_all(hit.name, hit.head_line, hit.description, seller_id)
     p.materials, p.materials_status = ex.materials, ex.materials_status
     p.fabric_structure, p.fabric_structure_status = ex.fabric_structure, ex.fabric_structure_status
     p.measurements, p.measurements_status = ex.measurements, ex.measurements_status

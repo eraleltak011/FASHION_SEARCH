@@ -456,3 +456,20 @@ def test_same_table_twice_is_read_once():
     one = "サイズ 肩幅 身幅 着丈 M 44cm 52cm 66cm L 46cm 55cm 68cm"
     e = extract_all("x", None, f"{one}<br>素材の説明<br>{one}")
     assert [m.size for m in e.measurements] == ["M", "L"]
+
+
+def test_deepinsideinc_template_header_with_four_values():
+    """deepinsideinc の雛形の見出し（6列）に値が4つ → ウエスト/股下/わたり/裾幅（店限定）。"""
+    hdr = "サイズ ウエスト 股上 股下 ヒップ もも幅 裾幅 "
+    four = hdr + "S 70cm 20cm 33cm 31cm M 74-90cm 21cm 34cm 32cm"
+    e = extract_all("x", None, four, "deepinsideinc")
+    got = {m.size: m for m in e.measurements}
+    assert (got["S"].waist_cm, got["S"].inseam_cm, got["S"].thigh_width_cm, got["S"].hem_width_cm) == (
+        70.0, 20.0, 33.0, 31.0)  # fmt: skip
+    assert got["S"].rise_cm is None and got["M"].inseam_cm == 21.0
+    # ほかの店では従来どおり読まない
+    assert extract_all("x", None, four, "other-shop").measurements == []
+    # 値が6つそろった表は見出しどおり読む
+    six = hdr + "S 70cm 28cm 60cm 50cm 33cm 22cm"
+    m = extract_all("x", None, six, "deepinsideinc").measurements[0]
+    assert (m.rise_cm, m.inseam_cm, m.thigh_width_cm) == (28.0, 60.0, 33.0)

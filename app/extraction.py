@@ -685,11 +685,40 @@ _MODEL_RE = re.compile(
 )
 
 
-def extract_all(name: str | None, headline: str | None, description: str | None) -> Extraction:
+# 店ごとの表の書き方の直し（2026-12-11 ユーザー判断）。
+# deepinsideinc の DAIWA PIER39 のパンツ表は、見出しが全商品共通の雛形（6列）で、値が4つしかない
+# 商品がある。値の大きさと他店の同じシリーズの実寸から「ウエスト / 股下 / わたり / 裾幅」と読み、
+# 股上・ヒップは空欄にする。値が6つある表（大半）はそのまま読む。
+_SHOP_VAL = r"\d{1,3}(?:\.\d{1,2})?(?:\s*[-~〜]\s*\d{1,3}(?:\.\d{1,2})?)?\s*cm"
+_SHOP_HEADER_FIXES: dict[str, list[tuple[re.Pattern[str], str]]] = {
+    "deepinsideinc": [
+        (
+            re.compile(
+                r"ウエスト\s+股上\s+股下\s+ヒップ\s+もも幅\s+裾幅"
+                rf"(?=\s+[A-Za-z0-9]{{1,5}}(?:\s+{_SHOP_VAL}){{4}}(?!\s*{_SHOP_VAL}))"
+            ),
+            "ウエスト 股下 もも幅 裾幅",
+        )
+    ],
+}
+
+
+def _shop_fix(text: str, shop_id: str | None) -> str:
+    for pat, repl in _SHOP_HEADER_FIXES.get(shop_id or "", []):
+        text = pat.sub(repl, text)
+    return text
+
+
+def extract_all(
+    name: str | None,
+    headline: str | None,
+    description: str | None,
+    shop_id: str | None = None,
+) -> Extraction:
     sources: list[tuple[SourceField, str]] = [
         ("name", clean_text(name)),
         ("headline", clean_text(headline)),
-        ("description", clean_text(description)),
+        ("description", _shop_fix(clean_text(description), shop_id)),
     ]
     has_text = any(t for _, t in sources)
     has_desc = bool(sources[2][1])
