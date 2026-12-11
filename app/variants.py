@@ -52,8 +52,15 @@ _LETTER_ALIAS = {
 FREE = "FREE"
 _FREE_WORDS = {
     "F", "FREE", "FREESIZE", "FREE SIZE", "ONE", "ONESIZE", "ONE SIZE", "OS", "UNI", "OSFA",
-    "ワンサイズ", "ワン", "フリー", "フリーサイズ",
+    "ワンサイズ", "ワン", "フリー", "フリーサイズ", "FR",
 }  # fmt: skip
+_ROMAN = {
+    "I": "1",
+    "II": "2",
+    "III": "3",
+    "IIII": "4",
+}  # 「II.」（サイズ2）。V は V ネックなどと紛れるので読まない
+_RANGE_RE = re.compile(r"(.+?) ?[~〜～\-] ?(.+)")  # 「S~M」「L-XL」「1-2」「41-42」
 _SIZE_NAME_RE = re.compile(r"サイズ|SIZE|寸法|ウエスト|WAIST|INCH")
 _KANJI_NUM = {"一": "1", "二": "2", "三": "3", "四": "4", "五": "5", "六": "6", "七": "7"}
 _COLOR_NAME_RE = re.compile(r"カラー|色|COLOU?R")
@@ -90,10 +97,14 @@ def _plain_size(t: str) -> str | None:
         return None
     if letter := _letter(t):
         return letter
-    if t in _FREE_WORDS:
+    if t in _FREE_WORDS or t == "FITS ALL":
         return FREE
     if t in _KANJI_NUM:  # 「三」（サイズ3）
         return _KANJI_NUM[t]
+    if t in _ROMAN:
+        return _ROMAN[t]
+    if m := re.fullmatch(r"(\d{1,2})H", t):  # 靴のハーフサイズ「8H」→ 8.5、「26H」→ 26.5
+        return f"{int(m.group(1))}.5"
     if (m := re.fullmatch(r"(\d{1,3})(?:\.(\d))?", t)) and int(m.group(1)) < 200:
         whole, dec = m.groups()
         if dec and dec != "0":
@@ -108,14 +119,27 @@ def _plain_size(t: str) -> str | None:
         return m.group(1)
     if m := re.fullmatch(r"(\d{1,2})号", t):
         return f"{int(m.group(1))}号"
-    if m := re.fullmatch(r"(UK|US|EU|JP) ?(\d{1,2}(?:\.5)?)", t):
-        return f"{m.group(1)}{m.group(2)}"
+    # 靴「US10.0」「US5H」「UK6」「IT38」。後ろの cm（「US8 26cm」）は捨てる
+    if m := re.fullmatch(
+        r"(UK|US|EU|JP|IT|FR) ?(\d{1,2})(?:\.(\d)|(H))?(?: \d{2}(?:\.\d)? ?CM)?", t
+    ):
+        half = ".5" if m.group(4) or m.group(3) == "5" else ""
+        return f"{m.group(1)}{m.group(2)}{half}"
     if m := re.fullmatch(r"(\d{2})(?:\.(\d))? ?CM", t):  # 靴・帽子（「26.5cm」「23.0cm」）
         return f"{m.group(1)}{'.' + m.group(2) if m.group(2) not in (None, '0') else ''}cm"
     if m := re.fullmatch(
         r"(\d{2}(?:\.\d)?) ?[~〜～\-] ?(\d{2}(?:\.\d)?) ?CM", t
     ):  # 靴下「22~25cm」
         return f"{m.group(1)}-{m.group(2)}cm"
+    # 範囲のサイズ「S~M」「L-XL」「1-2」「41-42」（両側がサイズのときだけ）
+    if (
+        (m := _RANGE_RE.fullmatch(t))
+        and (a := _plain_size(m.group(1)))
+        and (b := _plain_size(m.group(2)))
+        and FREE not in (a, b)
+        and a != b
+    ):
+        return f"{a}-{b}"
     return None
 
 
@@ -130,6 +154,7 @@ def normalize_size(value: Any) -> tuple[str, str | None] | None:
     t = re.sub(r"[\s\-]?SIZE$", "", t)  # 「L-SIZE」「1(S)-SIZE」
     if m := re.match(r"\[([^\]]+)\]", t):  # 「[M](メンズ:Mサイズ相当)」→ M
         t = m.group(1)
+    t = re.sub(r"^\(\d{1,2}\)\s*(?=\d)", "", t)  # 「(3)140」（番号つきのキッズサイズ）→ 140
     t = t.replace("サイズ", "")
     t = re.sub(r"\s*メンズ$", "", t).strip()
     alias = None
@@ -162,6 +187,8 @@ def split_value(value: Any) -> tuple[tuple[str, str | None] | None, str | None]:
     t, _ = clean_value(value)
     t = re.sub(r"(\d+)\s+(\d)/(\d{1,2})", r"\1 \2|\3", t)  # 「6 1/2」「7 3/8」の / で分けない
     t = re.sub(r"(?<![A-Z])O/S(?![A-Z])", "OS", t)
+    # 括弧の中の / では分けない（「0(W31/L29)」）
+    t = re.sub(r"[(（][^)）]*[)）]", lambda m: m.group(0).replace("/", "|"), t)
     parts = [p.replace("|", "/").strip() for p in re.split(r"[/／]", t)]
     parts = [p for p in parts if p]
     whole = t.replace("|", "/")
@@ -191,7 +218,9 @@ def size_key(size: str) -> tuple[int, float, str]:
         return (3, 0.0, "")
     if size in LETTER_SIZES:
         return (0, float(LETTER_SIZES.index(size)), "")
-    if m := re.fullmatch(r"(?:W|UK|US|EU|JP)?(\d+(?:\.\d+)?)(?:号|cm)?", size):
+    if (m := re.fullmatch(r"(.+?)-(.+)", size)) and not size.endswith("cm"):
+        return size_key(m.group(1))  # 範囲「S-M」「1-2」は小さいほうの位置
+    if m := re.fullmatch(r"(?:W|UK|US|EU|JP|IT|FR)?(\d+(?:\.\d+)?)(?:号|cm)?", size):
         return (1, float(m.group(1)), size)
     if m := re.fullmatch(r"(\d+) (\d)/(\d+)", size):
         return (1, int(m.group(1)) + int(m.group(2)) / int(m.group(3)), size)

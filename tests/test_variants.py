@@ -66,13 +66,29 @@ def _rows(vs):
         ("26.0cm", ("26cm", None)),
         ("US9.5", ("US9.5", None)),
         ("M SOLD OUT!!!", ("M", None)),
+        # 靴のハーフサイズ・US/UK 表記（後ろの cm・括弧は捨てる）
+        ("8H(26.5cm)", ("8.5", None)),
+        ("28H 残り1", ("28.5", None)),
+        ("US10.0(JP28.0)", ("US10", None)),
+        ("US8.5 26.5cm", ("US8.5", None)),
+        ("US5H(JP23.5cm)", ("US5.5", None)),
+        # 範囲・FITS ALL・ローマ数字・番号つきのキッズサイズ
+        ("S~M", ("S-M", None)),
+        ("L-XL", ("L-XL", None)),
+        ("41-42（26cm）", ("41-42", None)),
+        ("FITS ALL", ("FREE", None)),
+        ("FR", ("FREE", None)),
+        ("II.", ("2", None)),
+        ("(3)140", ("140", None)),
     ],
 )
 def test_normalize_size(raw, want):
     assert normalize_size(raw) == want
 
 
-@pytest.mark.parametrize("raw", ["BLACK", "ネイビー", "925 SILVER", "ONE WASH", "-----", ""])
+@pytest.mark.parametrize(
+    "raw", ["BLACK", "ネイビー", "925 SILVER", "ONE WASH", "-----", "", "BLACK-WHITE", "V", "1.4M"]
+)
 def test_not_a_size(raw):
     assert normalize_size(raw) is None
 
@@ -94,6 +110,10 @@ def test_split_value():
     assert split_value("18K / SILVER") == (None, "18K / SILVER")
     assert split_value("2/M") == (("2", "M"), None)
     assert split_value("3 ／ 着丈76cm 胸囲112cm") == (("3", None), None)  # 寸法は色にしない
+    assert split_value("0(W31/L29)") == (("0", None), None)  # 括弧の中の / では分けない
+    assert split_value("OFF/4") == (("4", None), "OFF")
+    assert split_value("UK6/IT38") == (("UK6/IT38", None), None)
+    assert sort_sizes(["L-XL", "S-M", "FREE", "M-L"]) == ["S-M", "M-L", "L-XL", "FREE"]
 
 
 # ------------------------------------------------------------------ カラーミー
