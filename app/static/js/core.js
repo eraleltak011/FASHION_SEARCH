@@ -2,19 +2,22 @@
 // DOM は textContent で組み立てる（innerHTML は使わない）。リンクと画像は https のみ。
 
 // 素材・生地の表示名はサーバーの一覧（app/extraction.py）から受け取る（/js/labels.js。app/main.py）
-import { MATERIALS, FABRICS, BLENDS } from "/js/labels.js";
-export { MATERIALS, FABRICS, BLENDS };
+import { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES } from "/js/labels.js";
+export { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES };
+// 特徴の選択肢（素材の組み合わせ → 生地の名前の順。どちらも検索条件は blend=）
+export const FEATURES = [...BLENDS, ...FABRIC_FEATURES];
 export const TABLE_COLUMNS = [
   ["waist_cm", "ウエスト"], ["rise_cm", "股上"], ["inseam_cm", "股下"], ["thigh_width_cm", "わたり"],
   ["hem_width_cm", "裾幅"], ["length_cm", "丈"], ["chest_width_cm", "身幅"], ["shoulder_cm", "肩幅"],
   ["sleeve_cm", "袖丈"],
 ];
 export const PLATFORM = "Yahoo!ショッピング";  // 既定の取得元（取得元が分からないとき）
-// 取得元ごとの販売先の名前。カラーミーは各ショップの自社通販（Yahoo!ショッピングではない）
-const PLATFORMS = { yahoo: "Yahoo!ショッピング", colorme: "ショップの公式通販" };
+// 取得元ごとの販売先の名前。カラーミー・Shopify は各ショップの自社通販（Yahoo!ショッピングではない）
+const PLATFORMS = { yahoo: "Yahoo!ショッピング", colorme: "ショップの公式通販", shopify: "ショップの公式通販" };
 export const platformOf = (source) => PLATFORMS[source] || PLATFORM;
-// ショップID からの取得元（カラーミーのショップは cm- で始まる）
-export const shopPlatform = (sellerId) => platformOf(String(sellerId || "").startsWith("cm-") ? "colorme" : "yahoo");
+// ショップID からの取得元（カラーミーのショップは cm-、Shopify は sp- で始まる）
+const SHOP_PREFIX = { "cm-": "colorme", "sp-": "shopify" };
+export const shopPlatform = (sellerId) => platformOf(SHOP_PREFIX[String(sellerId || "").slice(0, 3)] || "yahoo");
 const FAV_LIMIT = 200;
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -313,16 +316,11 @@ export function priceNodes(p, { prefix = "", basis = false } = {}) {
   return box;
 }
 
-// カードの素材・生地のタグ: [{label, kind: "blend" | "material" | "fabric" | "origin", value}]（value は検索条件の値。blend は blend=）
+// カードのタグ: [{label, kind: "material" | "fabric" | "blend" | "origin", value}]（value は検索条件の値）
+// 素材・生地（中身）のあとに、特徴（綿100・TC などの組み合わせ）と生産国を線だけのタグで並べる
 export function mainTags(p) {
   const tags = [];
-  // 素材の組み合わせの表示名（「TC」「綿100」など。config/material_labels.yaml）があれば素材名の代わりに出す
-  const ml = p.material_label;
-  if (ml && ml.label) {
-    tags.push({ label: ml.label, kind: "blend", value: ml.label,
-      title: (ml.materials || []).map((m) => MATERIALS[m] || m).join("・") });
-  }
-  const mats = ml && ml.label ? [] : [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+  const mats = [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   for (const m of mats) {
     if (!m.material || tags.some((t) => t.value === m.material)) continue;
     tags.push({ label: MATERIALS[m.material] || m.material, kind: "material", value: m.material });
@@ -330,6 +328,16 @@ export function mainTags(p) {
   }
   const fabric = (p.fabric_structure || [])[0];
   if (fabric && fabric.name) tags.push({ label: FABRICS[fabric.name] || fabric.name, kind: "fabric", value: fabric.name });
+  // 特徴（「綿100」「TC」など。config/material_labels.yaml）。素材名とは別のタグ（2026-12-11 ユーザー決定）
+  const ml = p.material_label;
+  if (ml && ml.label) {
+    tags.push({ label: ml.label, kind: "blend", value: ml.label,
+      title: `特徴: ${(ml.materials || []).map((m) => MATERIALS[m] || m).join("・")}` });
+  }
+  // 生地の名前（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）も同じ特徴のタグ。多すぎないよう2つまで
+  for (const f of (p.fabric_features || []).slice(0, 2)) {
+    if (f && f.label) tags.push({ label: f.label, kind: "blend", value: f.label, title: "特徴: 生地の名前" });
+  }
   // 生産国（読み取れたときだけ。「日本製」のように短く）
   if (p.origin && p.origin.country) tags.push({ label: `${p.origin.label}製`, kind: "origin", value: p.origin.country });
   return tags;
@@ -432,7 +440,7 @@ export function paletteNode(colors, opts = {}) {
 // スマホの2列・3列で画像に重ねるバッジ（素材と在庫のあるサイズ）。本文の素材タグ・在庫サイズの
 // 代わりに出す（CSS で切り替え。タブレット以上と1列では出さない）
 function cardBadges(tags, sizes) {
-  const mat = tags.find((t) => t.kind === "blend" || t.kind === "material");
+  const mat = tags.find((t) => t.kind === "material");
   const items = [];
   if (mat) items.push(el("span", { class: "badge badge-mat" }, mat.label));
   if (sizes.length) {

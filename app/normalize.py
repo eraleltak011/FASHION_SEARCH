@@ -1,11 +1,18 @@
 """APIの商品(hit) → 正規化 Product（構造化項目の写像 + 説明文からの抽出）。"""
 
+import re
 from datetime import datetime
 from typing import Any
 
 from app.category_master import CategoryMaster, get_master
-from app.colors import colorme_option_colors, colors_from_name, merge_colors
+from app.colors import (
+    colorme_option_colors,
+    colors_from_name,
+    merge_colors,
+    shopify_option_colors,
+)
 from app.extraction import extract_all, strip_page_chrome
+from app.fabric_features import apply_fabric_features
 from app.material_label import apply_material_label
 from app.models.product import Product
 from app.normalize_extra import (
@@ -87,6 +94,21 @@ def apply_measure_scope(p: Product, master: CategoryMaster | None = None) -> boo
     return True
 
 
+_MEN_TAG = re.compile(r"^(?:MEN'?S|MEN|メンズ)$", re.I)
+_WOMEN_TAG = re.compile(r"^(?:WOMEN'?S|WOMEN|LADIES|LADY'?S|レディース|ウィメンズ)$", re.I)
+
+
+def apply_shopify_unisex(p: Product, raw: dict[str, Any]) -> None:
+    """Shopify の商品で、性別のタグが MENS 系と WOMENS 系の両方なら unisex
+    （2026-12-11 ユーザー判断）。商品名などで性別が決まっていれば変えない。"""
+    sp = raw.get("_shopify")
+    if p.gender is not None or not isinstance(sp, dict):
+        return
+    tags = [str(t).strip() for t in sp.get("gender_tags") or []]
+    if any(_MEN_TAG.match(t) for t in tags) and any(_WOMEN_TAG.match(t) for t in tags):
+        p.gender, p.gender_source = "unisex", "shopify_tags:men+women"
+
+
 def build_product(
     hit: YHit,
     fetched_at: datetime | None = None,
@@ -108,6 +130,7 @@ def build_product(
     p.measurements, p.measurements_status = ex.measurements, ex.measurements_status
     p.model_number = ex.model_number
     apply_origin(p, hit.name, hit.head_line, hit.description)
+    apply_fabric_features(p, hit.name, hit.head_line, hit.description)
     p.sale = sale_info(hit.price, hit.price_label, hit.name)
     resolver = brand_resolver()
     brand_names = [b.name for b in [hit.brand, *hit.parent_brands] if b and b.name]
@@ -117,6 +140,7 @@ def build_product(
         ex.colors,
         colors_from_name(hit.name, [*brand_names, p.master_brand or ""]),
         colorme_option_colors(raw or {}),
+        shopify_option_colors(raw or {}),
     )
     p.color_families = color_families(p.colors)
     apply_variants(p, raw or {}, fetched_at=fetched_at, inventories=inventories)
@@ -125,6 +149,7 @@ def build_product(
     elif m := model_from_name(resolver, hit.name, brand_names + [p.master_brand or ""]):
         p.model_number, p.model_number_source = m, "name"
     classify_hit(hit, p, master, shop_category)
+    apply_shopify_unisex(p, raw or {})
     finalize_product(p, master)
     return p
 

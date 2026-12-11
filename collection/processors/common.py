@@ -110,6 +110,8 @@ RULE_FILES = (
     "config/material_labels.yaml",
     "app/origin.py",
     "config/origin.yaml",
+    "app/fabric_features.py",
+    "config/fabric_features.yaml",
     "app/variants.py",
 )
 
@@ -135,10 +137,41 @@ def colorme_stock(hit: dict[str, Any]) -> list[list[Any]] | None:
     ]
 
 
+def shopify_stock(hit: dict[str, Any]) -> list[list[Any]] | None:
+    """Shopify のバリエーションごとの在庫（available。変わったら色×サイズの在庫も更新する）。"""
+    sp = hit.get("_shopify")
+    if not isinstance(sp, dict):
+        return None
+    return [
+        [v.get("id"), v.get("available"), v.get("option1"), v.get("option2"), v.get("option3")]
+        for v in sp.get("variants") or []
+        if isinstance(v, dict)
+    ]
+
+
+def variant_stock(hit: dict[str, Any]) -> list[list[Any]] | None:
+    """取得元のバリエーションごとの在庫（カラーミー・Shopify）。Yahoo! の hit は None。"""
+    stock = colorme_stock(hit)
+    return stock if stock is not None else shopify_stock(hit)
+
+
+def shop_category(hit: dict[str, Any]) -> str | None:
+    """店のカテゴリ名（カラーミー: 大カテゴリ名 / Shopify: 服の種類のタグと性別のタグ）。"""
+    if isinstance(hit.get("_colorme"), dict):
+        return hit["_colorme"].get("category_name")
+    sp = hit.get("_shopify")
+    if isinstance(sp, dict):
+        words = [sp.get("category_name"), *(sp.get("gender_tags") or [])]
+        return " ".join(w for w in words if w) or None
+    return None
+
+
 def market_hash(hit: dict[str, Any]) -> str:
     market = _pick(hit, MARKET_KEYS)
     if (stock := colorme_stock(hit)) is not None:  # Yahoo! の hit はこれまでと同じハッシュ
         market["_colorme_stock"] = stock
+    elif (stock := shopify_stock(hit)) is not None:
+        market["_shopify_stock"] = stock
     return stable_hash(market, n=32)
 
 
@@ -422,7 +455,7 @@ class Processor:
                 return False, reason
         genres = genre_names(hit)
         # キッズは載せない（2026-12-11 ユーザー決定）。商品名・取得元のカテゴリ・店のカテゴリで判定
-        shop_cat = (hit.get("_colorme") or {}).get("category_name")
+        shop_cat = shop_category(hit)
         if self.master.is_kids(hit.get("name"), shop_cat, *genres):
             return False, "kids"
         # 取得元にカテゴリがない商品（カラーミー）は、商品名で服以外と分かれば載せない
@@ -446,12 +479,11 @@ class Processor:
         # 商品詳細（itemLookup）の文章があれば説明文に足して加工する（実寸・素材の入力が変わる）
         # inventories: 商品詳細の (Inventories, 取得日時)。色×サイズの在庫に使う
         hit = with_details(raw.raw_json, detail)
-        shop_category = (hit.get("_colorme") or {}).get("category_name")
         p = build_product(
             YHit.model_validate(hit),
             raw.fetched_at,
             self.master,
-            shop_category,
+            shop_category(hit),
             raw=hit,
             inventories=inventories,
         )
@@ -613,8 +645,8 @@ class Processor:
                     p.price = y.price
                     p.sale = sale_info(y.price, y.price_label, y.name)
                     p.availability.item_in_stock = y.in_stock
-                    if colorme_stock(hit) is not None:
-                        # カラーミーのオプション別在庫は商品ページを取るたびに変わる
+                    if variant_stock(hit) is not None:
+                        # カラーミー・Shopify のバリエーション別在庫は取るたびに変わる
                         apply_variants(p, hit, fetched_at=fetched)
                         drop_sizes(p)  # 小物はサイズを扱わない（finalize_product と同じ）
                     p.product_url, p.image_url, p.fetched_at = (

@@ -1,6 +1,6 @@
 """デバッグ用の商品一覧の API（ローカル専用。画面は static/js/pages.js の /debug/shops）。
 
-GET /api/debug/shops                      ショップ（カラーミー・Yahoo!）ごとの件数と非掲載の内訳
+GET /api/debug/shops                      ショップ（カラーミー・Shopify・Yahoo!）ごとの件数・非掲載
 GET /api/debug/shops/{source}/{shop_id}   そのショップの全商品（掲載・非掲載と理由・カテゴリ・在庫）
 GET /api/debug/no-measurements            採寸（実寸）が読めていない掲載中の商品
 GET /api/debug/overview                   データの状態（件数・読み取りの割合・名寄せ・収集）
@@ -48,7 +48,7 @@ class DebugShop(BaseModel):
     source: str
     shop_id: str
     name: str
-    # まとまり: colorme（設定の店）/ yahoo_registered（店舗マスタ）/
+    # まとまり: colorme・shopify（設定の店）/ yahoo_registered（店舗マスタ）/
     # yahoo_other（キーワード検索などで取れた店）/ other
     group: str = "other"
     configured_name: str | None = None  # 設定（colorme_shops.yaml・shops.yaml）の店名
@@ -103,6 +103,19 @@ def _config_shops() -> tuple[dict[str, dict], dict[str, dict]]:
     )
 
 
+def _shopify_shops() -> dict[str, dict]:
+    """設定の Shopify の店 {id: 設定}（config/shopify_shops.yaml。なければ空）。"""
+    import yaml
+
+    from app.brand_master import CONFIG
+
+    path = CONFIG / "shopify_shops.yaml"
+    if not path.exists():
+        return {}
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {s["id"]: s for s in doc.get("shops") or [] if s.get("id")}
+
+
 @router.get("/shops", response_model=list[DebugShop])
 def debug_shops() -> list[DebugShop]:
     keys = [
@@ -128,8 +141,19 @@ def debug_shops() -> list[DebugShop]:
             out.append(DebugShop(source="colorme", shop_id=sid, name="", raw=0, in_stock=0,
                                  published=0, shown=0, not_master_brand=0, non_wear=0,
                                  other_unpublished=0, unprocessed=0, fetched_at=None))  # fmt: skip
+    sp = _shopify_shops()
+    for sid in sp:
+        if ("shopify", sid) not in seen:
+            out.append(DebugShop(source="shopify", shop_id=sid, name="", raw=0, in_stock=0,
+                                 published=0, shown=0, not_master_brand=0, non_wear=0,
+                                 other_unpublished=0, unprocessed=0, fetched_at=None))  # fmt: skip
     for d in out:
-        if d.source == "colorme":
+        if d.source == "shopify":
+            c = sp.get(d.shop_id) or {}
+            d.group = "shopify"
+            d.configured_name, d.url = c.get("name"), c.get("url")
+            d.enabled = c.get("enabled", True) if c else None
+        elif d.source == "colorme":
             c = cm.get(d.shop_id) or {}
             d.group = "colorme"
             d.configured_name, d.url = c.get("name"), c.get("url")
@@ -267,7 +291,7 @@ class DebugGroups(BaseModel):
 def debug_groups(
     method: str | None = Query(None, max_length=32),
     q: str | None = Query(None, max_length=100),
-    source: Literal["colorme", "yahoo"] | None = None,
+    source: Literal["colorme", "shopify", "yahoo"] | None = None,
     min_offers: int = Query(2, ge=1, le=100),
     page: int = Query(1, ge=1, le=10000),
 ) -> DebugGroups:
@@ -363,7 +387,8 @@ class DebugShopItems(BaseModel):
 LIST_SQL = """
 SELECT r.product_id, r.name, r.brand_name, p.master_brand,
        p.product->'own_category'->>'id', p.product->'own_category'->>'matched_by',
-       coalesce(r.raw_json->'_colorme'->>'category_name', r.genre_name),
+       coalesce(r.raw_json->'_colorme'->>'category_name',
+                r.raw_json->'_shopify'->>'category_name', r.genre_name),
        r.price, r.in_stock, pp.publish, pp.publish_reason, r.url, r.image_url, r.fetched_at,
        count(*) OVER ()
 FROM raw_products r
@@ -503,7 +528,7 @@ def debug_no_measurements(
     status: Literal["not_found", "unknown"] | None = None,
     category: str | None = Query(None, max_length=64),
     shop: str | None = Query(None, max_length=140, description="取得元:ショップID"),
-    source: Literal["colorme", "yahoo"] | None = None,
+    source: Literal["colorme", "shopify", "yahoo"] | None = None,
     group: Literal["shop"] | None = Query(None, description="shop: ショップ順に並べる"),
     q: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1, le=10000),

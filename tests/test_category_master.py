@@ -492,3 +492,38 @@ def test_kids_are_detected():
     # 取得元・店のカテゴリ名
     assert m.is_kids(None, "ベビー、キッズ、マタニティ")
     assert m.is_kids("LOGO TEE", "KIDS")
+
+
+def test_jackets_move_to_leather_coverall_denim_coach():
+    """ジャケット・ブルゾンのうち、商品名でレザー・カバーオール・デニムを分ける（元のカテゴリには入れない）。"""
+    m = get_master()
+
+    def cat(name, genres=()):
+        c = m.classify(genre_names_leaf_to_root=list(genres), genre_ids=[], product_name=name)
+        return c.primary.id, c.ids
+
+    pid, ids = cat("【ラスト１点 (L) 】SYNTHETIC LEATHER JACKET")
+    assert pid == "leather_jacket" and "jacket" not in ids and "outer" in ids
+    assert cat("LEATHER COACH JACKET", ["ジャケット"])[0] == "leather_jacket"
+    assert cat("ホースハイド ライダースジャケット")[0] == "leather_jacket"
+    assert cat("orSlow Relax Fit Oxford Coverall")[0] == "coverall"
+    assert cat("Denim Coverall Jacket")[0] == "coverall"  # デニムのカバーオールはカバーオール
+    assert cat("3rd Type Denim Jacket")[0] == "denim_jacket"
+    assert cat("デニム", ["Gジャン"])[0] == "denim_jacket"
+    # ジャンルが Gジャン・カバーオールでも、商品名に語がなければジャケットのまま
+    assert cat("LINEN WORK JACKET", ["メンズGジャン、デニムジャケット"])[0] == "jacket"
+    assert cat("HUNTING JACKET", ["メンズカバーオール"])[0] == "jacket"
+    assert cat("LEOPARD TRUCKER JACKET", ["ジャケット"])[0] == "jacket"
+    # コーチジャケット。レザーのコーチジャケットはレザー
+    assert cat("NYLON COACH JACKET", ["ジャケット"])[0] == "coach_jacket"
+    assert cat("ナイロン コーチジャケット")[0] == "coach_jacket"
+    assert cat("COACHES JKT")[0] == "coach_jacket"
+    assert cat("COACH'S JACKET")[0] == "coach_jacket"
+    # 襟だけ革はデニム、ブレザー・シルクスエードは革にしない
+    assert cat("LEATHER COLLAR DENIM JACKET")[0] == "denim_jacket"
+    assert cat("ナイロン ブレザー ジャケット", ["ジャケット"])[0] == "jacket"
+    assert cat("SILK SUEDE SHIRTS JACKET", ["ジャケット"])[0] == "jacket"
+    assert cat("WOOL JACKET (DENIM BLUE)", ["ジャケット"])[0] == "jacket"
+    # ジャケット・ブルゾン以外は移さない
+    assert cat("HORSEHIDE CAR COAT", ["コート"])[0] == "coat"
+    assert cat("DEERSKIN VEST")[0] == "vest"

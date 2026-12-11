@@ -22,7 +22,7 @@ families:
     label: ブラック
     swatch: "#1b1b1b"
     words: [ブラック, BLACK, BLK, 黒, 墨黒, 漆黒, NOIR, NERO]
-    color_words: [クロ, スミクロ, 墨]
+    color_words: [クロ, スミクロ, 墨, SUMIKURO, LIQUORICE]
   - id: white
     name: 白
     label: ホワイト
@@ -40,7 +40,8 @@ families:
     label: グレー
     swatch: "#9b9b9b"
     words: [グレー, グレイ, GRAY, GREY, GRY, チャコール, CHARCOAL, 灰, 灰色]
-    color_words: [シルバー, SILVER, スレート, SLATE, ASH, アッシュ, ヘザー, HEATHER, スモーク, SMOKE]
+    color_words: [シルバー, SILVER, スレート, SLATE, ASH, アッシュ, ヘザー, HEATHER, スモーク, SMOKE,
+                  ZINC, GRIGIO, CARBON]  # 2026-12-11 Shopify の色名
   - id: navy
     name: 紺
     label: ネイビー
@@ -52,25 +53,27 @@ families:
     label: ブルー
     swatch: "#3d6fa8"
     words: [ブルー, BLUE, BLU, 青, インディゴ, INDIGO, サックス, SAX, ターコイズ, TURQUOISE, 藍]
-    color_words: [アオ, デニム, DENIM, ワンウォッシュ, ONE WASH, ミント, MINT, アクア, AQUA]
+    color_words: [アオ, デニム, DENIM, ワンウォッシュ, ONE WASH, ミント, MINT, アクア, AQUA, LAKE, KYANITE]
   - id: brown
     name: 茶
     label: ブラウン
     swatch: "#6b4a2f"
     words: [ブラウン, BROWN, BRN, 茶, MOCHA, チョコレート, CHOCOLATE]
-    color_words: [モカ, チョコ, テラコッタ, TERRACOTTA, COFFEE, コーヒー, カカオ, COCOA, ココア, ラスト, RUST]
+    color_words: [モカ, チョコ, テラコッタ, TERRACOTTA, COFFEE, コーヒー, カカオ, COCOA, ココア, ラスト, RUST,
+                  CACAO, HAVANA, PECAN, MARRON, OAKBARK, OAK, TOBACCO, TOBACO, HAZEL, PEAT, MUD]  # 2026-12-11 Shopify の色名
   - id: beige
     name: ベージュ
     label: ベージュ
     swatch: "#d9c4a0"
     words: [ベージュ, BEIGE, BGE, キャメル, CAMEL, グレージュ, GREIGE, トープ, TAUPE]
-    color_words: [サンド, SAND, タン, TAN, ストーン, STONE, オートミール, OATMEAL, BISCUIT, BEG, CML]
+    color_words: [サンド, SAND, タン, TAN, ストーン, STONE, オートミール, OATMEAL, BISCUIT, BEG, CML,
+                  OAT, NUDE]  # 2026-12-11 Shopify の色名
   - id: khaki
     name: カーキ・オリーブ
     label: カーキ
     swatch: "#77704a"
     words: [カーキ, KHAKI, KHK, オリーブ, OLIVE, OLV, モスグリーン]
-    color_words: [MOSS, モス]
+    color_words: [MOSS, モス, MILITARY, MUSGO, LODEN]  # 2026-12-11 Shopify の色名
   - id: green
     name: 緑
     label: グリーン
@@ -82,7 +85,7 @@ families:
     label: レッド
     swatch: "#b42a31"
     words: [レッド, RED, 赤, ボルドー, BORDEAUX, BURGUNDY, バーガンディ, ワインレッド, 臙脂]
-    color_words: [エンジ, アカ, ワイン, WINE, MAROON, マルーン, BRICK, ブリック]
+    color_words: [エンジ, アカ, ワイン, WINE, MAROON, マルーン, BRICK, ブリック, MADDER]
   - id: yellow
     name: 黄
     label: イエロー
@@ -100,7 +103,7 @@ families:
     label: パープル
     swatch: "#6d4f8e"
     words: [パープル, PURPLE, 紫, ラベンダー, LAVENDER, バイオレット, VIOLET]
-    color_words: [ムラサキ, ライラック, LILAC, PLUM, プラム, PPL]
+    color_words: [ムラサキ, ライラック, LILAC, PLUM, プラム, PPL, MULBERRY, BLACKBERRY]
   - id: orange
     name: オレンジ
     label: オレンジ

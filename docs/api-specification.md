@@ -165,3 +165,41 @@ API ではなく、公開されているページを読む（扱いは `docs/ter
 - 文字コードは EUC-JP の店が多い。
 - sitemap に商品がない店がある（INS ONLINE STORE・Auggie・VIOLA STELLA・C.E.L.STORE・FLAGS。原因は未確認）。
   カテゴリ一覧を使うので、その店でも取れる見込み（未検証）。
+
+## Shopify の店舗の products.json（2026-12-11 確認）
+
+API キーなしで公開されている店の JSON を読む（扱いは `docs/terms-of-use.md` の「Shopify の店舗」）。
+確認日: 2026-12-11。MAIDEN（store-maiden.com）で `shopify-probe` を1回（robots.txt と1ページ目の2リクエスト）。
+
+- 公式の文書: Ajax API https://shopify.dev/docs/api/ajax ・商品 https://shopify.dev/docs/api/ajax/reference/product
+  （確認日 2026-12-11。更新日の表示なし）。文書にあるのは1商品の `/{locale}/products/{handle}.js` だけで、
+  **店全体の `/products.json?limit=&page=` は公式の文書にない**（どの店でも動く公開の JSON だが、仕様は保証されない）。
+  Ajax API は「認証なし」「決まったレート制限はないが、Shopify の乱用防止の対象」と書かれている。
+- `/products.json?limit=250&page=N`: `{"products": [...]}`。1ページ250件まで。空の配列で終わり。
+  在庫切れの商品も載る（非公開の商品は載らない）。
+- 商品: `id`・`title`・`handle`（URL は `/products/<handle>`）・`body_html`・`vendor`・`product_type`・
+  `tags`（配列。古い形は「, 」区切りの文字列）・`published_at`・`created_at`・`updated_at`・`options[].name`・
+  `images[].src`（`position` 順）・`variants[]`。
+- variant: `id`・`option1`〜`option3`・`price`・`compare_at_price`（文字列の「60500.00」。円）・`available`（真偽）。
+  在庫数は出ない。1つの商品で variants は250件まで（公式文書）。税込かどうかは店の設定で、JSON からは分からない。
+- MAIDEN での実際: vendor はブランド名（ほかに区分名「USED&VINTAGE」、委託の注記つき「PH.D.(常設委託)」）。
+  `product_type` はシーズン（26AW など）。カテゴリ・性別は tags（「アウター」「トップス」「MENS」「WOMENS」）。
+  options は「サイズ」「カラー」。
+- robots.txt の既定（https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt 、
+  確認日 2026-12-11）: `/admin`・`/cart`・`/checkout`・`/account` などを禁止し、`/collections/*sort_by*` のような
+  ワイルドカードを使う。店ごとに Crawl-delay や特定のクローラーの禁止を足せる。
+  標準の `urllib.robotparser` はワイルドカードを解釈しないので、`collection/shopify/fetcher.py` の `Robots` で判定する。
+- 2026-12-10 に MAIDEN の products.json へ1回アクセスしたとき 429 が返った（2026-12-11 の下調べでは 200）。
+
+### ボットの名乗り（Web Bot Auth）と回数制限（2026-12-11 確認）
+
+- 公式: https://shopify.dev/changelog/bots-and-agents-should-identify-themselves-via-web-bot-auth ・
+  https://help.shopify.com/en/manual/promoting-marketing/seo/crawling-your-store （確認日 2026-12-11）
+- 署名も名乗りもないボットは最も厳しく制限される。Web Bot Auth（HTTP Message Signatures）で署名すると、
+  より緩い制限の対象になりうる。さらに緩い制限が必要な運用者向けに申請フォームがある。
+- Cloudflare のプログラムへの登録は不要（Cloudflare の案内は背景と署名の例として紹介されているだけ）。
+- 署名には鍵の作成と、公開鍵を自分の管理する公開 URL に置くことが必要。
+- 開発者フォーラムには「署名しても登録が有効になるまで 429 が続いた」という報告が複数ある（利用者の体験談で、公式の説明ではない）。
+  例: https://community.shopify.dev/t/third-party-web-bot-auth-request-still-receives-429-across-shopify-storefronts/38215
+- **本プロジェクトの扱い（2026-12-11 ユーザー判断）**: 個人の利用規模なので署名はしない。User-Agent で名乗り、
+  同じ店へ1秒以上あけ、429 は Retry-After を待つか止める（今の実装のまま）。全件の収集で 429 が繰り返し出たら考え直す。

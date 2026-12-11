@@ -21,6 +21,10 @@ categories:
       - {id: tailored, name: テーラードジャケット}
       - {id: mountain, name: マウンテンパーカー・シェル}
       - {id: jacket, name: ジャケット・ブルゾン}
+      - {id: leather_jacket, name: レザージャケット}
+      - {id: coverall, name: カバーオール}
+      - {id: denim_jacket, name: デニムジャケット}
+      - {id: coach_jacket, name: コーチジャケット}
       - {id: vest, name: ベスト}
       - {id: outer_other, name: その他アウター}
   - id: tops
@@ -102,6 +106,8 @@ genre_rules:
   - {category: tailored, genre: [テーラード, ブレザー, ビジネスジャケット]}
   - {category: mountain, genre: [マウンテンパーカー, レインジャケット]}
   - {category: vest, genre: [ベスト, ジレ]}
+  # Gジャン・カバーオールのジャンルには店がおおまかに入れた別のジャケットも混ざるので、ジャケットにして
+  # 商品名の語で移す（move_rules。2026-12-11）
   - {category: jacket, genre: [アウトドア用ジャケット, Gジャン]}
   - {category: outer_other, genre: ["コート、ジャケット", ポンチョ, ケープ, ムートン, 毛皮]}
   - {category: coat, genre: [コート]}
@@ -135,6 +141,26 @@ genre_rules:
   - {category: body_bag, genre: [ボディバッグ, ウエストバッグ, ウエストポーチ, "ウエスト、ヒップ", ベルトポーチ]}
   - {category: bags_other, genre: [バッグ]}
   - {category: shoes, genre: [シューズ, スニーカー, ブーツ, サンダル, 靴]}
+
+# 主カテゴリが決まったあと、商品名の語で別のカテゴリに「移す」（元のカテゴリには入れない）。
+# from の主カテゴリのときだけ当てる（コート・ベストなどは対象外）。上から順に、最初に当たったもの。
+# 2026-12-11 ユーザー決定: ジャケット・ブルゾンのうち、レザー（合皮も含む）・カバーオール・デニムを分ける。
+#   デニムのカバーオールはカバーオール。レザー・デニムのコーチジャケットはレザー・デニム。ignore は先に商品名から消す語（襟だけ革・生地のスエードなど）
+move_rules:
+  - {category: coverall, from: [jacket],
+     words: ['cover ?alls?', カバーオール, 'chore (?:coat|jacket|jkt)', "engineer'?s? (?:jacket|jkt|coat)", エンジニアジャケット]}
+  - {category: leather_jacket, from: [jacket],
+     words: ['leather', 'lether', 'horse ?hide', 'cow ?hide', 'steer ?hide', 'deer ?skin', 'lamb ?skin', 'sheep ?skin', 'goat ?skin',
+             'suede', 'nubuck', '(?<!ブ)レザー', 合皮, 本革, 牛革, 馬革, 羊革, 鹿革, 山羊革, 豚革, スエード, スウェード,
+             ホースハイド, カウハイド, ディアスキン, ラムスキン, シープスキン, ゴートスキン],
+     ignore: ['leather (?:collar|trim|patch|piping|elbow|tab|yoke|sleeves?|pocket|binding)', 'レザー(?:襟|衿|トリム|パッチ|パイピング|切り?替え)',
+              '(?:silk|cotton|nylon|poly(?:ester)?|micro|peach|rayon) suede', '(?:シルク|コットン|ナイロン|ポリエステル|ピーチ)スエード']}
+  - {category: denim_jacket, from: [jacket],
+     words: [denim, デニム, 'g ?jan', gジャン, ジージャン, 'jean jacket'],  # TRUCKER JACKET はデニムとは限らない
+     ignore: ['denim ?blue', デニムブルー]}
+  # コーチジャケット（2026-12-11 ユーザー決定）。レザー・デニムのコーチジャケットは素材のほうを優先
+  - {category: coach_jacket, from: [jacket],
+     words: ["coach(?:es|'s)? ?(?:jacket|jkt|jk|blouson)", 'コーチ ?(?:ジャケット|ブルゾン)']}
 
 # 商品名の語 → 同じグループ（within）内のカテゴリ
 keyword_rules:
@@ -226,6 +252,8 @@ no_genre:
              雑誌, 食器, マグ, タオル, クッション, ステッカー, ポスター, お香, キャンドル, 皿, 片口, 花器, 籠, 茶器]
   name_rules:
     - {category: hats, words: [bucket hat, knit cap, watch cap, beanie, ニット帽, ビーニー]}
+    # ヘアバンド・ヘッドバンド・ボンネット・キーホルダーは小物にまとめる（2026-12-11 ユーザー決定）
+    - {category: goods_other, words: ['hair ?bands?', 'head ?bands?', 'bonnet', 'key ?fobs?', 'key ?rings?', 'key ?chains?', ヘアバンド, ヘッドバンド, キーホルダー, キーリング]}
     # 服の名前に混ざらない小物の語は服より先に見る（「THERMAL … GLOVES」を Tシャツ、「CAMP CREW … SACK」をトップスにしない）
     - {category: gloves, words: ['gloves?', 'mittens?', グローブ, 手袋]}
     # 後ろに服・柄の語が続くもの（WALLET PANTS・Bandana Print・Scarf Detail Cardigan）は除く

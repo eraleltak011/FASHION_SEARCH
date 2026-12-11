@@ -173,6 +173,7 @@ def register_brands(
     *,
     min_products: int = 2,
     ignore: dict[str, tuple[str, ...]] | None = None,
+    provider: str = "colorme",
 ) -> list[str]:
     """マスタにないブランドを brand_additions に足す。
 
@@ -180,14 +181,17 @@ def register_brands(
     - 同じ店で min_products 件以上あるものだけ（【USED】のような読み違いを避ける）
     - ほかのブランド名で始まるもの（「Mossir Hive」「POLeR × FILTER017」）は足さない（商品名・別注）
     - 店舗の設定の brand_ignore（ブランドではない名前）と、本・雑誌にしかない名前は足さない
+    provider: colorme / shopify（Shopify は vendor をブランドとして読む。shopify/brands.py）
     """
     ignore = ignore or {}
+    extra = {"colorme": "_colorme", "shopify": "_shopify"}[provider]  # 固定の2つだけ
+    sql = (
+        "SELECT external_shop_id, brand_name, name, "  # noqa: S608
+        f"coalesce(raw_json->'{extra}'->>'category_name', genre_name) FROM raw_products "
+        "WHERE provider = %s AND coalesce(brand_name, '') <> ''"
+    )
     with db.connect() as conn:
-        rows = conn.execute(
-            "SELECT external_shop_id, brand_name, name, "
-            "coalesce(raw_json->'_colorme'->>'category_name', genre_name) FROM raw_products "
-            "WHERE provider = 'colorme' AND coalesce(brand_name, '') <> ''"
-        ).fetchall()
+        rows = conn.execute(sql, (provider,)).fetchall()
     spell: dict[str, Counter[str]] = defaultdict(Counter)
     per_shop: dict[str, Counter[str]] = defaultdict(Counter)
     names: dict[str, list[str]] = defaultdict(list)
@@ -222,8 +226,8 @@ def register_brands(
             readings = {r for b in spell[k] for nm in names[k] for r in _reading(nm, b)}
             cur = conn.execute(
                 "INSERT INTO brand_additions (name, aliases, source, shop_id, products) "
-                "VALUES (%s, %s, 'colorme', %s, %s) ON CONFLICT (name) DO NOTHING",
-                (display, Jsonb(sorted(others | readings)), shop, sum(spell[k].values())),
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (name) DO NOTHING",
+                (display, Jsonb(sorted(others | readings)), provider, shop, sum(spell[k].values())),
             )
             accepted.append(words)
             if cur.rowcount:

@@ -83,6 +83,7 @@ CREATE INDEX IF NOT EXISTS products_group ON products (group_id);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials            text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_materials_known      boolean NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_material_label       text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_features             text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics              text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics_known        boolean NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_colors               text[] NOT NULL DEFAULT '{}';
@@ -98,6 +99,7 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS s_measures_on_variants boolean NOT
 CREATE INDEX IF NOT EXISTS products_s_stock_sizes ON products USING gin (s_stock_sizes);
 CREATE INDEX IF NOT EXISTS products_s_color_families ON products USING gin (s_color_families);
 CREATE INDEX IF NOT EXISTS products_s_materials ON products USING gin (s_materials);
+CREATE INDEX IF NOT EXISTS products_s_features ON products USING gin (s_features);
 CREATE TABLE IF NOT EXISTS product_variants (     -- 色×サイズの在庫（products.product.variants）
     source            text NOT NULL,
     source_product_id text NOT NULL,

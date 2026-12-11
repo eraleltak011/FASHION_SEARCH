@@ -127,8 +127,11 @@ def test_search_by_blend_label(db):
             material_label={"label": "綿100", "materials": ["cotton"]})  # fmt: skip
     _insert(db, "silk", materials=[mat("silk", 100)], materials_status="found")
     _insert(db, "unread")
-    r = db.search_products(grouped=False, blend="TC")
+    r = db.search_products(grouped=False, blend=["TC"])
     assert [p.source_product_id for p in r.products] == ["tc"]
     assert r.counts == {"match": 1, "unknown": 1}
-    r = db.search_products(grouped=False, blend="TC", verdict="unknown")
+    # 複数はどれかに当たる商品
+    r = db.search_products(grouped=False, blend=["TC", "綿100"])
+    assert sorted(p.source_product_id for p in r.products) == ["c100", "tc"]
+    r = db.search_products(grouped=False, blend=["TC"], verdict="unknown")
     assert [p.source_product_id for p in r.products] == ["unread"]

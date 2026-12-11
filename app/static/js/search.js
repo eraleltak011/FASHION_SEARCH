@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, BLENDS, hitSizeSet,
+  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, FEATURES, hitSizeSet,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -40,8 +40,8 @@ const S = {
 };
 
 // ================================================================= 検索条件 ⇔ URL
-const SOURCES = ["colorme", "yahoo"];  // 取得元（既定はすべて）
-const SOURCE_NAMES = { colorme: "カラーミー", yahoo: "Yahoo!" };
+const SOURCES = ["colorme", "shopify", "yahoo"];  // 取得元（既定はすべて）
+const SOURCE_NAMES = { colorme: "カラーミー", shopify: "Shopify", yahoo: "Yahoo!" };
 // パンツのシルエット（config/silhouette.yaml で判定したタグ）
 const SILHOUETTES = { wide: "ワイド", straight: "ストレート", slim: "スリム", tapered: "テーパード" };
 
@@ -49,7 +49,7 @@ function defaultQuery() {
   return {
     // categories: 最上位カテゴリ1つ、または同じ最上位の詳細カテゴリ（複数可。どれかに当たる商品）
     q: "", gender: "men", categories: [], length: "", brands: new Set(), sources: new Set(SOURCES),
-    price_from: "", price_to: "", sale: "", material: "", blend: "", fabric: "", color: "", measures: {},
+    price_from: "", price_to: "", sale: "", material: "", blends: [], fabric: "", color: "", measures: {},
     color_families: [],  // 色の系統の id（複数可。どれかに当たる商品）
     origins: [],  // 生産国の id（複数可。どれかに当たる商品。other = 選択肢にない国）
     stock_sizes: [],  // 在庫のあるサイズ（正規化したサイズ名。複数可。どれかに在庫がある商品）
@@ -58,7 +58,7 @@ function defaultQuery() {
   };
 }
 
-function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families], silhouettes: [...q.silhouettes], origins: [...q.origins], stock_sizes: [...q.stock_sizes] }; }
+function cloneQuery(q) { return { ...q, categories: [...q.categories], brands: new Set(q.brands), sources: new Set(q.sources), measures: { ...q.measures }, color_families: [...q.color_families], blends: [...q.blends], silhouettes: [...q.silhouettes], origins: [...q.origins], stock_sizes: [...q.stock_sizes] }; }
 
 // 選んでいるカテゴリの最上位（詳細を複数選んでも最上位は1つ）
 const queryTop = (q) => topCategory(q.categories[0]);
@@ -92,9 +92,10 @@ function queryToParams(q, { forApi = false } = {}) {
     if (!q.silhouette_estimated) p.set("silhouette_estimated", "false");
   }
   if (forApi) { if (q.gender) p.set("gender", q.gender); } else if (q.gender !== "men") p.set("gender", q.gender || "all");
-  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "color", "seller_id"]) {
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) {
     if (q[k]) p.set(k, q[k]);
   }
+  if (q.blends.length) p.set("blend", q.blends.join(","));
   for (const [k, v] of Object.entries(q.measures)) if (v !== "" && v !== null) p.set(k, v);
   q.color_families.forEach((c) => p.append("color_family", c));
   if (q.origins.length) p.set("origin", q.origins.join(","));
@@ -125,7 +126,9 @@ function paramsToQuery(p) {
   q.silhouette_estimated = p.get("silhouette_estimated") !== "false";
   const g = p.get("gender");
   q.gender = g === "all" ? "" : (g === "women" ? "women" : "men");
-  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "color", "seller_id"]) q[k] = p.get(k) || "";
+  // 特徴（綿100・TC など。カンマ区切り・複数指定のどちらも読む）。知っている表示名だけ
+  q.blends = [...new Set(p.getAll("blend").flatMap((v) => v.split(",")).map((v) => v.trim()))].filter((v) => FEATURES.includes(v));
   // 色の系統: 選択肢を読めていれば知っている id だけ（読めなかったときはそのまま API に任せる）
   q.color_families = [...new Set(p.getAll("color_family"))]
     .filter((c) => /^[a-z]{1,20}$/.test(c) && (!S.colorById.size || S.colorById.has(c)));
@@ -151,7 +154,7 @@ function paramsToQuery(p) {
 }
 
 const queryKey = (q) => queryToParams(q).toString();
-const hasRefinement = (q) => Boolean(q.material || q.blend || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || q.stock_sizes.length || Object.keys(q.measures).length);
+const hasRefinement = (q) => Boolean(q.material || q.blends.length || q.fabric || q.color || q.color_families.length || q.silhouettes.length || q.origins.length || q.stock_sizes.length || Object.keys(q.measures).length);
 
 // ================================================================= カテゴリ・実寸
 function topCategory(id) {
@@ -250,9 +253,10 @@ function writeForm(q) {
   syncLengthField(top, q.length);
   renderMeasureFields(top, q.measures);
   renderStockSizeChips(top, q.stock_sizes);
-  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "seller_id", "condition"]) {
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) {
     f.elements[k].value = q[k];
   }
+  for (const box of $$('input[name="blend"]', f)) box.checked = q.blends.includes(box.value);
   for (const box of $$('input[name="color_family"]', f)) box.checked = q.color_families.includes(box.value);
   for (const box of $$('input[name="origin"]', f)) box.checked = q.origins.includes(box.value);
   for (const box of $$('input[name="silhouette"]', f)) box.checked = q.silhouettes.includes(box.value);
@@ -275,13 +279,14 @@ function readForm() {
   q.length = group === "pants" ? f.elements.pants_length.value : "";
   q.silhouettes = group === "pants" ? $$('input[name="silhouette"]', f).filter((b) => b.checked).map((b) => b.value) : [];
   q.silhouette_estimated = f.elements.silhouette_estimated.checked;
-  for (const k of ["price_from", "price_to", "sale", "material", "blend", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
+  for (const k of ["price_from", "price_to", "sale", "material", "fabric", "seller_id", "condition"]) q[k] = f.elements[k].value.trim();
+  q.blends = $$('input[name="blend"]', f).filter((b) => b.checked).map((b) => b.value);
   // 自由入力のカラー（q.color）はフォームにない。URL で来たものは条件チップから外せる
   q.color_families = $$('input[name="color_family"]', f).filter((b) => b.checked).map((b) => b.value);
   q.origins = $$('input[name="origin"]', f).filter((b) => b.checked).map((b) => b.value);
   q.stock_sizes = $$('input[name="stock_size"]', f).filter((b) => b.checked).map((b) => b.value);
   const src = $$('input[name="source"]', f).filter((b) => b.checked).map((b) => b.value);
-  q.sources = new Set(src.length ? src : SOURCES);  // 両方外したときは両方（0件にしない）
+  q.sources = new Set(src.length ? src : SOURCES);  // 全部外したときは全部（0件にしない）
   q.grouped = f.elements.grouped.checked;
   q.brands = new Set(S.draftBrands);
   q.measures = {};
@@ -319,7 +324,7 @@ function activeConditions(q) {
     if (lo || hi) add(`${label} ${lo || ""}〜${hi || ""}cm`, (x) => { delete x.measures[`${key}_min`]; delete x.measures[`${key}_max`]; });
   }
   if (q.material) add(MATERIALS[q.material] || q.material, (x) => { x.material = ""; });
-  if (q.blend) add(q.blend, (x) => { x.blend = ""; });
+  for (const b of q.blends) add(`特徴: ${b}`, (x) => { x.blends = x.blends.filter((y) => y !== b); });
   if (q.fabric) add(FABRICS[q.fabric] || q.fabric, (x) => { x.fabric = ""; });
   if (q.color) add(`カラー: ${q.color}`, (x) => { x.color = ""; });
   for (const c of q.color_families) {
@@ -941,6 +946,7 @@ function searchCard(p, bucket, verdict) {
       const q = cloneQuery(S.query);
       // 生産国は選択肢にない国なら「その他」で絞る
       if (t.kind === "origin") q.origins = [S.originById.has(t.value) ? t.value : "other"];
+      else if (t.kind === "blend") q.blends = [t.value];
       else q[t.kind] = t.value;
       applyQuery(q);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1016,8 +1022,8 @@ async function loadOptions() {
     S.stockSizes = data.stock_sizes || {};
     S.hiddenBrands = await hiddenBrands.list();
     const shopSel = $("#shop-select");
-    // 取得元ごとにまとめて並べる（カラーミーの店も選べる）
-    for (const [platform, label] of [["yahoo", "Yahoo!ショッピング"], ["colorme", "ブランド・セレクトショップ（カラーミー）"]]) {
+    // 取得元ごとにまとめて並べる（カラーミー・Shopify の店も選べる）
+    for (const [platform, label] of [["yahoo", "Yahoo!ショッピング"], ["colorme", "ブランド・セレクトショップ（カラーミー）"], ["shopify", "ブランド・セレクトショップ（Shopify）"]]) {
       const list = data.shops.filter((s) => (s.platform || "yahoo") === platform);
       if (!list.length) continue;
       shopSel.append(el("optgroup", { label }, ...list.map((s) =>
@@ -1036,7 +1042,10 @@ async function loadOptions() {
   }
   $("#category-group").disabled = !S.categories.length;
   for (const [k, v] of Object.entries(MATERIALS)) $("#material-select").append(el("option", { value: k }, v));
-  for (const v of BLENDS) $("#blend-select").append(el("option", { value: v }, v));
+  // 特徴（素材の組み合わせ）は生産国と同じチェックボックス（複数はどれか）
+  $("#blend-chips").replaceChildren(...FEATURES.map((v) => el("label", { class: "check-item" },
+    el("input", { type: "checkbox", name: "blend", value: v }), el("span", {}, v))));
+  $("#blend-field").hidden = !FEATURES.length;
   for (const [k, v] of Object.entries(FABRICS)) $("#fabric-select").append(el("option", { value: k }, v));
 }
 

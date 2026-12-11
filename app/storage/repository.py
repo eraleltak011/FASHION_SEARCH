@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 
+from app.fabric_features import feature_labels
 from app.models.product import Product
 from app.origin import OTHER, load_origins
 from app.palette import palette
@@ -110,7 +111,7 @@ def _measures_of(a: str) -> str:
 
 def _refinement_checks(
     *, material: str | None, fabric: str | None, color: str | None,
-    blend: str | None = None,
+    blend: list[str] | None = None,
     color_families: list[str] | None = None,
     silhouettes: list[str] | None = None, silhouette_estimated: bool = True,
     origins: list[str] | None = None,
@@ -127,11 +128,31 @@ def _refinement_checks(
     if material:
         checks.append(_Check("%s = ANY(p.s_materials)", "p.s_materials_known", [material]))
     if blend:
-        # 素材の組み合わせ（綿100・TC など。config/material_labels.yaml）。素材が読めている商品は
-        # 表示名が違う・ない → 不一致、素材が読めていない商品は判定不可
-        checks.append(
-            _Check("p.s_material_label IS NOT DISTINCT FROM %s", "p.s_materials_known", [blend])
-        )
+        # 特徴（複数はどれか）。2種類ある:
+        # - 素材の組み合わせ（綿100・TC など。config/material_labels.yaml）: 素材が読めている商品は
+        #   表示名が違う・ない → 不一致、素材が読めていない商品は判定不可
+        # - 生地の名前（GORE-TEX など。config/fabric_features.yaml）: 書いてなければ不一致
+        values = [blend] if isinstance(blend, str) else list(blend)
+        fabric_names = set(feature_labels())
+        feats = [v for v in values if v in fabric_names]
+        labels = [v for v in values if v not in fabric_names]
+        hit_feat = "p.s_features && %s::text[]"
+        ors, margs = [], []
+        if labels:
+            ors.append("COALESCE(p.s_material_label = ANY(%s), false)")
+            margs.append(labels)
+        if feats:
+            ors.append(hit_feat)
+            margs.append(feats)
+        if labels:
+            known, kargs = (
+                ("(p.s_materials_known OR " + hit_feat + ")", [feats])
+                if feats
+                else ("p.s_materials_known", [])
+            )
+        else:
+            known, kargs = "TRUE", []
+        checks.append(_Check("(" + " OR ".join(ors) + ")", known, margs, kargs))
     if fabric:
         checks.append(_Check("%s = ANY(p.s_fabrics)", "p.s_fabrics_known", [fabric]))
     vidx: list[int] = []  # 色・系統・在庫サイズ・実寸の判定（同じバリエーションでまとめ直す）
@@ -423,7 +444,7 @@ class Repository:
         sale_kinds: list[str] | None = None,
         min_discount: int | None = None,
         material: str | None = None,
-        blend: str | None = None,
+        blend: list[str] | None = None,
         fabric: str | None = None,
         color: str | None = None,
         color_families: list[str] | None = None,
@@ -499,7 +520,7 @@ class Repository:
         if brand_or:
             where.append("(" + " OR ".join(brand_or) + ")")
         if sources:
-            # 取得元（yahoo / colorme）。どれかに当たる商品
+            # 取得元（yahoo / colorme / shopify）。どれかに当たる商品
             where.append("source = ANY(%s)")
             args.append(list(sources))
         if brand_unknown:

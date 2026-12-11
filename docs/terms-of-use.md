@@ -120,3 +120,34 @@ v3 の仕様ページは #8 を「このAPIに関する利用約款」として�
 - 頻度: 同じ店舗へは1秒以上あける。店舗ごとに並列（同時に4店舗まで）。429・5xx はやり直し、続いたらその店舗を止める。
 - 取得する範囲: カテゴリ一覧で在庫ありの商品だけ商品ページを取る（在庫切れは取らない）。
 - 保存: Yahoo! と同じく RAW・加工済みをローカルに残す（2026-12-11 から自動削除なし）。画像は URL だけで、本体は保存しない。
+
+## Shopify の店舗（2026-12-11 追加）
+
+- 確認日: 2026-12-11。確認者: Claude Code（公式ページと MAIDEN の robots.txt を取得して確認）。**法的な判断ではない。**
+- 確認したページ:
+  - Shopify 利用規約 https://www.shopify.com/legal/terms （最終更新 2026-10-20）
+  - Shopify Acceptable Use Policy https://www.shopify.com/legal/aup （更新日の表示なし）
+  - Ajax API https://shopify.dev/docs/api/ajax （更新日の表示なし）
+  - robots.txt の説明 https://help.shopify.com/en/manual/promoting-marketing/seo/editing-robots-txt
+  - 対象店舗の robots.txt（`config/shopify_shops.yaml`。MAIDEN のみ）
+
+| 問い | 結果 |
+|---|---|
+| 自動アクセスの禁止 | 利用規約 1.9 に「robot, spider, scraper, or other automated means で Services にアクセスしない」。ただし規約の「you」は Shopify のアカウント利用者（出店者・スタッフ）で、店の訪問者への適用・店のページが「Services」に入るかは書かれていない |
+| AUP | スクレイピング・自動アクセスの条項はない（出店者向け） |
+| 頻度 | Ajax API は「決まったレート制限はない。乱用防止の対象」。数値の定めはない |
+| robots.txt（MAIDEN） | `User-agent: *` と `adsbot-google` のグループだけ。`/products.json` は禁止されていない。Crawl-delay なし。ClaudeBot 向けの規則なし |
+| 店ごとの利用規約 | 未確認（店のページの HTML は読まない方針のため） |
+
+### 本プロジェクトの扱い（2026-12-11 ユーザー依頼）
+- Shopify の店舗に限って、公開の `/products.json` だけを取る（HTML は読まない）。対象は `config/shopify_shops.yaml`。
+- robots.txt に従う（ワイルドカード・Crawl-delay を解釈。ClaudeBot 向けの規則も守る）。
+- 頻度: 同じ店舗へは1秒以上（Crawl-delay があればそちら）。店舗ごとに並列（同時に4店舗まで）。
+  429 は Retry-After（なければ3分）待って続け、続いたらその店を止める（終了コード 2）。401/403 はやり直さない（終了コード 4）。
+- 保存: カラーミーと同じ（RAW・加工済みをローカルに残す。自動削除なし。画像は URL だけ）。取った JSON は
+  `data/raw/shopify/<店舗ID>/products.json.gz` に最新の1つ（Git 管理外）。
+
+### 未解決（ユーザーに確認すること）
+- 利用規約 1.9（自動アクセスの禁止）が訪問者による公開 JSON の取得に及ぶかは、規約の文面からは決められない。
+  続けるかどうかはユーザーの判断（2026-12-11 時点で未決定）。
+- products.json は公式の文書にない公開の JSON で、仕様や提供が予告なく変わることがある。

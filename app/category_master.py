@@ -60,6 +60,22 @@ class PatternRule:
     pattern: re.Pattern[str]
 
 
+@dataclass(frozen=True)
+class MoveRule:
+    """主カテゴリが from_ のとき、商品名の語で別のカテゴリに移す（move_rules）。"""
+
+    category: str
+    from_: tuple[str, ...]
+    pattern: re.Pattern[str]
+    ignore: re.Pattern[str] | None = None  # 先に商品名から消す語（襟だけ革・シルクスエードなど）
+
+    def hit(self, name: str) -> str | None:
+        if self.ignore is not None:
+            name = self.ignore.sub(" ", name)
+        m = self.pattern.search(name)
+        return m.group(0).strip() if m else None
+
+
 # 説明文のタグの並び: カンマで区切られた、性別の語だけの項目（「, WOMENS,」「メンズ, MENS,」）
 _TAG_STRIP = re.compile(r"<[^>]+>|\n")
 _DESC_GENDER_TAG = re.compile(
@@ -181,7 +197,17 @@ class CategoryMaster:
             PatternRule(r["category"], re.compile(DESC_LINE.format(_word_re(r["words"]))))
             for r in ng.get("description_rules", [])
         ]
+        self.move_rules = [
+            MoveRule(
+                r["category"],
+                tuple(r["from"]),
+                re.compile(_word_re(r["words"])),
+                re.compile(_word_re(r["ignore"])) if r.get("ignore") else None,
+            )
+            for r in doc.get("move_rules", [])
+        ]
         for r in [
+            *self.move_rules,
             *self.genre_rules,
             *self.keyword_rules,
             *self.name_fallback_rules,
@@ -334,11 +360,23 @@ class CategoryMaster:
                     matched_by = f"name_keyword:{kw} (genre:{raw})"
                     break
 
+        # 主カテゴリが決まったあと、商品名で別のカテゴリに移す（ジャケット → レザーなど）。
+        # 移したら元のカテゴリには入れない（2026-12-11 ユーザー決定）
+        moved_from: tuple[str, ...] = ()
+        for mr in self.move_rules:
+            if primary_id in mr.from_ and (kw := mr.hit(name)):
+                moved_from = mr.from_
+                primary_id = mr.category
+                matched_by = f"{matched_by} → name_move:{kw}"
+                break
+
         ids: list[str] = []
         keep_genre = genre is not None and not (
             genre[0] != primary_id and self.is_generic(genre[0])
         )
         for cid in [primary_id, *(c for c, _ in keyword_ids)] + ([genre[0]] if keep_genre else []):
+            if cid in moved_from:
+                continue
             for a in self.ancestors_and_self(cid):
                 if a not in ids:
                     ids.append(a)

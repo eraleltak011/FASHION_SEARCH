@@ -6,6 +6,8 @@
   「Rice / Size 1」のように1つの値に色とサイズが入っていれば分ける。
   「(SOLD OUT)」「[SOLD]」「完売」「L×」（末尾の×）は在庫なしの根拠にする（在庫数が残っていても）。
   「-------」のような区切りの行は読まない。
+- Shopify: hit の `_shopify`（options の名前と variants の option1〜3・available）。
+  Yahoo! の Inventories と同じ形にして読む（在庫は available だけ。個数は分からない）。
 - Yahoo!: 商品詳細（itemLookup）の Inventories。オプション名（「カラー」「サイズ」）で分ける。
   Availability = instock / outofstock だけを使う。詳細は取り直さないことがあるので、
   取得日時（variants_as_of）と一緒に持つ。
@@ -375,6 +377,30 @@ def yahoo_variants(inventories: Any) -> tuple[list[Variant], ExtractionStatus]:
     return rows, _status(rows)
 
 
+def shopify_variants(hit: dict[str, Any]) -> tuple[list[Variant], ExtractionStatus]:
+    """Shopify の hit（`_shopify`）→ (バリエーション, 状態)。
+
+    オプション名（options[].name の「サイズ」「カラー」）があるので、Yahoo! の Inventories と
+    同じ形にして読む。在庫は available（true / false）だけ。書かれていなければ不明。
+    """
+    sp = hit.get("_shopify")
+    if not isinstance(sp, dict):
+        return [], "unknown"
+    names = [str(n or "") for n in sp.get("options") or []]
+    inventories = []
+    for v in sp.get("variants") or []:
+        if not isinstance(v, dict):
+            continue
+        order = []
+        for i in range(3):
+            val = v.get(f"option{i + 1}")
+            if val and val != "Default Title" and i < len(names):
+                order.append({"Name": names[i], "Value": val})
+        avail = {True: "instock", False: "outofstock"}.get(v.get("available"), "")
+        inventories.append({"Order": order, "Availability": avail})
+    return yahoo_variants(inventories)
+
+
 def apply_variants(
     p: Product,
     hit: dict[str, Any],
@@ -388,6 +414,9 @@ def apply_variants(
     """
     if isinstance(hit.get("_colorme"), dict):
         rows, status = colorme_variants(hit)
+        as_of = fetched_at
+    elif isinstance(hit.get("_shopify"), dict):
+        rows, status = shopify_variants(hit)
         as_of = fetched_at
     elif inventories is not None:
         rows, status = yahoo_variants(inventories[0])

@@ -473,7 +473,7 @@ async function renderDebugHome() {
   const raw = Object.fromEntries(d.raw.map((r) => [r.value, r.count]));
   const covTable = el("table", { class: "debug-table" },
     el("thead", {}, el("tr", {}, el("th", {}, "取得元"), el("th", { class: "num" }, "取得"), ...cov.map(([t]) => el("th", { class: "num" }, t)))),
-    el("tbody", {}, ...d.coverage.map((c) => el("tr", {}, el("td", {}, { colorme: "カラーミー", yahoo: "Yahoo!ショッピング" }[c.source] || c.source), el("td", { class: "num" }, num(raw[c.source] || 0)),
+    el("tbody", {}, ...d.coverage.map((c) => el("tr", {}, el("td", {}, { colorme: "カラーミー", shopify: "Shopify", yahoo: "Yahoo!ショッピング" }[c.source] || c.source), el("td", { class: "num" }, num(raw[c.source] || 0)),
       ...cov.map(([, f]) => el("td", { class: "num" }, f(c)))))));
   const stat = (label, value, href) => (href
     ? el("li", {}, el("a", { href }, el("b", {}, value), el("span", {}, label)))
@@ -500,7 +500,7 @@ async function renderDebugHome() {
     el("div", { class: "debug-scroll" }, runs));
 }
 
-const SOURCE_LABEL = { colorme: "カラーミー", yahoo: "Yahoo!" };
+const SOURCE_LABEL = { colorme: "カラーミー", shopify: "Shopify", yahoo: "Yahoo!" };
 
 // 名寄せの理由（product_groups.method）
 const GROUP_METHOD = {
@@ -523,7 +523,7 @@ async function renderDebugGroups() {
   };
   const cur = params.get("method");
   const srcNow = params.get("source");
-  const srcBar = el("ul", { class: "chip-list" }, ...[[null, "取得元: すべて"], ["colorme", "カラーミーを含む"], ["yahoo", "Yahoo!を含む"]].map(([v, label]) =>
+  const srcBar = el("ul", { class: "chip-list" }, ...[[null, "取得元: すべて"], ["colorme", "カラーミーを含む"], ["shopify", "Shopifyを含む"], ["yahoo", "Yahoo!を含む"]].map(([v, label]) =>
     el("li", {}, el("a", { class: `chip ${srcNow === v ? "is-active" : ""}`, href: link({ source: v, method: null }) }, label))));
   const methods = el("ul", { class: "chip-list" },
     el("li", {}, el("a", { class: `chip ${cur ? "" : "is-active"}`, href: link({ method: null }) }, "すべて")),
@@ -655,6 +655,7 @@ async function renderDebugNoMeasure() {
 // ショップのまとまり（/api/debug/shops の group）
 const SHOP_GROUPS = [
   ["colorme", "カラーミー（設定の店: config/colorme_shops.yaml）"],
+  ["shopify", "Shopify（設定の店: config/shopify_shops.yaml）"],
   ["yahoo_registered", "Yahoo!ショッピング（店舗マスタ: config/shops.yaml）"],
   ["yahoo_other", "Yahoo!ショッピング（そのほか: キーワード検索などで取れた店）"],
   ["other", "そのほか"],
@@ -892,7 +893,11 @@ async function renderProduct(source, id) {
     addAttr("シルエット", silhouetteText(p.silhouette), "判定できませんでした");
   }
   const mats = (p.materials || []).map(formatMaterial).join("、");
-  addAttr("素材・混率", mats && p.material_label ? `${p.material_label.label}（${mats}）` : mats, "商品ページから読み取れませんでした");
+  addAttr("素材・混率", mats, "商品ページから読み取れませんでした");
+  // 特徴（綿100・TC など素材の組み合わせ）。素材とは別に（2026-12-11 ユーザー決定）
+  // 生地の名前（GORE-TEX など）は商品名・説明文に書いてあったものだけ
+  const feats = [p.material_label && p.material_label.label, ...(p.fabric_features || []).map((f) => f && f.label)].filter(Boolean);
+  if (feats.length) addAttr("特徴", feats.join("、"));
   addAttr("生地", (p.fabric_structure || []).map((x) => FABRICS[x.name] || x.name).join("、"), "商品ページから読み取れませんでした");
   addAttr("カラー", [...new Set(p.colors || [])].join("、"));
   // 生産国は商品名・説明文に記載があったときだけ（ブランドの国などから推測しない）
@@ -922,7 +927,7 @@ async function renderProduct(source, id) {
   const priceRange = offerPrices.length && Math.min(...offerPrices) !== Math.max(...offerPrices)
     ? `${yen(Math.min(...offerPrices))}〜${yen(Math.max(...offerPrices))}` : null;
   const shopLink = p.product_url && isHttps(p.product_url)
-    ? el("a", { class: "btn btn-primary btn-wide", href: p.product_url, target: "_blank", rel: "noopener noreferrer" }, p.source === "colorme" ? "ショップのサイトで見る" : `${platformOf(p.source)}で見る`, icon("external")) : null;
+    ? el("a", { class: "btn btn-primary btn-wide", href: p.product_url, target: "_blank", rel: "noopener noreferrer" }, ["colorme", "shopify"].includes(p.source) ? "ショップのサイトで見る" : `${platformOf(p.source)}で見る`, icon("external")) : null;
   // 検索一覧から来たときは、その一覧（条件・読み込み件数・スクロール位置）へ「戻る」で戻す
   let came = null;
   try { came = JSON.parse(sessionStorage.getItem("fs:came-from")); } catch { /* なし */ }

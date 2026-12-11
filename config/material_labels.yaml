@@ -18,7 +18,7 @@ rules:
     categories: [tshirt, sweat, hoodie, sweatpants]
   - label: TC
     materials: [cotton, polyester]
-    categories: [pants, shirt, jacket]
+    categories: [pants, shirt, jacket, coverall, denim_jacket, leather_jacket, coach_jacket]
   # ナイロン＋綿（カテゴリを問わない）
   - label: ナイロン混
     materials: [nylon, cotton]

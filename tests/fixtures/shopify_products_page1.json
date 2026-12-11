@@ -1,0 +1,59 @@
+{
+  "products": [
+    {
+      "id": 9001,
+      "title": "FOOBAR ''WOOL COAT'' (NAVY)",
+      "handle": "foobar-wool-coat-navy",
+      "body_html": "<p>【アイテム詳細】<br>ウールのコート。</p><p>素材: ウール100%</p><p>サイズ1: 着丈 100cm / 身幅 55cm</p>",
+      "published_at": "2026-12-01T10:00:00+09:00",
+      "created_at": "2026-11-30T09:00:00+09:00",
+      "updated_at": "2026-12-05T09:00:00+09:00",
+      "vendor": "FOOBAR",
+      "product_type": "26AW",
+      "tags": ["MENS", "WOMENS", "OUTERWEAR", "アウター", "コート", "EXAMPLE STORE"],
+      "variants": [
+        {"id": 90011, "title": "1 / NAVY", "option1": "1", "option2": "NAVY", "option3": null,
+         "price": "60500.00", "compare_at_price": "77000.00", "available": false},
+        {"id": 90012, "title": "2 / NAVY", "option1": "2", "option2": "NAVY", "option3": null,
+         "price": "60500.00", "compare_at_price": "77000.00", "available": true}
+      ],
+      "images": [
+        {"id": 2, "position": 2, "src": "https://cdn.example-shopify.test/b.jpg"},
+        {"id": 1, "position": 1, "src": "https://cdn.example-shopify.test/a.jpg"}
+      ],
+      "options": [{"name": "サイズ", "position": 1}, {"name": "カラー", "position": 2}]
+    },
+    {
+      "id": 9002,
+      "title": "FOOBAR ''COTTON SHIRT'' (WHITE)",
+      "handle": "foobar-cotton-shirt",
+      "body_html": "<p>素材: 綿100%</p>",
+      "published_at": "2026-12-02T10:00:00+09:00",
+      "created_at": "2026-12-02T09:00:00+09:00",
+      "vendor": "FOOBAR",
+      "product_type": "26AW",
+      "tags": "MENS, TOPS, トップス, シャツ",
+      "variants": [
+        {"id": 90021, "option1": "1", "option2": "WHITE", "price": "22000.00",
+         "compare_at_price": null, "available": false}
+      ],
+      "images": [],
+      "options": [{"name": "サイズ"}, {"name": "カラー"}]
+    },
+    {
+      "id": 9003,
+      "title": "OLD DENIM JACKET",
+      "handle": "old-denim-jacket",
+      "body_html": "",
+      "published_at": "2026-12-03T10:00:00+09:00",
+      "vendor": "USED&VINTAGE",
+      "product_type": "委託",
+      "tags": ["ジャケット"],
+      "variants": [
+        {"id": 90031, "option1": "Default Title", "price": "15400.00", "available": true}
+      ],
+      "images": [{"id": 3, "src": "https://cdn.example-shopify.test/c.jpg"}],
+      "options": [{"name": "Title"}]
+    }
+  ]
+}

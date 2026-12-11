@@ -1,0 +1,40 @@
+# 生地の名前（機能素材のブランド）の「特徴」。2026-12-11 ユーザー決定。
+# 素材の組み合わせ（config/material_labels.yaml の 綿100・TC など）と同じ「特徴」として、
+# カードのタグ・検索の条件に並べる。値を変えたら全件を機械加工し直す（RULE_FILES に入っている）
+#
+# 読み方: 商品名・キャッチコピー・説明文に words のどれかが書いてあれば付ける（1商品に複数付く）。
+#   英字の語は前後が英数字でないときだけ当たる。大文字・小文字・全角半角は区別しない。
+#   ignore: 先に本文から消す語（「GORE-TEX INFINIUM」を GORE-TEX にしない、など）
+#   語のすぐ後ろが比べる書き方（「ゴアテックスの2倍の透湿性」「〜より」「〜並み」）や
+#   打ち消し（「〜ではありません」「〜不使用」）のときは付けない（app/fabric_features.py の NEGATIVE_AFTER）
+# 書いていない商品は「当たらない」（判定不可にしない）。推測では付けない。
+features:
+  - label: GORE-TEX INFINIUM
+    words: ['gore[ \-‐]?tex infinium', 'infinium', インフィニアム]
+  - label: WINDSTOPPER
+    words: ['wind ?stopper', ウインドストッパー, ウィンドストッパー]
+  - label: GORE-TEX
+    words: ['gore[ \-‐]?tex', ゴアテックス, ゴア テックス, gtx]
+    ignore: ['gore[ \-‐]?tex infinium', 'infinium', 'by gore[ \-‐]?tex(?: labs| fabrics?)?']
+  - label: PERTEX
+    words: [pertex, パーテックス]
+  - label: POLARTEC
+    words: [polartec, ポーラテック]
+  - label: PRIMALOFT
+    words: ['prima ?loft', プリマロフト]
+  - label: THINSULATE
+    words: [thinsulate, シンサレート]
+  - label: SUPPLEX
+    words: [supplex, サプレックス]
+  - label: CORDURA
+    words: [cordura, 'コーデュラー?']
+  - label: VENTILE
+    words: [ventile, ベンタイル, ヴェンタイル]
+  - label: DYNEEMA
+    words: [dyneema, ダイニーマ]
+  - label: COOLMAX
+    words: ['cool ?max', クールマックス]
+  - label: SOLOTEX
+    words: [solotex, ソロテックス]
+  - label: THERMOLITE
+    words: [thermolite, サーモライト]

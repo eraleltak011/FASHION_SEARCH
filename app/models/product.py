@@ -42,6 +42,17 @@ class MaterialLabel(BaseModel):
     materials: list[str]  # 判定に使った主な生地の素材（正規化名）
 
 
+class FabricFeature(BaseModel):
+    """生地の名前の特徴（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）。2026-12-11 決定。
+
+    商品名・キャッチコピー・説明文に書いてあったものだけ。素材の組み合わせ（MaterialLabel）と
+    同じ「特徴」として画面・検索に出す。
+    """
+
+    label: str
+    evidence: Evidence
+
+
 class FabricStructure(BaseModel):
     name: str  # 正規化名: ripstop, twill, oxford, satin, jersey, french_terry, brushed_back ...
     evidence: Evidence
@@ -193,6 +204,8 @@ class Product(BaseModel):
     silhouette: Silhouette | None = None
     # 素材の組み合わせの表示名（素材・カテゴリの確定後に app/material_label.py で付ける）
     material_label: MaterialLabel | None = None
+    # 生地の名前の特徴（app/fabric_features.py。商品名・キャッチコピー・説明文の記載から）
+    fabric_features: list[FabricFeature] = Field(default_factory=list)
     shop: Shop | None = None
     product_url: str | None = None
     image_url: str | None = None

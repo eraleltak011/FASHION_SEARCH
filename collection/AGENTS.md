@@ -47,6 +47,25 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
   `brand_additions` から消す（消すのはユーザーに確認してから）
 
+## Shopify の店舗（`collection/shopify/`。カラーミーと同じ作り）
+```bash
+docker compose run --rm app python -m collection shopify-probe --url https://xxx/  # 店を足す前の下調べ（DB なし・2リクエスト）
+docker compose run --rm app python -m collection shopify --dry-run --shop sp-maiden   # 一覧だけ見て件数（DB に書かない）
+docker compose run --rm app python -m collection shopify --shop sp-maiden --limit 20  # 少しだけ取る → 加工 → 重複まとめ
+```
+- 店舗: `config/shopify_shops.yaml`。取るのは公開の `/products.json?limit=250&page=N` だけ（HTML は読まない）。
+  空のページで終わり。robots.txt（ワイルドカード・Crawl-delay・ClaudeBot 向けの規則）に従う
+- 頻度: 同じ店へ1秒以上、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、
+  続いたらその店を止める（終了コード 2。15分以上あけて再実行）。401/403 は終了コード 4（再実行しない）
+- 在庫: variants[].available（どれか1つ true で在庫あり。個数は分からないので product_sizes の quantity は空）。
+  まだ保存していない在庫切れの商品は保存しない。一覧を最後まで取れた店で、一覧に出なくなった在庫ありの商品は
+  在庫切れ（`unlisted`、raw_json._stock_update.reason = not_listed）。`--limit`・エラーで一覧が途中（`truncated`）なら何もしない
+- ブランド: `vendor`。マスタになければ `brand_additions`（source = shopify）に自動で追加。ブランドでない vendor
+  （店名・「USED&VINTAGE」）は店の `brand_ignore` に。`used_vendors` の商品は中古
+- カテゴリ: tags・product_type のうち服の種類の名前（「アウター」「コート」）。性別は MENS / WOMENS のタグ
+- 新着: published_at（なければ created_at）。取った JSON は `data/raw/shopify/<店舗ID>/products.json.gz`（最新の1つ）
+- Shopify の利用規約 1.9（自動アクセスの禁止）の扱いは未決定（`docs/terms-of-use.md`）。全件の収集・定期実行はユーザーの許可を得てから
+
 ## 商品詳細（実寸が取れなかった商品だけ。商品コード検索 API itemLookup）
 ```bash
 docker compose run --rm app python -m collection details --dry-run   # API を呼ばずに対象件数

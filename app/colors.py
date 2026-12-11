@@ -134,6 +134,26 @@ def colorme_option_colors(hit: dict[str, Any]) -> list[str]:
     return _uniq(out)
 
 
+def shopify_option_colors(hit: dict[str, Any]) -> list[str]:
+    """Shopify のバリエーションのうち、オプション名が色（カラー・Color）の値で辞書の色に当たるもの。
+    在庫のない（available = false）組み合わせの色は除く。全部なければ全部。"""
+    sp = hit.get("_shopify")
+    if not isinstance(sp, dict):
+        return []
+    names = [str(n or "") for n in sp.get("options") or []]
+    idx = [i for i, n in enumerate(names) if re.search(r"カラー|色|COLOU?R", n, re.I)]
+    variants = [v for v in sp.get("variants") or [] if isinstance(v, dict)]
+    live = [v for v in variants if v.get("available") is not False] or variants
+    cd = load_colors()
+    out: list[str] = []
+    for v in live:
+        for i in idx:
+            val = v.get(f"option{i + 1}")
+            if isinstance(val, str) and val.strip() and _scan(val, name_only=False, cd=cd):
+                out.append(re.sub(r"\s+", " ", val).strip())
+    return _uniq(out)
+
+
 def merge_colors(*groups: list[str]) -> list[str]:
     """表記の大文字・小文字の違いは同じものとしてまとめる（最初の表記を残す）。"""
     seen: set[str] = set()

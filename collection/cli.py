@@ -9,6 +9,10 @@
   colorme [--shop ID ...] [--limit N] [--dry-run] [--refetch-days N]
                             カラーミーショップの店舗の商品ページを取る
                             （config/colorme_shops.yaml。店舗ごとに並列・同じ店舗へは1秒以上あける）
+  shopify [--shop ID ...] [--limit N] [--dry-run] [--start-page N] [--reconvert]
+                            Shopify の店舗の products.json を取る（config/shopify_shops.yaml。
+                            店舗ごとに並列・同じ店舗へは1秒以上。429 で止まった店があれば
+                            終了コード 2、401/403 なら 4）
   details [--limit N] [--dry-run]  実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫）を取る
                             （商品コード検索 API。20件で1リクエスト。対象は config の details）
   review list|apply|status|summary  LLM・人の判断（summary は判断待ちを種類・理由・店舗ごとに集計）
@@ -22,6 +26,8 @@
   colorme-probe --url URL [--pages N]  カラーミーの店を足す前の下調べ（robots・一覧の取り方・
                             カテゴリ・在庫切れの印・説明文・ブランドの読み方。商品ページは既定3・
                             上限10。DB は使わず、収集中でも実行できる）
+  shopify-probe --url URL   Shopify の店を足す前の下調べ（robots.txt と products.json の1ページ目
+                            だけ。JSON が取れるか・vendor・tags・在庫。DB は使わない）
 
 終了コード: 0 正常 / 1 設定・入力の誤り・移行の途中 / 2 中断（429・5xx。resume で再開） /
            3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止）
@@ -97,6 +103,20 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
         help="この日数より前に取った商品も取り直す（読み取りを直したとき。0 で全件）",
     )
+    sp_ = sub.add_parser("shopify")
+    sp_.add_argument("--shop", nargs="*", help="店舗ID（省略時は enabled の全店舗）")
+    sp_.add_argument("--limit", type=int, help="1店舗あたりの商品の上限（一覧はそこで止める）")
+    sp_.add_argument(
+        "--dry-run", action="store_true", help="一覧（products.json）だけ見て件数（DB に書かない）"
+    )
+    sp_.add_argument(
+        "--start-page", type=int, default=1, help="このページから取る（429 で止まった続き）"
+    )
+    sp_.add_argument(
+        "--reconvert",
+        action="store_true",
+        help="取り直さずに、残した JSON から保存済みの商品を変換し直す（設定を直したとき）",
+    )
     dt = sub.add_parser("details")
     dt.add_argument("--limit", type=int, help="最大件数（既定は config の details.max_items）")
     dt.add_argument("--dry-run", action="store_true", help="API を呼ばずに対象の件数だけ")
@@ -149,13 +169,15 @@ def _parser() -> argparse.ArgumentParser:
     cp = sub.add_parser("colorme-probe")
     cp.add_argument("--url", required=True)
     cp.add_argument("--pages", type=int, default=3)
+    sp = sub.add_parser("shopify-probe")
+    sp.add_argument("--url", required=True)
     pp = sub.add_parser("probe-page-size")
     pp.add_argument("--shop", required=True)
     pp.add_argument("--sizes", default="50,100")
     return ap
 
 
-GATED = ("collect", "run", "resume", "details", "colorme", "process", "ingest-raw")
+GATED = ("collect", "run", "resume", "details", "colorme", "shopify", "process", "ingest-raw")
 
 
 def require_backup(ctx: Context, max_age_hours: float) -> dict[str, Any]:
@@ -337,6 +359,63 @@ def do_colorme(
     return out_
 
 
+def do_shopify(
+    ctx: Context,
+    shop_ids: list[str] | None,
+    limit: int | None,
+    dry_run: bool,
+    start_page: int = 1,
+    reconvert: bool = False,
+) -> tuple[int, dict]:
+    """Shopify の店舗の products.json を取り、加工・重複まとめまで（カラーミーと同じ流れ）。"""
+    from app import brand_master
+    from app.masters import load_masters
+    from collection.shopify.brands import refresh_brands, register_brands, shop_ignores
+    from collection.shopify.collector import collect as shopify_collect
+    from collection.shopify.collector import exit_code, load_shopify_config
+    from collection.shopify.collector import reconvert as shopify_reconvert
+
+    cfg = load_shopify_config()
+    shops = cfg.select(shop_ids)
+    if reconvert:  # ネットワークを使わない
+        from app.category_master import get_master
+
+        raw_dir = Path(ctx.settings.raw_dir) / "shopify"
+        m = load_masters(CONFIG_DIR)
+        results = [shopify_reconvert(ctx.db, s, m, raw_dir, get_master()) for s in shops]
+        dry_run = False
+    else:
+        results = shopify_collect(
+            ctx.db,
+            cfg,
+            shops,
+            load_masters(CONFIG_DIR),
+            limit=limit,
+            dry_run=dry_run,
+            start_page=start_page,
+        )
+    code = exit_code(results)
+    out_: dict[str, Any] = {"shops": [r.as_dict() for r in results]}
+    if code == 2:
+        out_["next"] = "429 で止まった店がある。15分以上あけて再実行する"
+    elif code == 4:
+        out_["next"] = "401/403 の店がある。再実行しない（店の公開設定を確かめる）"
+    if not dry_run:
+        keys = [k for r in results for k in r.keys]
+        out_["stored"] = len(keys)
+        ignores = shop_ignores(list(cfg.shops))
+        refreshed = refresh_brands(ctx.db, ignores, load_masters(CONFIG_DIR))
+        added = register_brands(ctx.db, load_masters(CONFIG_DIR), ignore=ignores)
+        brand_master.invalidate()
+        if added:  # 追加したブランドの表記にそろえる
+            refreshed += refresh_brands(ctx.db, ignores, load_masters(CONFIG_DIR))
+        out_["brands_refreshed"] = refreshed
+        out_["brands_added"] = added
+        out_["process"] = do_process(ctx)
+        out_["group"] = run_grouping(ctx.repo, ctx.db)
+    return code, out_
+
+
 def do_process(ctx: Context, *, force: bool = False, limit: int | None = None, keys=None) -> dict:
     proc = Processor(ctx.db, ctx.cfg)
     before = ctx.db.count_to_process(proc.version)
@@ -471,6 +550,24 @@ def colorme_probe(url: str, pages: int) -> int:
     return 0
 
 
+def shopify_probe(url: str) -> int:
+    """Shopify の店の下調べ（robots.txt と products.json の1ページ目だけ。DB なし）。"""
+    from collection.colorme.collector import load_colorme_config as _ua_config
+    from collection.shopify.probe import probe_shop
+
+    if not url.startswith("https://"):
+        out({"error": "input", "message": "--url は https:// で始まる店のURL"})
+        return 1
+    try:
+        ua = _ua_config().user_agent  # User-Agent はカラーミーと同じ設定
+    except ConfigError as e:
+        out({"error": "config", "message": str(e)})
+        return 1
+    res = probe_shop(url, user_agent=ua)
+    out(res)
+    return {"rate_limited": 2, "forbidden": 4}.get(res.get("error") or res.get("robots"), 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
@@ -478,6 +575,8 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger().setLevel(logging.WARNING)
     if args.cmd == "colorme-probe":  # DB を開かない（収集中でも動く）
         return colorme_probe(args.url, args.pages)
+    if args.cmd == "shopify-probe":  # DB を開かない
+        return shopify_probe(args.url)
     try:
         ctx = open_context()
     except ConfigError as e:
@@ -567,6 +666,12 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
         if cmd == "colorme":
             out(do_colorme(ctx, args.shop, args.limit, args.dry_run, args.refetch_days))
             return 0
+        if cmd == "shopify":
+            code, result = do_shopify(
+                ctx, args.shop, args.limit, args.dry_run, args.start_page, args.reconvert
+            )
+            out(result)
+            return code
         if cmd == "details":
             code, result = do_details(ctx, args.limit)
             out(result)

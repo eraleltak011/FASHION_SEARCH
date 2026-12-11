@@ -53,6 +53,7 @@ docker compose run --rm app python -m collection maintenance # 保持期限の�
 - API は1件ずつ直列、間隔は最低3秒。1条件 1,000 件の上限を超えたら、カテゴリ → 価格帯 → ブランドIDの順に条件を分ける
 - RAW（`raw_products`）と加工済み（`products`・`product_processing`）を分け、変わった商品だけ加工し直す。価格・在庫だけの変更は加工せずに同期する
 - LLM がいなくても収集・加工は終わる。機械で決められなかった項目だけを `review` で判断する
+- カラーミー（`python -m collection colorme`、`config/colorme_shops.yaml`）と Shopify（`python -m collection shopify`、`config/shopify_shops.yaml`。公開の `/products.json` だけを読む）の店舗も同じ RAW・加工に入る。店を足す前は `colorme-probe` / `shopify-probe` で下調べする
 - `scripts/collect.py`・`reclassify.py`・`group_products.py`・`ingest_raw.py`・`purge.py` は互換ラッパー（`python -m collection` を呼ぶ）
 
 ## 画面

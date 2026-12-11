@@ -35,6 +35,7 @@ from app.category_master import get_master
 from app.colors import load_colors
 from app.config import MissingCredentialsError, get_settings
 from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
+from app.fabric_features import feature_labels
 from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.material_label import blend_labels
@@ -212,6 +213,7 @@ def labels_js() -> Response:
         f"export const MATERIALS = {json.dumps(MATERIAL_LABELS, ensure_ascii=False)};\n"
         f"export const FABRICS = {json.dumps(FABRIC_LABELS, ensure_ascii=False)};\n"
         f"export const BLENDS = {json.dumps(blend_labels(), ensure_ascii=False)};\n"
+        f"export const FABRIC_FEATURES = {json.dumps(feature_labels(), ensure_ascii=False)};\n"
     )
     return Response(
         body,
@@ -290,7 +292,7 @@ class BrandOption(BaseModel):
 class ShopOption(BaseModel):
     name: str
     seller_id: str
-    platform: str = "yahoo"  # yahoo / colorme（検索画面で分けて並べる）
+    platform: str = "yahoo"  # yahoo / colorme / shopify（検索画面で分けて並べる）
     count: int | None = None  # 掲載中の商品数（取れたときだけ）
 
 
@@ -349,7 +351,7 @@ def _shop_options(registered: list[dict], rows: list) -> list[ShopOption]:
     for r in sorted(rows, key=lambda r: (-(r.count or 0), r.name)):
         if r.seller_id in have or not r.count:
             continue
-        platform = "colorme" if r.seller_id.startswith("cm-") else "yahoo"
+        platform = {"cm-": "colorme", "sp-": "shopify"}.get(r.seller_id[:3], "yahoo")
         out.append(ShopOption(name=r.name, seller_id=r.seller_id, platform=platform, count=r.count))
     return out
 
@@ -533,7 +535,7 @@ def api_search(
     ] = None,
     brand_unknown: bool = False,
     source: Annotated[
-        list[Literal["yahoo", "colorme"]] | None,
+        list[Literal["yahoo", "colorme", "shopify"]] | None,
         Query(description="取得元（複数可。省略はすべて）"),
     ] = None,
     sale: Literal["price", "any"] | None = None,
@@ -547,9 +549,13 @@ def api_search(
     ] = None,
     min_discount: int | None = Query(default=None, ge=1, le=99, description="割引率の下限（%）"),
     material: str | None = Query(default=None, max_length=40),
-    blend: str | None = Query(
-        default=None, max_length=20, description="素材の組み合わせ（綿100・TC など）"
-    ),
+    blend: Annotated[
+        list[str] | None,
+        Query(
+            max_length=200,
+            description="特徴（素材の組み合わせ: 綿100・TC など。カンマ区切り・複数可。どれか）",
+        ),
+    ] = None,
     fabric: str | None = Query(default=None, max_length=40),
     color: str | None = Query(default=None, max_length=20),
     color_family: Annotated[
@@ -629,6 +635,13 @@ def api_search(
     origins = list(
         dict.fromkeys(v.strip() for raw in origin or [] for v in raw.split(",") if v.strip())
     )
+    blends = list(
+        dict.fromkeys(v.strip() for raw in blend or [] for v in raw.split(",") if v.strip())
+    )
+    allowed_blends = {*blend_labels(), *feature_labels()}
+    for v in blends:
+        if v not in allowed_blends:
+            raise HTTPException(400, f"不明な特徴です: {v[:20]}")
     allowed_origins = {o.id for o in origin_options()}
     for v in origins:
         if v not in allowed_origins:
@@ -658,7 +671,7 @@ def api_search(
             sale_kinds=list(dict.fromkeys(sale_kind or [])),
             min_discount=min_discount,
             material=material,
-            blend=blend,
+            blend=blends,
             fabric=fabric,
             color=color,
             color_families=families,

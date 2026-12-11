@@ -1,0 +1,28 @@
+# Shopify の店舗（python -m collection shopify）。Yahoo!（config/shops.yaml）・カラーミーとは別。
+# 取り方: robots.txt に従い、公開の /products.json?limit=250&page=N だけを取る（HTML は読まない）。
+#   同じ店舗へは1秒以上（robots.txt の Crawl-delay があればそちら）、店舗ごとに並列（カラーミーと同じ考え方）
+#   429 は Retry-After（なければ rate_wait_sec）待って続け、rate_retries 回を超えたらその店を止める（終了コード 2）
+#   401/403 はやり直さない（終了コード 4）。User-Agent はカラーミーと同じ（config/colorme_shops.yaml）
+# 店を足す前に: python -m collection shopify-probe --url https://xxx/（robots・JSON・vendor・tags を見る）
+# condition: 新品(new)・中古(used)。JSON からは分からないので店舗ごとに書く
+# brand_ignore: vendor のうちブランドではない名前（店名・区分名。空欄にして自動で追加しない）
+# used_vendors: この vendor の商品は中古（condition: used）にする
+# tax_excluded: true なら JSON の価格は税抜き（10% を足し、1円未満を切り捨てて税込みにする）
+settings:
+  min_interval_sec: 3.0   # 同じ店舗へのリクエストの間隔（1秒未満にはできない）
+                          # 2026-12-11: MAIDEN の全件で 1秒間隔だと5ページ目で 429 が続いた → 3秒に延ばした
+  max_parallel: 4         # 同時に取る店舗の数
+  max_list_pages: 100     # 1店舗で見る products.json のページ数の上限（250件 × 100）
+  rate_wait_sec: 180      # 429 で Retry-After がないときに待つ秒数
+  rate_retries: 2         # 429 のあと待って続ける回数（超えたらその店を止める）
+shops:
+  # MAIDEN（2026-12-11 shopify-probe）: robots.txt は User-agent: * と adsbot-google だけで
+  #   /products.json は許可・Crawl-delay なし。vendor はブランド名。product_type はシーズン（26AW など）で
+  #   カテゴリではない → tags の「アウター」「トップス」などから判定。
+  #   USED&VINTAGE は古着の区分（ブランドではない）。「PH.D.(常設委託)」は括弧を外して PH.D. と読む
+  #   価格は税抜き（2026-12-11 ユーザー確認）→ tax_excluded: true
+  #   2026-12-11 ユーザー判断: THE STORE BY MAIDENS（店のオリジナル）はブランドとして載せる。
+  #   UNION MAGAZINE（雑誌）・SPERRY TOPSIDER × COLBO（コラボ表記）はブランドにしない
+  - {id: sp-maiden, name: MAIDEN, url: "https://store-maiden.com/", condition: new,
+     brand_ignore: ["USED&VINTAGE", "UNION MAGAZINE", "SPERRY TOPSIDER × COLBO"],
+     used_vendors: ["USED&VINTAGE"], tax_excluded: true}
