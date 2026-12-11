@@ -416,11 +416,31 @@ def do_shopify(
     return code, out_
 
 
+def add_shop_brands(ctx: Context) -> list[str]:
+    """shops.yaml で add_brands: true の Yahoo! の店の、マスタにないブランドをマスタ
+    （brand_additions）に足す（2026-12-11 ユーザー判断）。加工の前に呼ぶ。API は呼ばない。"""
+    from app import brand_master
+    from app.masters import load_masters
+    from collection.colorme.brands import register_brands
+
+    shops = [s.seller_id for s in ctx.cfg.shops if s.add_brands]
+    if not shops:
+        return []
+    added = register_brands(ctx.db, load_masters(CONFIG_DIR), provider="yahoo", shops=shops)
+    brand_master.invalidate()
+    return added
+
+
 def do_process(ctx: Context, *, force: bool = False, limit: int | None = None, keys=None) -> dict:
+    # 追加したブランドがあれば加工ルールのバージョンが変わり、全件を加工し直す
+    added = add_shop_brands(ctx)
     proc = Processor(ctx.db, ctx.cfg)
     before = ctx.db.count_to_process(proc.version)
     stats = proc.run(force=force, limit=limit, keys=keys)
-    return {"targets": before, **stats.as_dict()}
+    out_ = {"targets": before, **stats.as_dict()}
+    if added:
+        out_["brands_added"] = added
+    return out_
 
 
 def storage(ctx: Context) -> dict[str, Any]:

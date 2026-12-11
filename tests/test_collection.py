@@ -692,3 +692,30 @@ def test_processed_products_are_served_by_existing_api(db, cdb, monkeypatch):
         assert res.json()["product"]["price"] == 12000
         found = c.get("/api/search", params={"q": "テストジャケット"}).json()
         assert found["total"] >= 1
+
+
+def test_add_brands_registers_only_flagged_yahoo_shops(db):
+    """add_brands: true の Yahoo! の店だけ、マスタにないブランドをマスタに足す（2026-12-11）。"""
+    from collection.colorme.brands import register_brands
+
+    assert parse_shop({"name": "A", "yahoo_seller_id": "a", "add_brands": True}, {}, {}).add_brands
+    assert not parse_shop({"name": "B", "yahoo_seller_id": "b"}, {}, {}).add_brands
+    with pytest.raises(ConfigError):
+        parse_shop({"name": "C", "yahoo_seller_id": "c", "add_brands": "yes"}, {}, {})
+
+    cdb = CollectionRepository(db)
+    rows = []
+    for i, (shop, brand) in enumerate(
+        [("shop-new", "NEWBRAND"), ("shop-new", "NEWBRAND"), ("shop-old", "OLDBRAND"),
+         ("shop-old", "OLDBRAND"), ("shop-new", "ONCE")]
+    ):  # fmt: skip
+        hit = {"code": f"y{i}", "name": f"{brand} JACKET", "brand": {"name": brand},
+               "genreCategory": {"id": 1, "name": "ジャケット"}, "seller": {"sellerId": shop}}  # fmt: skip
+        rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
+    cdb.upsert_raw("yahoo", rows)
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    try:
+        assert register_brands(cdb, m, provider="yahoo", shops=["shop-new"]) == ["NEWBRAND"]
+    finally:
+        with db.connect() as conn:
+            conn.execute("DELETE FROM brand_additions")

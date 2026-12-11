@@ -3,6 +3,8 @@
 # - yahoo_seller_id: ユーザー指定の店舗ID
 # - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
 # - brand_only_sellers: 旧設定（現在は全店舗でマスタのブランドの商品だけを保存する）
+# - add_brands: true の店は、マスタにないブランドをマスタ（brand_additions）に足して表示する
+#   （2026-12-11 ユーザー判断。これから足す店にも付ける。同じ店で2件以上ある名前だけ）
 brand_only_sellers:
 - zozo
 shops:
@@ -178,16 +180,20 @@ shops:
 - name: Here.
   yahoo_seller_id: here
   verified: null
+  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: VIARESTA
   yahoo_seller_id: viaresta
   verified: null
+  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: BLUE MARKET
   yahoo_seller_id: aoshi
   verified: null
+  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: EnoughFashions
   yahoo_seller_id: enoughfashions
   verified: null
+  add_brands: true
   focus: 2026-12-11 ユーザー追加
