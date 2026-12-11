@@ -334,3 +334,63 @@ def test_processor_reads_details_per_source_in_a_mixed_batch(db):
         rows = dict(conn.execute("SELECT source, product FROM products").fetchall())
     assert rows["colorme"]["variants_status"] == "found"
     assert rows["yahoo"]["variants_status"] == "found" and rows["yahoo"]["stock_sizes"] == ["M"]
+
+
+def test_search_conditions_hold_on_the_same_in_stock_variant(db):
+    """色×サイズの在庫が取れている商品では、色・在庫のあるサイズ・実寸の条件を、在庫のある
+    同じバリエーションで満たすときだけ一致にする（条件ごとに別のサイズ・色で一致させない）。"""
+    ev = {"snippet": "x", "source_field": "description"}
+
+    def var(color, size, stock):
+        fam = {"BLACK": ["黒"], "NAVY": ["ネイビー"]}[color]
+        return {
+            "color": color,
+            "size": size,
+            "size_alias": None,
+            "in_stock": stock,
+            "families": fam,
+        }
+
+    # M（黒・在庫あり、裾幅22）/ S（紺・在庫あり、裾幅18）/ L（黒・在庫なし、裾幅19）
+    _insert(
+        db, "a",
+        variants=[var("BLACK", "M", True), var("NAVY", "S", True), var("BLACK", "L", False)],
+        variants_status="found", stock_sizes=["S", "M"], colors=["BLACK", "NAVY"],
+        color_families=["黒", "ネイビー"],
+        measurements=[{"size": s, "size_key": s, "hem_width_cm": h, "evidence": ev}
+                      for s, h in (("S", 18), ("M", 22), ("L", 19))],
+        measurements_status="found",
+    )  # fmt: skip
+    # 在庫の表がない商品は今までどおり条件ごと（サイズ別の在庫を推測しない）
+    _insert(
+        db, "b", colors=["BLACK"], color_families=["黒"],
+        measurements=[{"size": "M", "hem_width_cm": 18, "evidence": ev}],
+        measurements_status="found",
+    )  # fmt: skip
+
+    def ids(**kw):
+        r = db.search_products(grouped=False, **kw)
+        return sorted(p.source_product_id for p in r.products), r.counts
+
+    hem20 = {"hem_width_cm": (None, 20)}
+    # 「在庫M＋裾幅20以下」: M の裾幅は22 → a は不一致。b は在庫が分からない → 判定不可
+    assert ids(stock_sizes=["M"], measures=hem20) == ([], {"match": 0, "unknown": 1})
+    assert ids(stock_sizes=["S"], measures=hem20)[0] == ["a"]
+    # 「裾幅20以下」だけ: 在庫のある S が当たる（L も19だが在庫なし）
+    assert ids(measures=hem20)[0] == ["a", "b"]
+    # 「黒＋在庫S」: S は紺だけ → 不一致。「紺＋在庫S」は一致
+    assert ids(color_families=["黒"], stock_sizes=["S"])[0] == []
+    assert ids(color_families=["ネイビー"], stock_sizes=["S"])[0] == ["a"]
+    assert ids(color="NAVY", stock_sizes=["S"])[0] == ["a"]
+    # 「黒＋裾幅20以下」: 黒で在庫のある M は22、黒の L(19) は在庫なし → a は不一致
+    assert ids(color_families=["黒"], measures=hem20)[0] == ["b"]
+
+
+def test_apply_variants_sets_size_keys_and_variant_families():
+    from app.models.product import Measurement
+
+    p = Product(source="colorme", source_product_id="x")
+    p.measurements = [Measurement(size="02"), Measurement(size="Ｆ")]
+    apply_variants(p, _cm([_v("BLACK", "2", 1)]), fetched_at=T0)
+    assert [m.size_key for m in p.measurements] == ["2", "FREE"]
+    assert p.variants[0].families == ["黒"]

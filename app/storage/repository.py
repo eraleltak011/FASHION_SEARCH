@@ -96,7 +96,9 @@ def _refinement_checks(
                 )
             )
             args.append(value)
+    vidx: list[int] = []  # 色・系統・在庫サイズ・実寸の判定（同じバリエーションでまとめ直す）
     if color:
+        vidx.append(len(checks))
         checks.append(
             (
                 "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
@@ -110,6 +112,7 @@ def _refinement_checks(
         args.append(color)
     if color_families:
         # 色の系統（複数はどれかに当たる）。系統が1つもない商品は判定不可
+        vidx.append(len(checks))
         checks.append(
             (
                 "coalesce(p.product->'color_families', '[]'::jsonb) ?| %s::text[]",
@@ -152,6 +155,7 @@ def _refinement_checks(
             # 一覧では在庫ありなのに、保存した詳細では全サイズ在庫なし（詳細が古い）→ 判定不可
             " AND jsonb_array_length(coalesce(p.product->'stock_sizes', '[]'::jsonb)) > 0"
         )
+        vidx.append(len(checks))
         checks.append(
             (
                 f"({known}) AND coalesce(p.product->'stock_sizes', '[]'::jsonb) ?| %s::text[]",
@@ -161,7 +165,10 @@ def _refinement_checks(
         args.append(list(stock_sizes))
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
     if not ranges:
-        return checks, args, "NULL::text[]", []
+        return _same_variant(
+            checks, args, vidx, color=color, color_families=color_families,
+            stock_sizes=stock_sizes, size_ok=None, range_args=[],
+        ) + ("NULL::text[]", [])  # fmt: skip
     for f, _, _ in ranges:
         if f not in MEASURE_FIELDS:
             raise ValueError(f"unknown measure: {f}")
@@ -181,12 +188,90 @@ def _refinement_checks(
     # すべてのサイズに指定の項目がそろっていれば判定できる（1つでも欠けたら判定不可）
     missing = f"EXISTS (SELECT 1 FROM {sizes} WHERE NOT ({has_all}))"  # noqa: S608
     nonempty = "jsonb_array_length(coalesce(p.product->'measurements', '[]'::jsonb)) > 0"
+    vidx.append(len(checks))
     checks.append((match_sql, f"{nonempty} AND NOT {missing}"))
     args += range_args
+    checks, args = _same_variant(
+        checks, args, vidx, color=color, color_families=color_families,
+        stock_sizes=stock_sizes, size_ok=size_ok, range_args=range_args,
+    )  # fmt: skip
     # 返すときは r.product を使う（同じ条件。引数も同じ順）
     sizes_r = sizes.replace("p.product", "r.product")
     sizes_sql = f"ARRAY(SELECT m->>'size' FROM {sizes_r} WHERE {size_ok})"  # noqa: S608
     return checks, args, sizes_sql, range_args
+
+
+_VARIANTS = "jsonb_array_elements(coalesce(p.product->'variants', '[]'::jsonb)) v"
+_MEASURES = "jsonb_array_elements(coalesce(p.product->'measurements', '[]'::jsonb)) m"
+# 実寸のサイズ（正規化済みの size_key。古いデータは表記をそのまま大文字に）
+_M_SIZE = (
+    "coalesce(m->>'size_key', upper(regexp_replace(normalize(m->>'size', NFKC), '\\s', '', 'g')))"
+)
+
+
+def _same_variant(
+    checks: list[tuple[str, str]], args: list, vidx: list[int], *, color: str | None,
+    color_families: list[str] | None, stock_sizes: list[str] | None,
+    size_ok: str | None, range_args: list,
+) -> tuple[list[tuple[str, str]], list]:  # fmt: skip
+    """色・在庫のあるサイズ・実寸の条件を「買える同じバリエーション」で満たすか。
+
+    色×サイズの在庫が取れている商品では、条件ごとに別のサイズ・色で一致するのを防ぐ
+    （「裾幅20以下」は S で、「在庫M」は M で…を一致にしない）。在庫のある（in_stock=true）
+    同じバリエーションで、選んだサイズ・色に当たり、そのサイズの実寸が範囲内なら一致。
+    在庫の表がない・色や実寸のサイズを在庫の表と突き合わせられない商品は、今までどおり
+    条件ごとの判定（商品全体からサイズ別の在庫を推測しない）。
+    """
+    use_color = bool(color or color_families)
+    if sum((use_color, bool(stock_sizes), size_ok is not None)) == 0:
+        return checks, args
+    # 突き合わせられるか（引数なしのSQL。判定できるか known にも使う）
+    ok = [
+        "coalesce(p.product->>'variants_status', 'unknown') = 'found'",
+        "jsonb_array_length(coalesce(p.product->'stock_sizes', '[]'::jsonb)) > 0",
+    ]
+    if stock_sizes or size_ok is not None:
+        ok.append(f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE v->>'size' IS NOT NULL)")  # noqa: S608
+    if use_color:
+        ok.append(f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE v->>'color' IS NOT NULL)")  # noqa: S608
+    if size_ok is not None:
+        # 実寸のサイズがすべて在庫の表のサイズに当たる（表記が食い違う商品は突き合わせない）
+        ok.append(
+            f"NOT EXISTS (SELECT 1 FROM {_MEASURES} WHERE NOT EXISTS (SELECT 1 FROM {_VARIANTS} "  # noqa: S608
+            f"WHERE {_M_SIZE} IN (v->>'size', v->>'size_alias')))"
+        )
+    applicable = "(" + " AND ".join(ok) + ")"
+    # 在庫のある同じバリエーションの条件
+    cond, cargs = ["(v->>'in_stock')::boolean IS TRUE"], []
+    if stock_sizes:
+        cond.append("(v->>'size' = ANY(%s) OR v->>'size_alias' = ANY(%s))")
+        cargs += [list(stock_sizes), list(stock_sizes)]
+    if color:
+        from app.colors import color_families as families_of
+
+        cond.append(
+            "(position(lower(%s) in lower(coalesce(v->>'color', ''))) > 0 "
+            "OR coalesce(v->'families', '[]'::jsonb) ?| %s::text[])"
+        )
+        cargs += [color, families_of([color])]
+    if color_families:
+        cond.append("coalesce(v->'families', '[]'::jsonb) ?| %s::text[]")
+        cargs.append(list(color_families))
+    if size_ok is not None:
+        cond.append(
+            f"EXISTS (SELECT 1 FROM {_MEASURES} WHERE {size_ok} "  # noqa: S608
+            f"AND {_M_SIZE} IN (v->>'size', v->>'size_alias'))"
+        )
+        cargs += range_args
+    combined = f"EXISTS (SELECT 1 FROM {_VARIANTS} WHERE " + " AND ".join(cond) + ")"  # noqa: S608
+    # 突き合わせられる商品では、色・系統・在庫サイズ・実寸の個別の判定を通し、まとめた判定
+    # だけで決める（個別の判定の SQL は残すので、引数の順は変わらない）
+    out = [
+        (f"(({applicable}) OR ({m}))", f"(({applicable}) OR ({k}))") if i in vidx else (m, k)
+        for i, (m, k) in enumerate(checks)
+    ]
+    out.append((f"(NOT {applicable}) OR {combined}", applicable))
+    return out, [*args, *cargs]
 
 
 # 保持期限なし（retention_days = 0）のときの削除の基準日時（これより古いデータはない）

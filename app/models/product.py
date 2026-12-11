@@ -38,6 +38,9 @@ class FabricStructure(BaseModel):
 
 class Measurement(BaseModel):
     size: str
+    # 正規化したサイズ（色×サイズの在庫の size と同じ書き方。「02」→「2」「F」→「FREE」）。
+    # 在庫のあるサイズと実寸を同じサイズで突き合わせるのに使う（app/variants.py が入れる）
+    size_key: str | None = None
     waist_cm: float | None = None
     rise_cm: float | None = None
     inseam_cm: float | None = None
@@ -132,6 +135,7 @@ class Variant(BaseModel):
     size: str | None = None  # 正規化したサイズ（「Size 1」「サイズ:M」「１」→「1」「M」）
     size_alias: str | None = None  # 併記の英字サイズ（「40サイズ(L)」の L）。なければ None
     in_stock: bool | None = None
+    families: list[str] = Field(default_factory=list)  # 色の系統（config/color_families.yaml）
 
 
 class Product(BaseModel):

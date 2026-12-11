@@ -97,6 +97,7 @@ app/
 ## 色×サイズの在庫（2026-12-11 追加）
 - `app/variants.py` で、カラーミーのオプション別在庫（`_colorme.variants`。SOLD OUT・末尾の×・[SOLD] 表記は在庫なし）と Yahoo! の商品詳細の `Inventories`（instock / outofstock）を読み、product JSON の `variants: [{color, size, size_alias, in_stock}]`・`stock_sizes`・`stock_colors`・`variants_status`・`variants_as_of`（Yahoo! は商品詳細の取得日時で古いことがある）に入れる。サイズは「Size 1」「１」「40サイズ(L)」などを正規化。商品全体の在庫からは推測しない（データがなければ unknown）。カラーミーのオプション別在庫が変わったら価格・在庫の同期で更新する
 - 検索: `/api/search?stock_size=S,M`（どれかに在庫があれば一致）。色×サイズの在庫がない・サイズの区別がない商品は判定不可。候補は `/api/options` の `stock_sizes`（最上位カテゴリごとに多いサイズ）。カードに「在庫 S・M・L」、商品ページに色×サイズの在庫表
+- 同じバリエーションでの判定（2026-12-11）: 色×サイズの在庫が取れている商品では、色・色の系統・在庫のあるサイズ・実寸の条件を「在庫のある同じバリエーション」で満たすときだけ一致（「裾幅20以下」は S、「在庫M」は M で一致…を防ぐ）。実寸のサイズは `size_key`（在庫の表と同じ正規化）で在庫の表と突き合わせ、突き合わせられない商品・在庫の表がない商品は条件ごとの判定のまま（`_same_variant`）
 
 ## 独自カテゴリ（2026-12-10 追加）
 - 定義: `config/category_master.yaml`（カテゴリ階層・変換ルール）。取得元のカテゴリ体系には準拠しない

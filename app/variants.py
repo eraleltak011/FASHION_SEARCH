@@ -365,6 +365,12 @@ def apply_variants(
         as_of = inventories[1]
     else:
         rows, status, as_of = [], "unknown", None
+    for v in rows:
+        v.families = color_families([v.color]) if v.color else []
+    # 実寸のサイズも同じ書き方にしておく（在庫のあるサイズの実寸で検索するため）
+    for m in p.measurements:
+        n = normalize_size(m.size)
+        m.size_key = n[0] if n else None
     p.variants, p.variants_status = rows, status
     p.variants_as_of = as_of if status != "unknown" or rows else None
     live = [v for v in rows if v.in_stock is True]
