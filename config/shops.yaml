@@ -199,3 +199,48 @@ shops:
   verified: null
   add_brands: true
   focus: 2026-12-11 ユーザー追加
+- name: "ODDBALL SKATE&SNOW"
+  yahoo_seller_id: oddball-skate-snow
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "CALIFORNIA STREET"
+  yahoo_seller_id: cs-skate
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "SNB-SHOP"
+  yahoo_seller_id: snb-shop
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "BATTLELINE"
+  yahoo_seller_id: battleline-web
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "STiTCH"
+  yahoo_seller_id: stitch-standard
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "FREEWAY"
+  yahoo_seller_id: freeway
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "OSS"
+  yahoo_seller_id: oss
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "PAJABOO"
+  yahoo_seller_id: pajaboo
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
+- name: "CRASS"
+  yahoo_seller_id: crass
+  verified: null
+  add_brands: true
+  focus: 2026-12-11 ユーザー追加
