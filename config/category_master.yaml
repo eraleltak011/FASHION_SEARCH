@@ -206,6 +206,8 @@ name_fallback:
 name_overrides:
   - {category: accessory, words: [指輪, ネックレス, ブレスレット, バングル, ピアス, '(?<!レ)イヤリング']}  # レイヤリングは除く
   - {category: eyewear, words: [サングラス, 'sunglass(?:es)?', アイウェア, eyewear]}
+  # フレグランス（香水・ルームフレグランス・フレグランスペーパー）は小物その他（2026-12-11 ユーザー決定）
+  - {category: goods_other, words: ['fragrance', フレグランス, 芳香剤, 'perfume', 香水, オードパルファン]}
 
 # キッズ（子ども服・子ども用の靴やバッグ）は載せない（2026-12-11 ユーザー決定）。取得元に関係なく、
 # 商品名・取得元のカテゴリ名・カラーミーの店のカテゴリ名のどれかに当たれば対象外（publish_reason: kids）
@@ -215,7 +217,7 @@ kids:
   ignore: ['kids love gaite']   # ブランド名（大人の靴）
 
 no_genre:
-  non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'fragrance', フレグランス, 芳香剤, 'perfume', 香水, 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
+  non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
              'tissue', 'dust ?box', 'trash ?box', 'container', 'chair', 'table', 'tablet stand', 'mouse ?pad', 'pennant',
              'dish ?towel', 'towel', 'pillow', 'cushion', 'blanket', 'coffee', 'candle', 'incense', 'stickers?', 'posters?',
              'shoe ?trees?', 'karabiner', 'carabiner', 'phone (?:case|folio)', 'smart ?phone', 'glass code', 'reel',
