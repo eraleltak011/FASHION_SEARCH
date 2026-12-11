@@ -392,3 +392,20 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 .product-palette-label { font-size: var(--fs-sm); color: var(--c-muted); margin: 0; }
 .palette-note:empty { display: none; }
 @media (pointer: coarse) { button.pal-swatch { width: 36px; height: 36px; } }
+
+/* スマホ（〜599px）の2列・3列: 素材と在庫のあるサイズを画像に重ねて出す（本文のタグ・在庫サイズは隠す） */
+.card-badges { display: none; }
+@media (max-width: 599px) {
+  .grid[data-density="2"] .card-badges, .grid[data-density="3"] .card-badges {
+    display: flex; flex-wrap: wrap; gap: 3px; position: absolute; left: 4px; right: 4px; bottom: 4px;
+    pointer-events: none;
+  }
+  .grid[data-density="2"] .card-stock, .grid[data-density="2"] .card-tags { display: none; }
+  .card-badges .badge {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 10px; line-height: 1.5; padding: 0 6px; border-radius: var(--radius-pill);
+    background: rgba(28, 30, 32, .78); color: #f4f2ec; font-weight: 600; letter-spacing: .02em;
+  }
+  .card-badges .badge-hit { background: var(--c-accent); color: var(--c-on-accent, #fff); }
+  .grid[data-density="3"] .card-badges .badge { font-size: 9px; padding: 0 4px; }
+}

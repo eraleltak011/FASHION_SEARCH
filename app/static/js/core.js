@@ -368,8 +368,9 @@ export function hitSizeSet(p, { fitSizes = [] } = {}) {
 // カードの「在庫 S・M・L」。Yahoo! の在庫（商品詳細）は取り直さないので、1日以上前なら取得日を添える。
 // 在庫のあるサイズは取得元のサイズ別在庫があるときだけ（商品全体の在庫からは推測しない）。
 // hit: 検索条件に合ったサイズ（hitSizeSet）。合ったサイズは強調し、8つを超えて省くときも残す
-function cardStock(p, hit = new Set()) {
-  if (p.variants_status !== "found") return null;
+// 在庫のあるサイズ（並び順どおり、同じ表記はまとめる）。hit: 検索条件に合ったサイズ
+function stockSizeList(p, hit = new Set()) {
+  if (p.variants_status !== "found") return [];
   const order = p.stock_sizes || [];
   const rank = (v) => { const i = order.indexOf(v.size); return i < 0 ? order.length : i; };
   const live = (p.variants || []).filter((v) => v.in_stock === true && v.size).sort((a, b) => rank(a) - rank(b));
@@ -380,6 +381,11 @@ function cardStock(p, hit = new Set()) {
     const prev = sizes.find((x) => x.label === label);
     if (prev) prev.hit ||= isHit; else sizes.push({ label, hit: isHit });
   }
+  return sizes;
+}
+
+function cardStock(p, hit = new Set()) {
+  const sizes = stockSizeList(p, hit);
   if (!sizes.length) return null;
   let shown = sizes;
   if (sizes.length > 8) {
@@ -423,6 +429,24 @@ export function paletteNode(colors, opts = {}) {
   return list;
 }
 
+// スマホの2列・3列で画像に重ねるバッジ（素材と在庫のあるサイズ）。本文の素材タグ・在庫サイズの
+// 代わりに出す（CSS で切り替え。タブレット以上と1列では出さない）
+function cardBadges(tags, sizes) {
+  const mat = tags.find((t) => t.kind === "blend" || t.kind === "material");
+  const items = [];
+  if (mat) items.push(el("span", { class: "badge badge-mat" }, mat.label));
+  if (sizes.length) {
+    const max = 4;
+    const hits = sizes.filter((x) => x.hit);
+    // 検索条件に合ったサイズがあれば、それを優先して見せる
+    const shown = hits.length ? hits.slice(0, max) : sizes.slice(0, max);
+    const rest = sizes.length - shown.length;
+    items.push(el("span", { class: "badge badge-size" + (hits.length ? " badge-hit" : "") },
+      shown.map((x) => x.label).join("・"), rest > 0 ? ` +${rest}` : null));
+  }
+  return items.length ? el("div", { class: "card-badges", "aria-hidden": "true" }, ...items) : null;
+}
+
 export function productCard(p, opts = {}) {
   const id = productKey(p);
   const href = productHref(p, opts.fitSizes);
@@ -442,6 +466,9 @@ export function productCard(p, opts = {}) {
   syncFav();
   favBtn.addEventListener("click", () => { fav.toggleItem(id); syncFav(); });
   media.append(favBtn);
+  const tags = mainTags(p);
+  const badges = cardBadges(tags, stockSizeList(p, opts.hitSizes));
+  if (badges) media.append(badges);
 
   const name = brandName(p);
   let brandNode;
@@ -457,7 +484,6 @@ export function productCard(p, opts = {}) {
   let shopText = shopName;
   if (g && g.offers > 1) shopText = `${shopName} ほか${g.offers - 1}出品`;
   if (g && g.total_offers && g.total_offers > g.offers) shopText += `（全${g.total_offers}出品）`;
-  const tags = mainTags(p);
   card.append(media, el("div", { class: "card-body" },
     el("p", { class: "card-brand" }, brandNode, p.master_brand && opts.hideBrand !== false
       ? hideBrandButton(p.master_brand, opts.onHideBrand || hideBrandOnPage, "card-hide-btn")
