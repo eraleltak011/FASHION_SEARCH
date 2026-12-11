@@ -435,3 +435,24 @@ def test_hem_circumference_is_halved():
     t = sizes("サイズ ウエスト 股下 裾周り<br>M 70 60 40<br>L 74 62 42")
     assert t["M"]["hem_width_cm"] == 20.0 and t["L"]["hem_width_cm"] == 21.0
     assert sizes("サイズ ウエスト 股下 裾幅<br>M 70 60 20")["M"]["hem_width_cm"] == 20.0
+
+
+def test_size_table_caption_before_header_and_doubled_unit():
+    """「サイズ表 / 肩幅 …」の「サイズ表」は見出しの前置き。「70cmcm」は単位の重複として読む。"""
+    t = sizes(
+        "JACKET サイズ表 / 肩幅 身幅 着丈 袖丈 "
+        "46(XXXL) 50cm前後 60.5cm前後 70cm前後 68cmcm前後 "
+        "48(XXXXL) 51.5cm前後 62cm前後 72cm前後 69cm前後 綿の説明文"
+    )
+    assert t["46"] == {"shoulder_cm": 50.0, "chest_width_cm": 60.5, "length_cm": 70.0,
+                       "sleeve_cm": 68.0}  # fmt: skip
+    assert t["48"]["sleeve_cm"] == 69.0
+    # 前置きでない未知の列名（「重量 / 肩幅 …」）は従来どおり使わない
+    assert sizes("重量 / 肩幅 身幅 着丈 袖丈 M 50cm 60cm 70cm 68cm") == {}
+
+
+def test_same_table_twice_is_read_once():
+    """説明文に同じサイズ表が2回あっても、同じ行は1回だけ。"""
+    one = "サイズ 肩幅 身幅 着丈 M 44cm 52cm 66cm L 46cm 55cm 68cm"
+    e = extract_all("x", None, f"{one}<br>素材の説明<br>{one}")
+    assert [m.size for m in e.measurements] == ["M", "L"]

@@ -120,6 +120,8 @@ def clean_text(text: str | None) -> str:
     text = text.replace("％", "%").replace("：", ":").replace("　", " ").replace("｜", "|")
     # 小数点のカンマ（「26,5cm」）は点にする。cm が続くものだけ（「4,5,6」のサイズ列は変えない）
     text = re.sub(r"(?<=\d),(?=\d\s*cm)", ".", text)
+    # 「70cmcm」（単位の重複の入力ミス）は「70cm」にする
+    text = re.sub(r"(?<=\d)\s*cm\s*cm", "cm", text, flags=re.IGNORECASE)
     return re.sub(r"[ \t]+", " ", text)
 
 
@@ -400,7 +402,9 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
         prev = re.search(
             r"([ぁ-んァ-ヶ一-龠]{2,4})\s*[/|・,、]\s*$", text[max(0, h.start() - 8) : h.start()]
         )
-        if prev and not prev.group(1).endswith(("サイズ", "表記", "寸法", "目安", "実寸")):
+        if prev and not prev.group(1).endswith(
+            ("サイズ", "表記", "寸法", "目安", "実寸", "サイズ表", "寸法表", "実寸表", "採寸表")
+        ):
             continue
         n = len(fields)
         row_re = re.compile(
@@ -589,6 +593,19 @@ def _has_duplicate_rows(ms: list[Measurement]) -> bool:
     return len(rows) != len(set(rows)) or len(sizes) != len(set(sizes))
 
 
+def _dedupe(ms: list[Measurement]) -> list[Measurement]:
+    """同じ表が説明文に2回ある（説明文と商品詳細など）と同じ行が2回読まれるので、
+    サイズも値もまったく同じ行は最初の1つだけ残す（値の違う同じサイズは残す）。"""
+    seen: set[tuple[object, ...]] = set()
+    out: list[Measurement] = []
+    for m in ms:
+        key = (m.size, *(getattr(m, f) for f in MEASURE_KEYS))
+        if key not in seen:
+            seen.add(key)
+            out.append(m)
+    return out
+
+
 def _count(ms: list[Measurement]) -> int:
     return sum(1 for m in ms for f in MEASURE_KEYS if getattr(m, f) is not None)
 
@@ -606,13 +623,13 @@ def extract_measurements(text: str, field: SourceField) -> tuple[list[Measuremen
     # 表として読めたものがあればそちらを採る
     if _has_duplicate_rows(labeled) and any(tables):
         labeled = []
-    candidates = [*tables, labeled]
+    candidates = [_dedupe(c) for c in (*tables, labeled)]
     best = max(candidates, key=_count)
     if not best:
-        best = extract_single(text, field)
+        best = _dedupe(extract_single(text, field))
     for m in best:
         _hem_from_circumference(m)
-    return best, ambiguous and best is labeled
+    return best, ambiguous and best is candidates[-1]
 
 
 def _hem_from_circumference(m: Measurement) -> None:
