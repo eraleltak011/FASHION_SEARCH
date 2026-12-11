@@ -318,7 +318,8 @@ export function priceNodes(p, { prefix = "", basis = false } = {}) {
 
 // カードのタグ: [{label, kind: "material" | "fabric" | "blend" | "origin", value}]（value は検索条件の値）
 // 素材・生地（中身）のあとに、特徴（綿100・TC などの組み合わせ）と生産国を線だけのタグで並べる
-export function mainTags(p) {
+// prefer: 検索条件で選んだ特徴（先に出す。生地の名前の3つめ以降でも出す）
+export function mainTags(p, prefer = []) {
   const tags = [];
   const mats = [...(p.materials || [])].sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
   for (const m of mats) {
@@ -335,8 +336,10 @@ export function mainTags(p) {
       title: `特徴: ${(ml.materials || []).map((m) => MATERIALS[m] || m).join("・")}` });
   }
   // 生地の名前（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）も同じ特徴のタグ。多すぎないよう2つまで
-  for (const f of (p.fabric_features || []).slice(0, 2)) {
-    if (f && f.label) tags.push({ label: f.label, kind: "blend", value: f.label, title: "特徴: 生地の名前" });
+  const feats = [...(p.fabric_features || [])].filter((f) => f && f.label);
+  feats.sort((a, b) => Number(prefer.includes(b.label)) - Number(prefer.includes(a.label)));
+  for (const f of feats.slice(0, 2)) {
+    tags.push({ label: f.label, kind: "blend", value: f.label, title: "特徴: 生地の名前" });
   }
   // 生産国（読み取れたときだけ。「日本製」のように短く）
   if (p.origin && p.origin.country) tags.push({ label: `${p.origin.label}製`, kind: "origin", value: p.origin.country });
@@ -355,6 +358,7 @@ export function brandName(p) {
 /**
  * 商品カード。
  * opts.hitSizes: 検索条件に合ったサイズ（hitSizeSet。在庫のサイズで強調する）
+ * opts.features: 検索条件で選んだ特徴（綿100・GORE-TEX など。タグ・スマホのバッジで先に出す）
  * opts.group: {offers, total_offers, shops, palette}（同じ商品のまとめ。palette は在庫のある色）/ opts.fit: 一致した実寸の文 / opts.fitSizes
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
  * opts.onTag: 素材・生地のタグを押したときの処理（{label, kind, value} を受け取る。なければただの文字）
@@ -437,7 +441,7 @@ export function paletteNode(colors, opts = {}) {
   return list;
 }
 
-// スマホの2列・3列で画像に重ねるバッジ（素材と在庫のあるサイズ）。本文の素材タグ・在庫サイズの
+// スマホの2列・3列で画像に重ねるバッジ（下: 素材と在庫のあるサイズ）。本文の素材タグ・在庫サイズの
 // 代わりに出す（CSS で切り替え。タブレット以上と1列では出さない）
 function cardBadges(tags, sizes) {
   const mat = tags.find((t) => t.kind === "material");
@@ -464,7 +468,15 @@ export function productCard(p, opts = {}) {
   const flags = [...(opts.flags || [])];
   if (p.condition === "used") flags.push("中古");
   if (p.availability && p.availability.item_in_stock === false) flags.push("在庫なし");
-  if (flags.length) media.append(el("span", { class: "card-flags" }, ...flags.map((f) => el("span", { class: "flag" }, f))));
+  // スマホの2列・3列では、特徴（綿100・GORE-TEX など）を1つ左上の印と並べて出す（CSS で切り替え）。
+  // 検索条件で選んだ特徴を優先（なければ 綿100・TC → 生地の名前の順）
+  const tags = mainTags(p, opts.features || []);
+  const prefer = opts.features || [];
+  const feat = tags.find((t) => t.kind === "blend" && prefer.includes(t.value)) || tags.find((t) => t.kind === "blend");
+  const featBadge = feat ? el("span", { class: "flag flag-feat", "aria-hidden": "true" }, feat.label) : null;
+  if (flags.length || featBadge) {
+    media.append(el("span", { class: "card-flags" }, ...flags.map((f) => el("span", { class: "flag" }, f)), featBadge));
+  }
   const favBtn = el("button", { type: "button", class: "fav-btn" }, icon("heart"));
   const syncFav = () => {
     const on = fav.hasItem(id);
@@ -474,7 +486,6 @@ export function productCard(p, opts = {}) {
   syncFav();
   favBtn.addEventListener("click", () => { fav.toggleItem(id); syncFav(); });
   media.append(favBtn);
-  const tags = mainTags(p);
   const badges = cardBadges(tags, stockSizeList(p, opts.hitSizes));
   if (badges) media.append(badges);
 

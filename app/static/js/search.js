@@ -940,6 +940,7 @@ function searchCard(p, bucket, verdict) {
       ? new Set(bucket.hits[productKey(p)])
       : hitSizeSet(p, { fitSizes: sizes || [] }),
     flags: verdict === "unknown" ? ["判定不可"] : [],
+    features: S.query.blends,
     onHideBrand: (name) => hideBrand(name),
     // 素材・生地のタグ（コットン・リップストップなど）を押すと、その条件で絞り込む
     onTag: (t) => {
