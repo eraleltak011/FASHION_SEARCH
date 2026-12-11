@@ -663,6 +663,10 @@ async function renderProduct(source, id) {
 
   const offers = data.offers.length > 1 ? data.offers : [];
   const cheapest = offers.length ? Math.min(...offers.map((o) => o.product.price ?? Infinity)) : null;
+  // まとめた出品（色違いを含む）の価格が違うときは幅を出す
+  const offerPrices = offers.map((o) => o.product.price).filter((v) => typeof v === "number");
+  const priceRange = offerPrices.length && Math.min(...offerPrices) !== Math.max(...offerPrices)
+    ? `${yen(Math.min(...offerPrices))}〜${yen(Math.max(...offerPrices))}` : null;
   const shopLink = p.product_url && isHttps(p.product_url)
     ? el("a", { class: "btn btn-primary btn-wide", href: p.product_url, target: "_blank", rel: "noopener noreferrer" }, p.source === "colorme" ? "ショップのサイトで見る" : `${platformOf(p.source)}で見る`, icon("external")) : null;
   // 検索一覧から来たときは、その一覧（条件・読み込み件数・スクロール位置）へ「戻る」で戻す
@@ -686,6 +690,7 @@ async function renderProduct(source, id) {
           p.master_brand ? productHideBrand(p.master_brand) : null),
         el("h1", { class: "product-name" }, p.product_name || "（商品名なし）"),
         el("p", { class: "product-price" }, priceNodes(p, { basis: true })),
+        priceRange ? el("p", { class: "hint" }, `色・出品によって ${priceRange}（下の「取扱ショップと価格」）`) : null,
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,
         s && s.kind === "label_only" ? el("p", { class: "hint" }, "商品名に SALE 等の表記がありますが、値引き前の価格は分かりません。") : null,
         el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${platformOf(p.source)}）`),
@@ -710,7 +715,7 @@ async function renderProduct(source, id) {
       sectionHead("Compare", `取扱ショップと価格（${offers.length}件）`),
       el("div", { class: "table-scroll" }, el("table", { class: "offer-table" },
         el("caption", {}, "同じ商品の出品（安い順）"),
-        el("thead", {}, el("tr", {}, ...["ショップ", "販売元", "価格", "在庫", "カラー", "取得", ""].map((h) => el("th", { scope: "col" }, h)))),
+        el("thead", {}, el("tr", {}, ...["ショップ", "販売元", "価格", "在庫", "カラー", "在庫サイズ", "取得", ""].map((h) => el("th", { scope: "col" }, h)))),
         el("tbody", {}, ...offers.map((o) => {
           const op = o.product;
           const st = op.availability?.item_in_stock;
@@ -720,10 +725,12 @@ async function renderProduct(source, id) {
               op.price === cheapest ? el("span", { class: "flag flag-best" }, "最安") : null),
             el("td", {}, platformOf(op.source)), el("td", {}, priceNodes(op)),
             el("td", {}, st === true ? "あり" : st === false ? "なし" : "不明"),
-            el("td", {}, (op.colors || []).slice(0, 3).join("・") || "—"), el("td", {}, fmtDate(o.fetched_at)),
+            el("td", {}, (op.colors || []).slice(0, 3).join("・") || "—"),
+            el("td", {}, op.variants_status === "found" && (op.stock_sizes || []).length ? op.stock_sizes.join("・") : "—"),
+            el("td", {}, fmtDate(o.fetched_at)),
             el("td", {}, op.product_url && isHttps(op.product_url) ? el("a", { href: op.product_url, target: "_blank", rel: "noopener noreferrer", "aria-label": `${(op.shop && op.shop.name) || "ショップ"}の商品ページ` }, icon("external")) : null));
         })))),
-      el("p", { class: "hint" }, "型番・JANコードなどから同じ商品と判定したものです。カラーやサイズ展開がショップで異なる場合があります。価格・在庫は各取得時点のもので、送料は含みません。")) : null,
+      el("p", { class: "hint" }, "型番・JANコード・商品名（色違い）などから同じ商品と判定したものです。色によって価格が違うことがあります。カラーやサイズ展開がショップで異なる場合があります。価格・在庫は各取得時点のもので、送料は含みません。")) : null,
     p.master_brand ? related : null));
   if (p.master_brand) {
     related.append(sectionHead("More from", `${p.master_brand} のほかの商品`, { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`, text: "ブランドページへ" }));
