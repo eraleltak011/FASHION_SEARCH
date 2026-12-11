@@ -119,3 +119,16 @@ def test_debug_overview_and_groups(client, db):  # noqa: F811
     d = client.get("/api/debug/groups?method=color_variant").json()
     assert d["total"] == 1 and [m["product_id"] for m in d["items"][0]["members"]] == ["g1", "g2"]
     assert client.get("/api/debug/groups?method=model").json()["total"] == 0
+
+
+def test_debug_no_measurements_source_and_shop_order(client, db):  # noqa: F811
+    for sid, src, shop in [("y1", "yahoo", "b"), ("c1", "colorme", "a"), ("y2", "yahoo", "a")]:
+        _insert(db, sid, shop=shop, measurements_status="not_found")
+        with db.connect() as conn:
+            conn.execute("UPDATE products SET source = %s WHERE source_product_id = %s", (src, sid))
+    d = client.get("/api/debug/no-measurements?source=yahoo").json()
+    assert {i["product_id"] for i in d["items"]} == {"y1", "y2"}
+    assert {s["value"]: s["count"] for s in d["sources"]} == {"yahoo": 2, "colorme": 1}
+    d = client.get("/api/debug/no-measurements?group=shop").json()
+    assert [(i["source"], i["shop_id"]) for i in d["items"]] == [
+        ("colorme", "a"), ("yahoo", "a"), ("yahoo", "b")]  # fmt: skip

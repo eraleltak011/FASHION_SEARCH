@@ -500,6 +500,8 @@ async function renderDebugHome() {
     el("div", { class: "debug-scroll" }, runs));
 }
 
+const SOURCE_LABEL = { colorme: "カラーミー", yahoo: "Yahoo!" };
+
 // 名寄せの理由（product_groups.method）
 const GROUP_METHOD = {
   single: "1出品だけ", jan: "JAN", model: "型番", name_model: "商品名の型番", color_variant: "色違い",
@@ -520,6 +522,9 @@ async function renderDebugGroups() {
     return `${location.pathname}${qs ? `?${qs}` : ""}`;
   };
   const cur = params.get("method");
+  const srcNow = params.get("source");
+  const srcBar = el("ul", { class: "chip-list" }, ...[[null, "取得元: すべて"], ["colorme", "カラーミーを含む"], ["yahoo", "Yahoo!を含む"]].map(([v, label]) =>
+    el("li", {}, el("a", { class: `chip ${srcNow === v ? "is-active" : ""}`, href: link({ source: v, method: null }) }, label))));
   const methods = el("ul", { class: "chip-list" },
     el("li", {}, el("a", { class: `chip ${cur ? "" : "is-active"}`, href: link({ method: null }) }, "すべて")),
     ...d.methods.filter((m) => m.value !== "single").map((m) => el("li", {}, el("a", { class: `chip ${cur === m.value ? "is-active" : ""}`, href: link({ method: m.value }) }, `${GROUP_METHOD[m.value] || m.value} ${num(m.count)}`))));
@@ -543,7 +548,7 @@ async function renderDebugGroups() {
     breadcrumb(["デバッグ", "/debug"], ["名寄せ"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "名寄せ（同じ商品のまとめ）")),
     el("p", { class: "hint" }, "出品が2つ以上のグループ（出品の多い順）。まとめ方がおかしいものは collection review（resolve-groups）で「別」と判断できます。"),
-    methods, form, nav(), ...groups, nav()));
+    srcBar, methods, form, nav(), ...groups, nav()));
 }
 
 // 採寸（実寸）がない掲載中の商品
@@ -567,6 +572,14 @@ async function renderDebugNoMeasure() {
   const stockNow = params.get("stock") || "in";
   const stockBar = el("ul", { class: "chip-list" }, ...[["in", "在庫あり"], ["out", "売り切れ"], ["all", "在庫: すべて"]].map(([k, v]) =>
     el("li", {}, el("a", { class: `chip ${stockNow === k ? "is-active" : ""}`, href: link({ stock: k === "in" ? null : k, category: null, shop: null }) }, v))));
+  const srcNow = params.get("source");
+  const srcBar = el("ul", { class: "chip-list" },
+    el("li", {}, el("a", { class: `chip ${srcNow ? "" : "is-active"}`, href: link({ source: null, shop: null }) }, `取得元: すべて ${num(d.sources.reduce((a, x) => a + x.count, 0))}`)),
+    ...d.sources.map((x) => el("li", {}, el("a", { class: `chip ${srcNow === x.value ? "is-active" : ""}`, href: link({ source: x.value, shop: null }) }, `${SOURCE_LABEL[x.value] || x.value} ${num(x.count)}`))));
+  const grouped = params.get("group") === "shop";
+  const groupToggle = el("label", { class: "debug-check" },
+    el("input", { type: "checkbox", checked: grouped, onchange: (e) => { location.href = link({ group: e.target.checked ? "shop" : null }); } }),
+    " ショップごとにまとめて表示");
   const q = el("input", { type: "search", class: "page-search", name: "q", value: params.get("q") || "", placeholder: "商品名・ブランドで絞る" });
   const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); location.href = link({ q: q.value.trim() }); } },
     q, el("button", { class: "btn btn-outline", type: "submit" }, "絞る"));
@@ -574,7 +587,7 @@ async function renderDebugNoMeasure() {
     d.page > 1 ? el("a", { href: link({ page: d.page - 1 }) }, "← 前") : null, " ",
     d.page < d.pages ? el("a", { href: link({ page: d.page + 1 }) }, "次 →") : null);
   const two = (a, b) => [a || "", el("br"), el("span", { class: "debug-mute" }, b || "")];
-  const rows = d.items.map((it) => el("tr", {},
+  const row = (it) => el("tr", {},
     el("td", {}, it.image_url && isHttps(it.image_url) ? el("img", { class: "debug-thumb", src: it.image_url, loading: "lazy", alt: "" }) : null),
     el("td", {}, ...two(it.name, `${it.source}:${it.product_id}`)),
     el("td", {}, it.master_brand || ""),
@@ -584,18 +597,35 @@ async function renderDebugNoMeasure() {
     el("td", { class: "num" }, typeof it.price === "number" ? yen(it.price) : ""),
     el("td", {}, it.in_stock ? "在庫あり" : el("span", { class: "debug-ng" }, "売り切れ")),
     el("td", {}, el("a", { href: `/products/${encodeURIComponent(it.source)}/${encodeURIComponent(it.product_id)}` }, "画面"), " ",
-      it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null)));
+      it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null));
   const head = ["", "商品名 / ID", "ブランド", "ショップ", "独自カテゴリ", "採寸", "価格", "在庫", ""];
+  const shopTotal = Object.fromEntries(d.shops.map((x) => [x.value, x.count]));
+  let rows;
+  if (grouped) {
+    // ショップ順に並んだ行に、ショップの見出し行をはさむ（このページに出ている分）
+    rows = [];
+    let cur = null;
+    for (const it of d.items) {
+      const key = `${it.source}:${it.shop_id}`;
+      if (key !== cur) {
+        cur = key;
+        rows.push(el("tr", { class: "debug-grouprow" }, el("th", { colspan: String(head.length) },
+          el("a", { href: link({ shop: key, group: null }) }, it.shop_name || it.shop_id || "?"),
+          el("span", { class: "debug-mute" }, ` ${SOURCE_LABEL[it.source] || it.source} ／ ${it.shop_id}${shopTotal[key] ? ` ／ 全${num(shopTotal[key])}件` : ""}`))));
+      }
+      rows.push(row(it));
+    }
+  } else rows = d.items.map(row);
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["デバッグ", "/debug"], ["採寸がない商品"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "採寸がない商品")),
     el("p", { class: "hint" }, "掲載中で、実寸を扱う商品（バッグ・靴などは除く）のうち、実寸が1つも読めていないもの。件数の内訳は在庫の条件だけで数えています。"),
-    stockBar,
+    stockBar, srcBar,
     d.statuses.length ? chips("status", d.statuses.map((s) => [s.value, `${MEASURE_STATUS[s.value] || s.value} ${num(s.count)}`])) : null,
     d.categories.length ? chips("category", d.categories.map((c) => [c.value, `${c.value} ${num(c.count)}`])) : null,
     d.shops.length ? el("details", { class: "debug-details" }, el("summary", {}, `ショップ別（上位${d.shops.length}）`),
-      chips("shop", d.shops.map((s) => [s.value, `${s.value} ${num(s.count)}`]))) : null,
-    form, nav(),
+      chips("shop", d.shops.map((s) => [s.value, `${s.name || s.value} ${num(s.count)}`]))) : null,
+    form, groupToggle, nav(),
     el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
       el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i === 6 ? "num" : null }, h)))),
       el("tbody", {}, ...rows))),

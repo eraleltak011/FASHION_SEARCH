@@ -292,6 +292,7 @@ dialog::backdrop { background: var(--c-overlay); }
 .debug-stats span { font-size: var(--fs-sm); color: var(--c-muted); }
 .debug-table tfoot th { border-top: 2px solid var(--c-line); background: none; position: static; }
 .debug-table tr.is-off td { opacity: 0.55; }
+.debug-table tr.debug-grouprow th { position: static; text-align: left; padding-top: 14px; background: var(--c-raise); }
 .debug-group { border: 1px solid var(--c-line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--c-raise); }
 .debug-group header { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
 .debug-group header p { margin: 2px 0 0; font-size: var(--fs-sm); }
