@@ -478,3 +478,165 @@ def test_goods_have_no_sizes():
     q.variants = [Variant(color="BLACK", size="M", in_stock=True)]
     drop_sizes(q)
     assert q.variants[0].size == "M"
+
+
+# ------------------------------------------------------------------ レビューの指摘（2026-12-11）
+def _ev():
+    return {"snippet": "x", "source_field": "description"}
+
+
+def _var(color, size, stock, fam=("黒",)):
+    return {"color": color, "size": size, "size_alias": None, "in_stock": stock,
+            "families": list(fam)}  # fmt: skip
+
+
+def _ms(*rows):
+    return [{"size": s, "size_key": k, "hem_width_cm": h, "evidence": _ev()} for s, k, h in rows]
+
+
+def _search(db, **kw):
+    r = db.search_products(grouped=False, **kw)
+    return sorted(p.source_product_id for p in r.products), r.counts, r.hit_sizes
+
+
+def test_hit_sizes_satisfy_every_condition_on_the_same_variant(db):
+    """強調するサイズは、在庫サイズ・色・実寸の条件を同じ在庫ありのバリエーションで満たすものだけ
+    （在庫サイズの条件と実寸の条件を別々のサイズで満たしたものを足し合わせない）。"""
+    _insert(
+        db, "a",
+        variants=[_var("BLACK", "M", True), _var("BLACK", "L", True), _var("BLACK", "S", False)],
+        variants_status="found", stock_sizes=["M", "L"], colors=["BLACK"], color_families=["黒"],
+        measurements=_ms(("S", "S", 17), ("M", "M", 18), ("L", "L", 19)),
+        measurements_status="found",
+    )  # fmt: skip
+    hem20 = {"hem_width_cm": (None, 20)}
+    ids, counts, hits = _search(db, stock_sizes=["M"], measures=hem20)
+    assert ids == ["a"] and hits == {"test:a": ["M"]}  # L も裾幅は合うが、選んだのは M
+    _, _, hits = _search(db, measures=hem20)
+    assert sorted(hits["test:a"]) == ["L", "M"]  # S も裾幅は合うが在庫なし
+    _, _, hits = _search(db, stock_sizes=["L"])
+    assert hits == {"test:a": ["L"]}
+    # 実寸の条件に合った実寸の行（「一致: M」の表示）も同じバリエーションに限る
+    r = db.search_products(grouped=False, stock_sizes=["M"], measures=hem20)
+    assert r.matched_sizes == {"test:a": ["M"]}
+
+
+def test_partial_measurements_are_unknown_not_mismatch(db):
+    """在庫のあるサイズの実寸が欠けているときは、不一致ではなく判定不可。"""
+    # S: 在庫なし 18 / M: 在庫あり 22 / L: 在庫あり 裾幅不明（行はある）
+    _insert(
+        db, "a",
+        variants=[_var("BLACK", "S", False), _var("BLACK", "M", True), _var("BLACK", "L", True)],
+        variants_status="found", stock_sizes=["M", "L"], colors=["BLACK"],
+        measurements=_ms(("S", "S", 18), ("M", "M", 22), ("L", "L", None)),
+        measurements_status="found",
+    )  # fmt: skip
+    # XL は在庫ありだが実寸の行がない
+    _insert(
+        db, "b",
+        variants=[_var("BLACK", "M", True), _var("BLACK", "XL", True)],
+        variants_status="found", stock_sizes=["M", "XL"], colors=["BLACK"],
+        measurements=_ms(("M", "M", 22)),
+        measurements_status="found",
+    )  # fmt: skip
+    # 実寸表のサイズ名が在庫の表と合わない（Size 1 / S）: 別のサイズで一致させず判定不可
+    _insert(
+        db, "c",
+        variants=[_var("BLACK", "S", True), _var("BLACK", "M", False)],
+        variants_status="found", stock_sizes=["S"], colors=["BLACK"],
+        measurements=_ms(("Size 1", "1", 18), ("Size 2", "2", 23)),
+        measurements_status="found",
+    )  # fmt: skip
+    # 在庫のあるサイズの実寸がそろっていて範囲外 → 不一致
+    _insert(
+        db, "d",
+        variants=[_var("BLACK", "S", False), _var("BLACK", "M", True)],
+        variants_status="found", stock_sizes=["M"], colors=["BLACK"],
+        measurements=_ms(("S", "S", 18), ("M", "M", 22)),
+        measurements_status="found",
+    )  # fmt: skip
+    hem20 = {"hem_width_cm": (None, 20)}
+    assert db.search_products(grouped=False, measures=hem20).counts == {"match": 0, "unknown": 3}
+    r = db.search_products(grouped=False, measures=hem20, verdict="unknown")
+    assert sorted(p.source_product_id for p in r.products) == ["a", "b", "c"]
+    # 実寸の分かる在庫ありのサイズが範囲外でも、分からないサイズがあれば判定不可のまま（d だけ不一致）
+    assert db.search_products(grouped=False, measures={"hem_width_cm": (None, 10)}).counts == {
+        "match": 0,
+        "unknown": 3,
+    }
+
+
+def test_sizeless_goods_use_color_stock(db):
+    """サイズを扱わない小物でも、色ごとの在庫で色の条件を判定する。"""
+    _insert(
+        db, "g", categories=("goods", "wallet"), own_category_ids=["goods", "wallet"],
+        variants=[_var("BLACK", None, True), _var("BROWN", None, False, fam=("ブラウン",))],
+        variants_status="found", stock_sizes=[], stock_colors=["BLACK"],
+        colors=["BLACK", "BROWN"], color_families=["黒", "ブラウン"],
+    )  # fmt: skip
+    assert _search(db, color_families=["黒"])[0] == ["g"]
+    assert _search(db, color_families=["ブラウン"])[:2] == ([], {"match": 0, "unknown": 0})
+    # サイズの条件には当たらない（判定不可にもしない）
+    assert _search(db, stock_sizes=["M"])[:2] == ([], {"match": 0, "unknown": 0})
+
+
+def test_market_sync_keeps_goods_sizeless_and_stale_rows_are_not_marked_done(db):
+    """価格・在庫だけの同期でも小物のサイズを外す。products のほうが新しくて書き換えなかった
+    ときは同期済みにしない（次の同期でもう一度確かめる）。売り切れの判定は取得日時も進める。"""
+    from app.masters import Masters
+    from collection.config import load_config
+    from collection.processors.common import Processor, raw_row_from_hit
+    from collection.repository import CollectionRepository
+
+    cdb = CollectionRepository(db)
+    m = Masters(
+        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
+    )
+    cm_hit = {"code": "7", "name": "TOY / LEATHER WALLET", "brand": {"name": "TOY"},
+              "genreCategory": None, "seller": {"sellerId": "cm-test"}, "inStock": True,
+              **_cm([_v("BLACK", "F", 1), _v("BROWN", "F", 0)])}  # fmt: skip
+    pid = raw_row_from_hit(cm_hit, T0)["product_id"]
+    cdb.upsert_raw("colorme", [raw_row_from_hit(cm_hit, T0)])
+    Processor(cdb, load_config(), masters=m).run()
+
+    def product():
+        with db.connect() as conn:
+            return conn.execute(
+                "SELECT product, in_stock FROM products WHERE source = 'colorme' "
+                "AND source_product_id = %s",
+                (pid,),
+            ).fetchone()
+
+    p, _ = product()
+    assert "goods" in p["own_category_ids"]
+    assert {v["size"] for v in p["variants"]} == {None} and p["stock_sizes"] == []
+    # 在庫だけが変わる → 価格・在庫の同期の経路でもサイズを外したまま
+    changed = {**cm_hit, **_cm([_v("BLACK", "F", 0), _v("BROWN", "F", 2)])}
+    cdb.upsert_raw("colorme", [raw_row_from_hit(changed, T0 + timedelta(hours=1))])
+    stats = Processor(cdb, load_config(), masters=m).run()
+    assert stats.market_synced == 1
+    p, _ = product()
+    assert {v["size"] for v in p["variants"]} == {None} and p["stock_sizes"] == []
+    assert p["stock_colors"] == ["BROWN"]
+
+    # products のほうが新しい → 書き換えず、同期済みにしない
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE products SET fetched_at = %s WHERE source = 'colorme' "
+            "AND source_product_id = %s",
+            (T0 + timedelta(days=30), pid),
+        )
+    newer = {**cm_hit, "price": 999}
+    cdb.upsert_raw("colorme", [raw_row_from_hit(newer, T0 + timedelta(hours=2))])
+    stats = Processor(cdb, load_config(), masters=m).run()
+    assert stats.market_synced == 0 and stats.stale_skipped == 1
+    assert cdb.rows_market_changed(Processor(cdb, load_config(), masters=m).version)
+
+    # 売り切れの判定は取得日時も進めるので、products より新しくなって同期される
+    cdb.mark_out_of_stock(
+        "colorme", [pid], T0 + timedelta(days=31), T0 + timedelta(days=31), reason="test"
+    )
+    stats = Processor(cdb, load_config(), masters=m).run()
+    assert stats.market_synced == 1 and stats.stale_skipped == 0
+    _, in_stock = product()
+    assert in_stock is False

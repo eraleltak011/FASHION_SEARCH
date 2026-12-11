@@ -357,10 +357,10 @@ export const variantSizeLabel = (v) => (v.size_alias ? `${v.size}(${v.size_alias
 // 在庫の取得日（「12/8」）
 export const monthDay = (s) => { const d = new Date(s); return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}/${d.getDate()}`; };
 
-// 検索条件に合ったサイズ（正規化したサイズ名の集合）。stockSizes: 在庫サイズの条件、
-// fitSizes: 実寸の条件に合った実寸の行のサイズ（表記のまま。実寸の size_key で在庫のサイズに合わせる）
-export function hitSizeSet(p, { stockSizes = [], fitSizes = [] } = {}) {
-  const hit = new Set(stockSizes);
+// 実寸の条件に合ったサイズ（正規化したサイズ名の集合）。fitSizes: 実寸の条件に合った実寸の行の
+// サイズ（表記のまま。実寸の size_key で在庫のサイズに合わせる）
+export function hitSizeSet(p, { fitSizes = [] } = {}) {
+  const hit = new Set();
   for (const m of p.measurements || []) if (fitSizes.includes(m.size)) hit.add(m.size_key || m.size);
   return hit;
 }

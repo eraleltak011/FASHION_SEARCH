@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -66,7 +66,46 @@ class SearchResult:
     latest: datetime | None
     groups: dict[str, dict]  # source_product_id → 同じ商品のまとめ
     counts: dict[str, int]  # {"match": 一致, "unknown": 判定不可}
-    matched_sizes: dict[str, list[str]]  # source_product_id → 実寸条件に合ったサイズ
+    matched_sizes: dict[str, list[str]]  # 「取得元:ID」→ 実寸条件に合った実寸の行のサイズ
+    # 「取得元:ID」→ 条件（在庫サイズ・色・実寸）をすべて満たす在庫ありのサイズ（正規化名）
+    hit_sizes: dict[str, list[str]] = field(default_factory=dict)
+
+
+@dataclass
+class _Check:
+    """条件1つ: 一致のSQL・判定できるかのSQLと、それぞれの引数。"""
+
+    match: str
+    known: str
+    margs: list = field(default_factory=list)
+    kargs: list = field(default_factory=list)
+
+
+@dataclass
+class _Refinement:
+    checks: list[_Check]
+    # 実寸の条件に合った実寸の行のサイズ（表記のまま。「一致: M（身幅55）」・商品ページへ）。
+    # 色×サイズの在庫と突き合わせられる商品では、条件に合う在庫ありのバリエーションのサイズだけ
+    sizes_sql: str
+    sizes_args: list
+    # 条件（在庫サイズ・色・実寸）をすべて満たす在庫ありのバリエーションのサイズ（正規化した
+    # サイズ名。カードの強調）。突き合わせられない商品は NULL
+    hits_sql: str
+    hits_args: list
+
+
+def _variants_of(a: str) -> str:
+    return (
+        f"product_variants v WHERE v.source = {a}.source "
+        f"AND v.source_product_id = {a}.source_product_id"
+    )
+
+
+def _measures_of(a: str) -> str:
+    return (
+        f"product_measurements m WHERE m.source = {a}.source "
+        f"AND m.source_product_id = {a}.source_product_id"
+    )
 
 
 def _refinement_checks(
@@ -76,134 +115,126 @@ def _refinement_checks(
     origins: list[str] | None = None,
     stock_sizes: list[str] | None = None,
     measures: dict[str, tuple[float | None, float | None]],
-) -> tuple[list[tuple[str, str]], list, str, list]:  # fmt: skip
-    """抽出情報の条件を (一致のSQL, 判定できるかのSQL) の組にする。
+) -> _Refinement:  # fmt: skip
+    """抽出情報の条件を _Check（一致のSQL・判定できるかのSQL）の並びにする。
 
     一致しない かつ 判定できる → 不一致。一致しない かつ 判定できない → 判定不可。
-    戻り値の3・4番目は「条件に合ったサイズ」を返す列のSQLと引数（実寸条件がなければ NULL）。
     商品の JSON は見ず、加工バッチが書き出した検索用の列（products.s_*）と子テーブル
     （product_variants・product_measurements）だけで判定する（app/storage/search_index.py）。
     """
-    checks: list[tuple[str, str]] = []
-    args: list = []
+    checks: list[_Check] = []
     if material:
-        checks.append(("%s = ANY(p.s_materials)", "p.s_materials_known"))
-        args.append(material)
+        checks.append(_Check("%s = ANY(p.s_materials)", "p.s_materials_known", [material]))
     if fabric:
-        checks.append(("%s = ANY(p.s_fabrics)", "p.s_fabrics_known"))
-        args.append(fabric)
+        checks.append(_Check("%s = ANY(p.s_fabrics)", "p.s_fabrics_known", [fabric]))
     vidx: list[int] = []  # 色・系統・在庫サイズ・実寸の判定（同じバリエーションでまとめ直す）
     if color:
         vidx.append(len(checks))
-        checks.append(("position(lower(%s) in p.s_color_text) > 0", "cardinality(p.s_colors) > 0"))
-        args.append(color)
+        checks.append(
+            _Check("position(lower(%s) in p.s_color_text) > 0", "cardinality(p.s_colors) > 0",
+                   [color])
+        )  # fmt: skip
     if color_families:
         # 色の系統（複数はどれかに当たる）。系統が1つもない商品は判定不可
         vidx.append(len(checks))
-        checks.append(("p.s_color_families && %s::text[]", "cardinality(p.s_color_families) > 0"))
-        args.append(list(color_families))
+        checks.append(
+            _Check("p.s_color_families && %s::text[]", "cardinality(p.s_color_families) > 0",
+                   [list(color_families)])
+        )  # fmt: skip
     if silhouettes:
         # パンツのシルエット（複数はどれかに当たる）。シルエットのない商品は判定不可。
         # 推定を含めないときは、推定のシルエットも判定不可にする（不一致にはしない）
         known = "p.s_silhouette IS NOT NULL"
         if not silhouette_estimated:
             known += " AND p.s_silhouette_estimated IS FALSE"
-        checks.append((f"({known}) AND p.s_silhouette = ANY(%s)", known))
-        args.append(list(silhouettes))
+        checks.append(_Check(f"({known}) AND p.s_silhouette = ANY(%s)", known, [list(silhouettes)]))
     if origins:
         # 生産国（複数はどれかに当たる）。other は検索のチップにない国（config/origin.yaml の
         # facet でない国）。生産国が読めていない商品は判定不可
-        ors = []
+        ors, oargs = [], []
         if named := [o for o in origins if o != OTHER]:
             ors.append("p.s_origin = ANY(%s)")
-            args.append(named)
+            oargs.append(named)
         if OTHER in origins:
             ors.append("NOT (p.s_origin = ANY(%s))")
-            args.append([c.id for c in load_origins().facets()])
+            oargs.append([c.id for c in load_origins().facets()])
         known = "p.s_origin IS NOT NULL"
-        checks.append((f"({known}) AND (" + " OR ".join(ors) + ")", known))
+        checks.append(_Check(f"({known}) AND (" + " OR ".join(ors) + ")", known, oargs))
     if stock_sizes:
         # 在庫のあるサイズ（複数はどれかに在庫があれば一致）。色×サイズの在庫が取れていて、
         # サイズの区別があり、在庫のあるサイズがある商品だけ判定できる（一覧では在庫ありなのに
         # 保存した詳細では全サイズ在庫なし＝詳細が古い商品も判定不可。商品全体の在庫から
         # サイズ別の在庫を推測しない）
         vidx.append(len(checks))
-        checks.append(("p.s_sizes_known AND p.s_stock_sizes && %s::text[]", "p.s_sizes_known"))
-        args.append(list(stock_sizes))
+        checks.append(
+            _Check("p.s_sizes_known AND p.s_stock_sizes && %s::text[]", "p.s_sizes_known",
+                   [list(stock_sizes)])
+        )  # fmt: skip
     ranges = [(f, lo, hi) for f, (lo, hi) in measures.items() if lo is not None or hi is not None]
-    if not ranges:
-        return _same_variant(
-            checks, args, vidx, color=color, color_families=color_families,
-            stock_sizes=stock_sizes, size_ok=None, range_args=[],
-        ) + ("NULL::text[]", [])  # fmt: skip
-    for f, _, _ in ranges:
-        if f not in MEASURE_FIELDS:
-            raise ValueError(f"unknown measure: {f}")
-    has_all = " AND ".join(f"m.{f} IS NOT NULL" for f, _, _ in ranges)
-    in_range, range_args = [], []
-    for f, lo, hi in ranges:
-        if lo is not None:
-            in_range.append(f"m.{f} >= %s")
-            range_args.append(lo)
-        if hi is not None:
-            in_range.append(f"m.{f} <= %s")
-            range_args.append(hi)
-    size_ok = f"{has_all} AND " + " AND ".join(in_range)
-    match_sql = f"EXISTS (SELECT 1 FROM {_MEASURES} AND {size_ok})"  # noqa: S608
-    # すべてのサイズに指定の項目がそろっていれば判定できる（1つでも欠けたら判定不可）
-    known = (
-        f"EXISTS (SELECT 1 FROM {_MEASURES}) "  # noqa: S608
-        f"AND NOT EXISTS (SELECT 1 FROM {_MEASURES} AND NOT ({has_all}))"
-    )
-    vidx.append(len(checks))
-    checks.append((match_sql, known))
-    args += range_args
-    checks, args = _same_variant(
-        checks, args, vidx, color=color, color_families=color_families,
-        stock_sizes=stock_sizes, size_ok=size_ok, range_args=range_args,
+    size_ok = has_all = None
+    range_args: list = []
+    if ranges:
+        for f, _, _ in ranges:
+            if f not in MEASURE_FIELDS:
+                raise ValueError(f"unknown measure: {f}")
+        has_all = " AND ".join(f"m.{f} IS NOT NULL" for f, _, _ in ranges)
+        in_range = []
+        for f, lo, hi in ranges:
+            if lo is not None:
+                in_range.append(f"m.{f} >= %s")
+                range_args.append(lo)
+            if hi is not None:
+                in_range.append(f"m.{f} <= %s")
+                range_args.append(hi)
+        size_ok = f"{has_all} AND " + " AND ".join(in_range)
+        # どのサイズかを問わない判定（すべてのサイズに指定の項目がそろっていれば判定できる）。
+        # 在庫の表と突き合わせられる商品では使わない（実寸の行がない在庫ありのサイズがあれば
+        # 判定不可にするため。_same_variant）
+        vidx.append(len(checks))
+        checks.append(
+            _Check(
+                f"EXISTS (SELECT 1 FROM {_measures_of('p')} AND {size_ok})",  # noqa: S608
+                f"EXISTS (SELECT 1 FROM {_measures_of('p')}) "  # noqa: S608
+                f"AND NOT EXISTS (SELECT 1 FROM {_measures_of('p')} AND NOT ({has_all}))",
+                list(range_args),
+            )
+        )
+    return _same_variant(
+        checks, vidx, color=color, color_families=color_families, stock_sizes=stock_sizes,
+        size_ok=size_ok, has_all=has_all, range_args=range_args,
     )  # fmt: skip
-    # 返すときは r の行で（同じ条件。引数も同じ順）
-    sizes_r = _MEASURES.replace("p.source", "r.source")
-    sizes_sql = f"ARRAY(SELECT m.size FROM {sizes_r} AND {size_ok})"  # noqa: S608
-    return checks, args, sizes_sql, range_args
-
-
-_VARIANTS = (
-    "product_variants v WHERE v.source = p.source AND v.source_product_id = p.source_product_id"
-)
-_MEASURES = (
-    "product_measurements m WHERE m.source = p.source AND m.source_product_id = p.source_product_id"
-)
 
 
 def _same_variant(
-    checks: list[tuple[str, str]], args: list, vidx: list[int], *, color: str | None,
+    checks: list[_Check], vidx: list[int], *, color: str | None,
     color_families: list[str] | None, stock_sizes: list[str] | None,
-    size_ok: str | None, range_args: list,
-) -> tuple[list[tuple[str, str]], list]:  # fmt: skip
-    """色・在庫のあるサイズ・実寸の条件を「買える同じバリエーション」で満たすか。
+    size_ok: str | None, has_all: str | None, range_args: list,
+) -> _Refinement:  # fmt: skip
+    """色・在庫のあるサイズ・実寸の条件を「買える同じバリエーション」で判定する。
 
     色×サイズの在庫が取れている商品では、条件ごとに別のサイズ・色で一致するのを防ぐ
-    （「裾幅20以下」は S で、「在庫M」は M で…を一致にしない）。在庫のある（in_stock=true）
-    同じバリエーションで、選んだサイズ・色に当たり、そのサイズの実寸が範囲内なら一致。
-    在庫の表がない・色や実寸のサイズを在庫の表と突き合わせられない商品は、今までどおり
-    条件ごとの判定（商品全体からサイズ別の在庫を推測しない）。
+    （「裾幅20以下」は S で、「在庫M」は M で…を一致にしない）。バリエーションごとに3値で見る:
+    - 一致: 在庫のある（in_stock=true）バリエーションで、選んだサイズ・色に当たり、
+      そのサイズの実寸がそろっていて範囲内のものがある
+    - 判定不可: 一致はないが、選んだサイズ・色に当たる在庫ありのバリエーションのうち、
+      実寸の行がない・項目が欠けているものがある（実寸表と在庫表のサイズ名が合わない場合も）
+    - 不一致: それ以外
+    在庫の表がない商品は、今までどおり条件ごとの判定（商品全体からサイズ別の在庫を推測しない）。
     """
     use_color = bool(color or color_families)
-    if size_ok is None and not use_color:
-        # 在庫のあるサイズだけなら、個別の判定のまま（在庫のあるバリエーションから作った
-        # s_stock_sizes で判定でき、結果は同じ）
-        return checks, args
-    # 突き合わせられるか（引数なしのSQL。判定できるか known にも使う）
+    none = _Refinement(checks, "NULL::text[]", [], "NULL::text[]", [])
+    if size_ok is None and not use_color and not stock_sizes:
+        return none
     ok = []
     if stock_sizes or size_ok is not None:
-        ok.append("p.s_sizes_known")
+        ok.append("{a}.s_sizes_known")
     if use_color:
-        ok.append("p.s_variant_colors")
-    if size_ok is not None:
-        ok.append("p.s_measures_on_variants")  # 実寸のサイズがすべて在庫の表のサイズに当たる
-    applicable = "(" + " AND ".join(ok) + ")"
-    # 在庫のある同じバリエーションの条件
+        ok.append("{a}.s_variant_colors")
+
+    def applicable(a: str) -> str:
+        return "(" + " AND ".join(x.format(a=a) for x in ok) + ")"
+
+    # 在庫のある同じバリエーションの条件（実寸以外）
     cond, cargs = ["v.in_stock IS TRUE"], []
     if stock_sizes:
         cond.append("(v.size = ANY(%s) OR v.size_alias = ANY(%s))")
@@ -218,21 +249,60 @@ def _same_variant(
     if color_families:
         cond.append("v.families && %s::text[]")
         cargs.append(list(color_families))
-    if size_ok is not None:
-        cond.append(
-            f"EXISTS (SELECT 1 FROM {_MEASURES} AND {size_ok} "  # noqa: S608
+    where_v = " AND ".join(cond)
+
+    def measured(a: str) -> str:  # そのバリエーションのサイズの実寸が範囲内（引数: range_args）
+        return (
+            f"EXISTS (SELECT 1 FROM {_measures_of(a)} AND {size_ok} "  # noqa: S608
             "AND m.size_key IN (v.size, v.size_alias))"
         )
-        cargs += range_args
-    combined = f"EXISTS (SELECT 1 FROM {_VARIANTS} AND " + " AND ".join(cond) + ")"  # noqa: S608
-    # 突き合わせられる商品では、色・系統・在庫サイズ・実寸の個別の判定を通し、まとめた判定
-    # だけで決める（個別の判定の SQL は残すので、引数の順は変わらない）
+
+    def hits(a: str) -> tuple[str, list]:
+        extra, eargs = ("", []) if size_ok is None else (f" AND {measured(a)}", range_args)
+        return (
+            f"CASE WHEN {applicable(a)} THEN ARRAY(SELECT DISTINCT v.size FROM {_variants_of(a)} "  # noqa: S608
+            f"AND {where_v} AND v.size IS NOT NULL{extra}) END",
+            [*cargs, *eargs],
+        )
+
+    hits_sql, hits_args = hits("r")
+    sizes_sql, sizes_args = "NULL::text[]", []
+    if size_ok is not None:
+        sizes_sql = (
+            f"ARRAY(SELECT m.size FROM {_measures_of('r')} AND {size_ok} "  # noqa: S608
+            f"AND (NOT {applicable('r')} OR EXISTS (SELECT 1 FROM {_variants_of('r')} "
+            f"AND {where_v} AND m.size_key IN (v.size, v.size_alias))))"
+        )
+        sizes_args = [*range_args, *cargs]
+    if size_ok is None and not use_color:
+        # 在庫のあるサイズだけなら、個別の判定のまま（在庫のあるバリエーションから作った
+        # s_stock_sizes で判定でき、結果は同じ）
+        return _Refinement(checks, sizes_sql, sizes_args, hits_sql, hits_args)
+    app = applicable("p")
+    # 突き合わせられる商品では、色・系統・在庫サイズ・実寸の個別の判定を通し、まとめた判定だけで
+    # 決める
     out = [
-        (f"({applicable} OR ({m}))", f"({applicable} OR ({k}))") if i in vidx else (m, k)
-        for i, (m, k) in enumerate(checks)
+        _Check(f"({app} OR ({c.match}))", f"({app} OR ({c.known}))", c.margs, c.kargs)
+        if i in vidx
+        else c
+        for i, c in enumerate(checks)
     ]
-    out.append((f"(NOT {applicable}) OR {combined}", applicable))
-    return out, [*args, *cargs]
+    if size_ok is None:
+        match = f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v})"  # noqa: S608
+        out.append(_Check(f"(NOT {app}) OR {match}", app, list(cargs)))
+    else:
+        match = f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v} AND {measured('p')})"  # noqa: S608
+        # 実寸が分からないバリエーション（行がない・項目が欠けている）があれば判定できない
+        unknown = (
+            f"EXISTS (SELECT 1 FROM {_variants_of('p')} AND {where_v} "  # noqa: S608
+            f"AND NOT EXISTS (SELECT 1 FROM {_measures_of('p')} AND {has_all} "
+            "AND m.size_key IN (v.size, v.size_alias)))"
+        )
+        out.append(
+            _Check(f"(NOT {app}) OR {match}", f"{app} AND NOT {unknown}",
+                   [*cargs, *range_args], list(cargs))
+        )  # fmt: skip
+    return _Refinement(out, sizes_sql, sizes_args, hits_sql, hits_args)
 
 
 # 保持期限なし（retention_days = 0）のときの削除の基準日時（これより古いデータはない）
@@ -482,7 +552,7 @@ class Repository:
             where.append("price <= %s")
             args.append(price_to)
 
-        checks, v_args, sizes_sql, sizes_args = _refinement_checks(
+        ref = _refinement_checks(
             material=material,
             fabric=fabric,
             color=color,
@@ -506,11 +576,16 @@ class Repository:
             elif fields & TOPS_MEASURES:
                 where.append("own_category_ids && ARRAY['tops', 'outer']::text[]")
         # v: 0=一致 1=判定不可 2=不一致
+        checks = ref.checks
         if checks:
-            no_any = " OR ".join(f"(({known}) AND NOT ({match}))" for match, known in checks)
-            all_match = " AND ".join(f"({match})" for match, _ in checks)
+            no_any = " OR ".join(f"(({c.known}) AND NOT ({c.match}))" for c in checks)
+            all_match = " AND ".join(f"({c.match})" for c in checks)
             v_sql = f"CASE WHEN {no_any} THEN 2 WHEN {all_match} THEN 0 ELSE 1 END"
-            v_args = [*v_args, *v_args]  # 各条件の一致SQLを no_any と all_match で2回使う
+            # 引数は SQL に出てくる順（no_any: 条件ごとに 判定できるか → 一致、all_match: 一致）
+            v_args = [
+                *(x for c in checks for x in (*c.kargs, *c.margs)),
+                *(x for c in checks for x in c.margs),
+            ]
         else:
             v_sql, v_args = "0", []
         order = {
@@ -537,6 +612,7 @@ class Repository:
         ranked = (
             "SELECT product, price, fetched_at, first_seen_at, source, source_product_id, "  # noqa: S608
             "group_id, discount_rate, sale_kind, sale_period_end, v, gk, gv, "
+            "s_sizes_known, s_variant_colors, "
             "row_number() OVER (PARTITION BY gk ORDER BY v, price ASC NULLS LAST, "
             "fetched_at DESC, source, source_product_id) AS rn, "
             "count(*) FILTER (WHERE v = gv) OVER (PARTITION BY gk) AS offers, "
@@ -560,11 +636,12 @@ class Repository:
                 # 見積もりが外れたとき product_groups を行ごとに全件読むことがある）
                 f"r.minp, r.maxp, "
                 f"(SELECT g.shop_count FROM product_groups g WHERE g.id = r.group_id), "
-                f"{sizes_sql}, "
-                f"(SELECT g.offer_count FROM product_groups g WHERE g.id = r.group_id) "
+                f"{ref.sizes_sql}, "
+                f"(SELECT g.offer_count FROM product_groups g WHERE g.id = r.group_id), "
+                f"{ref.hits_sql} "
                 f"FROM ({ranked}) r "
                 f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
-                [*sizes_args, *base_args, target, offset, limit],
+                [*ref.sizes_args, *ref.hits_args, *base_args, target, offset, limit],
             ).fetchall()
         products = [_with_id(r[0], r[1], r[2]) for r in rows]
         # 在庫のカラーパレット: まとめるときはグループの在庫ありの出品を合わせ、まとめない
@@ -585,10 +662,11 @@ class Repository:
                 "shops": shops,
                 "palette": [c.model_dump() for c in palettes.get(product_key(src, sid), [])],
             }
-            for _, src, sid, gid, n, lo, hi, shops, _, total_n in rows
+            for _, src, sid, gid, n, lo, hi, shops, _, total_n, _ in rows
             if gid is not None
         }
         matched = {product_key(r[1], r[2]): r[8] for r in rows if r[8] is not None}
+        hits = {product_key(r[1], r[2]): r[10] for r in rows if r[10] is not None}
         return SearchResult(
             total=n_match if verdict == "match" else n_unknown,
             products=products,
@@ -596,6 +674,7 @@ class Repository:
             groups=info,
             counts={"match": n_match, "unknown": n_unknown},
             matched_sizes=matched,
+            hit_sizes=hits,
         )
 
     def products_by_keys(self, keys: list[tuple[str, str]]) -> list[tuple[Product, datetime]]:

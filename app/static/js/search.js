@@ -415,7 +415,7 @@ function resultsHeading(q) {
 }
 
 // ================================================================= 検索の実行
-function freshBucket() { return { items: [], seen: new Set(), groups: {}, sizes: {}, next: 1, total: 0, ctrl: null, loaded: false }; }
+function freshBucket() { return { items: [], seen: new Set(), groups: {}, sizes: {}, hits: {}, next: 1, total: 0, ctrl: null, loaded: false }; }
 
 function applyQuery(q, { push = true } = {}) {
   S.query = q;
@@ -471,6 +471,7 @@ async function runSearch(verdict, { append = false, target = 0, onDone = null } 
     bucket.items.push(...fresh);
     Object.assign(bucket.groups, data.groups || {});
     Object.assign(bucket.sizes, data.matched_sizes || {});
+    Object.assign(bucket.hits, data.hit_sizes || {});
     bucket.total = data.total;
     bucket.next += data.returned;
     for (const p of fresh) grid.append(searchCard(p, bucket, verdict));
@@ -927,7 +928,11 @@ function searchCard(p, bucket, verdict) {
     group: bucket.groups[productKey(p)],
     fit: fitText(p, sizes),
     fitSizes: sizes,
-    hitSizes: hitSizeSet(p, { stockSizes: S.query.stock_sizes, fitSizes: sizes || [] }),
+    // 強調するサイズ: サーバーが同じバリエーションで判定したサイズ（色×サイズの在庫と突き合わせ
+    // られる商品）。突き合わせられない商品は、実寸の条件に合ったサイズだけ
+    hitSizes: bucket.hits[productKey(p)]
+      ? new Set(bucket.hits[productKey(p)])
+      : hitSizeSet(p, { fitSizes: sizes || [] }),
     flags: verdict === "unknown" ? ["判定不可"] : [],
     onHideBrand: (name) => hideBrand(name),
     // 素材・生地のタグ（コットン・リップストップなど）を押すと、その条件で絞り込む

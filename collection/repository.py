@@ -193,9 +193,12 @@ class CollectionRepository:
             for pid, raw in rows:
                 hit = {**(raw or {}), "inStock": False, "_stock_update": note}
                 conn.execute(
-                    "UPDATE raw_products SET in_stock = FALSE, raw_json = %s, market_hash = %s "
+                    # 在庫切れの判定は at の時点の情報なので、取得日時も進める（products の
+                    # 取得日時のほうが新しいと、価格・在庫の同期で古い情報として拒否されるため）
+                    "UPDATE raw_products SET in_stock = FALSE, raw_json = %s, market_hash = %s, "
+                    "fetched_at = GREATEST(fetched_at, %s) "
                     "WHERE provider = %s AND product_id = %s",
-                    (Jsonb(hit), market_hash(hit), provider, pid),
+                    (Jsonb(hit), market_hash(hit), at, provider, pid),
                 )
                 n += 1
         return n
@@ -259,8 +262,10 @@ class CollectionRepository:
             ).fetchone()
         return n
 
-    def rows_market_changed(self, version: str, limit: int = 500) -> list[tuple]:
-        """加工の入力は同じで、価格・在庫・セール・URL・画像だけ変わった商品。"""
+    def rows_market_changed(
+        self, version: str, limit: int = 500, after: tuple[str, str] = ("", "")
+    ) -> list[tuple]:
+        """加工の入力は同じで、価格・在庫・セール・URL・画像だけ変わった商品（after より後）。"""
         with self.connect() as conn:
             return conn.execute(
                 """
@@ -273,9 +278,10 @@ class CollectionRepository:
                     ON p.source = r.provider AND p.source_product_id = r.product_id
                 WHERE s.input_hash = r.content_hash AND s.rules_version = %s
                   AND NOT s.needs_process AND s.market_hash IS DISTINCT FROM r.market_hash
+                  AND (r.provider, r.product_id) > (%s, %s)
                 ORDER BY r.provider, r.product_id LIMIT %s
                 """,
-                (version, limit),
+                (version, *after, limit),
             ).fetchall()
 
     def overrides_for(self, keys: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
@@ -304,16 +310,21 @@ class CollectionRepository:
             }
         return out
 
-    def save_processed(self, items: list[dict[str, Any]]) -> None:
+    def save_processed(self, items: list[dict[str, Any]]) -> int:
         """加工結果を1トランザクションで保存。item: {raw, product(dict)|None, state}
 
         products.raw_hit（旧データ）には触らない。空にするのは migrate clear-raw-hit だけ。
+        products のほうが新しい（取得日時が後）ときは products を書き換えず、加工の状態も
+        「済み」にしない（needs_process のまま。次の加工でもう一度確かめる）。
+        戻り値: そうして書き換えなかった件数。
         """
+        stale = 0
         with self.connect() as conn, conn.transaction():
             for it in items:
                 raw: RawRow = it["raw"]
                 st = it["state"]
                 p = it.get("product")
+                rejected = False
                 reason = str(st.get("publish_reason") or "")
                 if p is None and not st.get("publish", True) and not reason.startswith("failed:"):
                     # 掲載しないと決まった商品（ルールの変更で服以外になった等）は画面から外す。
@@ -353,6 +364,9 @@ class CollectionRepository:
                     )
                     if cur.fetchone():  # 書き換えたときだけ検索用の列・行も書き直す
                         search_index.write(conn, raw.provider, raw.product_id, p["product"])
+                    else:
+                        rejected = True
+                        stale += 1
                 conn.execute(
                     """
                     INSERT INTO product_processing
@@ -379,11 +393,12 @@ class CollectionRepository:
                         Jsonb(st["units"]),
                         st["publish"],
                         st["publish_reason"],
-                        st["needs_process"],
+                        st["needs_process"] or rejected,
                         raw.last_seen_at,
                         raw.external_shop_id,
                     ),
                 )
+        return stale
 
     def reindex_search(self, batch: int = 500) -> int:
         """全商品の検索用の列・行を products.product から書き直す（検索用の列を足した・
@@ -404,8 +419,13 @@ class CollectionRepository:
             done += len(rows)
             last = (rows[-1][0], rows[-1][1])
 
-    def save_market(self, items: list[dict[str, Any]]) -> None:
-        """価格・在庫・セール・URL・画像だけを同期する（意味の判定はしない）。"""
+    def save_market(self, items: list[dict[str, Any]]) -> int:
+        """価格・在庫・セール・URL・画像だけを同期する（意味の判定はしない）。
+
+        products のほうが新しい（取得日時が後）ときは書き換えず、market_hash も進めない
+        （同期済みにしない。次の同期でもう一度確かめる）。戻り値: そうして書き換えなかった件数。
+        """
+        stale = 0
         with self.connect() as conn, conn.transaction():
             for it in items:
                 if it.get("product") is not None:
@@ -423,11 +443,15 @@ class CollectionRepository:
                     )
                     if cur.fetchone():
                         search_index.write(conn, it["source"], it["id"], it["product"])
+                    else:
+                        stale += 1
+                        continue
                 conn.execute(
                     "UPDATE product_processing SET market_hash = %s "
                     "WHERE source = %s AND source_product_id = %s",
                     (it["market_hash"], it["source"], it["id"]),
                 )
+        return stale
 
     def touch_seen(self) -> dict[str, int]:
         """再取得で確認できた商品の確認日時だけを進める（加工はしない）。"""

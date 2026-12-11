@@ -448,6 +448,9 @@ class SearchResponse(BaseModel):
     products: list[Product]
     groups: dict[str, GroupSummary] = {}  # 「取得元:ID」→ 同じ商品のまとめ
     matched_sizes: dict[str, list[str]] = {}  # 「取得元:ID」→ 実寸条件に合ったサイズ
+    # 「取得元:ID」→ 条件（在庫サイズ・色・実寸）をすべて満たす在庫ありのサイズ（カードの強調）。
+    # 色×サイズの在庫と突き合わせられない商品は入らない
+    hit_sizes: dict[str, list[str]] = {}
 
 
 # 実寸の検索パラメータ名 → Measurement の項目（<名前>_min / <名前>_max で範囲を指定）
@@ -688,6 +691,7 @@ def api_search(
         products=result.products,
         groups={k: GroupSummary(**v) for k, v in result.groups.items()},
         matched_sizes=result.matched_sizes,
+        hit_sizes=result.hit_sizes,
     )
 
 

@@ -42,7 +42,7 @@ from app.models.product import (
 from app.normalize import build_product, finalize_product
 from app.normalize_extra import sale_info
 from app.providers.yahoo import YHit, to_product
-from app.variants import apply_variants
+from app.variants import apply_variants, drop_sizes
 from collection.config import CONFIG_DIR, CollectionConfig, stable_hash
 from collection.processors.shops import parser_for, parser_sources
 from collection.repository import CollectionRepository, RawRow, with_details
@@ -374,6 +374,8 @@ class ProcessStats:
     published: int = 0
     unpublished: dict[str, int] = field(default_factory=Counter)
     market_synced: int = 0
+    # products のほうが新しく書き換えなかった件数（同期済み・加工済みにせず、次の実行で確かめる）
+    stale_skipped: int = 0
     failed: int = 0
     overrides_applied: int = 0
     overrides_expired: int = 0
@@ -387,6 +389,7 @@ class ProcessStats:
             "published": self.published,
             "unpublished": dict(self.unpublished),
             "market_synced": self.market_synced,
+            "stale_skipped": self.stale_skipped,
             "failed": self.failed,
             "overrides_applied": self.overrides_applied,
             "overrides_expired": self.overrides_expired,
@@ -584,13 +587,17 @@ class Processor:
                     },
                 }
             )
-        self.db.save_processed(items)
+        stats.stale_skipped += self.db.save_processed(items)
 
     def _sync_market(self, stats: ProcessStats) -> None:
+        # 書き換えなかった（products のほうが新しい）商品は同期済みにならず残るので、
+        # 先頭から取り直さずに順に進める
+        after = ("", "")
         while True:
-            rows = self.db.rows_market_changed(self.version)
+            rows = self.db.rows_market_changed(self.version, after=after)
             if not rows:
                 return
+            after = (rows[-1][0], rows[-1][1])
             items = []
             for source, pid, hit, mhash, fetched, product in rows:
                 item: dict[str, Any] = {
@@ -609,6 +616,7 @@ class Processor:
                     if colorme_stock(hit) is not None:
                         # カラーミーのオプション別在庫は商品ページを取るたびに変わる
                         apply_variants(p, hit, fetched_at=fetched)
+                        drop_sizes(p)  # 小物はサイズを扱わない（finalize_product と同じ）
                     p.product_url, p.image_url, p.fetched_at = (
                         base.product_url,
                         base.image_url,
@@ -625,8 +633,9 @@ class Processor:
                         fetched=fetched,
                     )
                 items.append(item)
-            self.db.save_market(items)
-            stats.market_synced += len(items)
+            stale = self.db.save_market(items)
+            stats.market_synced += len(items) - stale
+            stats.stale_skipped += stale
 
 
 def product_columns(p: Product, raw: RawRow) -> dict[str, Any]:
