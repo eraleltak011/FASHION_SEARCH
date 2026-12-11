@@ -418,6 +418,10 @@ class Processor:
             if not ok:
                 return False, reason
         genres = genre_names(hit)
+        # キッズは載せない（2026-12-11 ユーザー決定）。商品名・取得元のカテゴリ・店のカテゴリで判定
+        shop_cat = (hit.get("_colorme") or {}).get("category_name")
+        if self.master.is_kids(hit.get("name"), shop_cat, *genres):
+            return False, "kids"
         # 取得元にカテゴリがない商品（カラーミー）は、商品名で服以外と分かれば載せない
         if not any(genres) and self.master.is_non_wear_name(hit.get("name")):
             return False, "non_wear"

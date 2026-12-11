@@ -18,7 +18,7 @@ from app.normalize_extra import (
 from app.origin import apply_origin
 from app.providers.yahoo import YHit, to_product
 from app.silhouette import apply_silhouette
-from app.variants import apply_variants
+from app.variants import apply_variants, drop_sizes
 
 
 def classify_hit(
@@ -141,7 +141,8 @@ def finalize_product(
 
     1. 服を作らないブランド（靴など）のルール
     2. 股下による丈（ショーツ）のルール（length_rules=False なら飛ばす）
-    3. 服以外は実寸を扱わない（measure_scope=False なら飛ばす。人が実寸を入れた商品）
+    3. 服以外は実寸を扱わない（measure_scope=False なら飛ばす。人が実寸を入れた商品）。
+       小物は色×サイズの在庫からサイズも外す
     4. パンツのシルエット・素材の表示名（実寸・カテゴリ・素材が決まったあとで付ける）
     実寸を対象外（not_applicable）にしたら True。
     """
@@ -150,6 +151,7 @@ def finalize_product(
     if length_rules:
         master.apply_length_rules(p)
     scoped = measure_scope and apply_measure_scope(p, master)
+    drop_sizes(p)  # 小物はサイズを扱わない
     apply_silhouette(p)
     apply_material_label(p)
     return scoped

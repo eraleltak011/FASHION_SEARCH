@@ -14,7 +14,7 @@ from typing import Any
 from psycopg import Connection
 
 from app.colors import color_families
-from app.variants import normalize_size
+from app.variants import normalize_size, sizes_applicable
 
 MEASURE_FIELDS = (
     "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
@@ -35,6 +35,7 @@ COLUMNS = (
     "s_origin",  # 生産国（読めていない商品は NULL）
     "s_stock_sizes",  # 在庫のあるサイズ（併記の英字サイズを含む）
     "s_sizes_known",  # 色×サイズの在庫が取れていて、サイズの区別があり、在庫のあるサイズがある
+    # （小物は常に True。サイズの条件に当たらない）
     "s_variant_colors",  # 色×サイズの在庫が取れていて、色の区別がある
     "s_measures_on_variants",  # 実寸のサイズがすべて在庫の表のサイズに当たる
 )
@@ -110,7 +111,9 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
             else None
         ),
         "s_stock_sizes": stock,
-        "s_sizes_known": found and any(r[1] for r in v_rows),
+        # 小物はサイズを扱わない（サイズの条件では「判定不可」ではなく「当たらない」）
+        "s_sizes_known": (found and any(r[1] for r in v_rows))
+        or not sizes_applicable(_texts(p.get("own_category_ids"))),
         "s_variant_colors": found and any(r[0] for r in v_rows),
         "s_measures_on_variants": bool(m_rows) and all(r[1] in v_sizes for r in m_rows),
     }

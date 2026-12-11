@@ -406,3 +406,29 @@ def apply_variants(
     p.stock_sizes = sort_sizes(s for v in live for s in (v.size, v.size_alias) if s)
     p.stock_colors = list(dict.fromkeys(v.color for v in live if v.color))
     p.stock_color_families = color_families(p.stock_colors)
+
+
+# サイズを扱わないカテゴリ（2026-12-11 ユーザー決定: 小物はサイズ不要）
+NO_SIZE_CATEGORIES = frozenset({"goods"})
+
+
+def sizes_applicable(category_ids: Iterable[str] | None) -> bool:
+    return not (set(category_ids or ()) & NO_SIZE_CATEGORIES)
+
+
+def drop_sizes(p: Product) -> None:
+    """サイズを扱わない商品（小物）: 色×サイズの在庫からサイズを外し、色ごとにまとめ直す。
+
+    カテゴリが決まったあとに呼ぶ（app/normalize.py の finalize_product）。色のない行は残さない。
+    """
+    if sizes_applicable(p.own_category_ids):
+        return
+    rows = [v.model_copy(update={"size": None, "size_alias": None}) for v in p.variants]
+    rows = [v for v in _combine(rows) if v.color]
+    if p.variants_status == "found" or rows:
+        p.variants_status = _status(rows)
+    p.variants = rows
+    live = [v for v in rows if v.in_stock is True]
+    p.stock_sizes = []
+    p.stock_colors = list(dict.fromkeys(v.color for v in live if v.color))
+    p.stock_color_families = color_families(p.stock_colors)

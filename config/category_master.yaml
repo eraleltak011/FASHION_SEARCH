@@ -207,6 +207,13 @@ name_overrides:
   - {category: accessory, words: [指輪, ネックレス, ブレスレット, バングル, ピアス, '(?<!レ)イヤリング']}  # レイヤリングは除く
   - {category: eyewear, words: [サングラス, 'sunglass(?:es)?', アイウェア, eyewear]}
 
+# キッズ（子ども服・子ども用の靴やバッグ）は載せない（2026-12-11 ユーザー決定）。取得元に関係なく、
+# 商品名・取得元のカテゴリ名・カラーミーの店のカテゴリ名のどれかに当たれば対象外（publish_reason: kids）
+# 「KID MOHAIR」「BABY ALPACA」「Bataan Boys」のように服の名前に混ざる語（kid・baby・boys）は使わない
+kids:
+  words: [キッズ, 'kids', ジュニア, 子供, 子ども, こども, 'jr\.', ベビー服]
+  ignore: ['kids love gaite']   # ブランド名（大人の靴）
+
 no_genre:
   non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
              'tissue', 'dust ?box', 'trash ?box', 'container', 'chair', 'table', 'tablet stand', 'mouse ?pad', 'pennant',

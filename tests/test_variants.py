@@ -11,6 +11,7 @@ from app.models.product import Product
 from app.variants import (
     apply_variants,
     colorme_variants,
+    drop_sizes,
     normalize_size,
     sort_sizes,
     split_value,
@@ -450,3 +451,30 @@ def test_reindex_rebuilds_search_columns_from_product_json(db):
         assert conn.execute("SELECT size, size_key FROM product_measurements").fetchall() == [
             ("02", "2")
         ]
+
+
+def test_goods_have_no_sizes():
+    from app.models.product import Variant
+
+    p = Product.model_validate(
+        {"source": "colorme", "source_product_id": "x", "product_name": "WALLET",
+         "own_category_ids": ["goods", "wallet"], "variants_status": "found"}
+    )  # fmt: skip
+    p.variants = [
+        Variant(color="BLACK", size="M", in_stock=False),
+        Variant(color="BLACK", size="L", in_stock=True),
+        Variant(color="BROWN", size="M", in_stock=False),
+    ]
+    p.stock_sizes = ["L"]
+    drop_sizes(p)
+    assert [(v.color, v.size, v.in_stock) for v in p.variants] == [
+        ("BLACK", None, True),
+        ("BROWN", None, False),
+    ]
+    assert p.stock_sizes == []
+    assert p.stock_colors == ["BLACK"]
+    # 服はそのまま
+    q = p.model_copy(update={"own_category_ids": ["tops", "tshirt"]})
+    q.variants = [Variant(color="BLACK", size="M", in_stock=True)]
+    drop_sizes(q)
+    assert q.variants[0].size == "M"

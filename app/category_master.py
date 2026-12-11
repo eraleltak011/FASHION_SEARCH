@@ -170,6 +170,9 @@ class CategoryMaster:
         ]
         ng = doc.get("no_genre") or {}
         self.no_genre_non_wear = re.compile(_word_re(ng.get("non_wear") or ["(?!)"]))
+        kids = doc.get("kids") or {}
+        self.kids_re = re.compile(_word_re(kids.get("words") or ["(?!)"]))
+        self.kids_ignore = [norm(w) for w in kids.get("ignore") or []]
         self.no_genre_name_rules = [
             PatternRule(r["category"], re.compile(_word_re(r["words"])))
             for r in ng.get("name_rules", [])
@@ -468,6 +471,16 @@ class CategoryMaster:
     def is_non_wear_name(self, product_name: str | None) -> bool:
         """取得元にカテゴリがない商品で、商品名から服以外（雑誌・食器など）と分かるか（no_genre.non_wear）。"""
         return bool(self.no_genre_non_wear.search(norm(product_name)))
+
+    def is_kids(self, *texts: str | None) -> bool:
+        """商品名・カテゴリ名のどれかがキッズ向けを指すか（2026-12-11 ユーザー決定で載せない）。"""
+        for t in texts:
+            n = norm(t)
+            for w in self.kids_ignore:
+                n = n.replace(w, " ")
+            if self.kids_re.search(n):
+                return True
+        return False
 
     def _name_fallback(self, genre_names: list[str], name: str) -> tuple[str, str]:
         """取得元カテゴリが「〜その他」などで決まらないとき、商品名の語で決める（name_fallback）。"""

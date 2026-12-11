@@ -468,3 +468,27 @@ def test_goods_subcategories():
     assert c([], "WALLET PANTS RESORT").primary.id != "wallet"
     assert c([], "Track Jacket - Bandana Print").primary.id == "jacket"
     assert c([], "Scarf Detail Wool Cardigan").primary.id == "cardigan"
+
+
+def test_kids_are_detected():
+    m = get_master()
+    for name in [
+        "MARNI KIDS マルニ キッズ Tシャツ",
+        "Kids Dry Active T-Shirt",
+        "NANGA MAGIC FLASH Jr. BACKPACK",
+        "ジュニアバックパック",
+        "子供服 Tシャツ",
+    ]:
+        assert m.is_kids(name), name
+    # 服の名前に混ざる語・ブランド名では当たらない
+    for name in [
+        "KID MOHAIR KNIT",
+        "royal baby alpaca knit",
+        "1942P Bataan Boys チノパン",
+        "KIDS LOVE GAITE レザーシューズ",
+        "SKIDS SWEAT",
+    ]:
+        assert not m.is_kids(name), name
+    # 取得元・店のカテゴリ名
+    assert m.is_kids(None, "ベビー、キッズ、マタニティ")
+    assert m.is_kids("LOGO TEE", "KIDS")
