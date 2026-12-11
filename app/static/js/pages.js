@@ -661,10 +661,14 @@ async function renderProduct(source, id) {
   ];
   const fieldName = { api_field: "API項目", name: "商品名", headline: "キャッチコピー", description: "商品説明" };
 
-  const offers = data.offers.length > 1 ? data.offers : [];
-  const cheapest = offers.length ? Math.min(...offers.map((o) => o.product.price ?? Infinity)) : null;
-  // まとめた出品（色違いを含む）の価格が違うときは幅を出す
-  const offerPrices = offers.map((o) => o.product.price).filter((v) => typeof v === "number");
+  // 在庫ありの出品を先に（同じなら安い順）。最安・価格の幅は買える（在庫ありの）出品だけで出す
+  const buyable = (o) => o.product.availability?.item_in_stock === true;
+  const offers = data.offers.length > 1
+    ? [...data.offers].sort((a, b) => Number(buyable(b)) - Number(buyable(a))
+      || (a.product.price ?? Infinity) - (b.product.price ?? Infinity))
+    : [];
+  const offerPrices = offers.filter(buyable).map((o) => o.product.price).filter((v) => typeof v === "number");
+  const cheapest = offerPrices.length ? Math.min(...offerPrices) : null;
   const priceRange = offerPrices.length && Math.min(...offerPrices) !== Math.max(...offerPrices)
     ? `${yen(Math.min(...offerPrices))}〜${yen(Math.max(...offerPrices))}` : null;
   const shopLink = p.product_url && isHttps(p.product_url)
@@ -714,7 +718,7 @@ async function renderProduct(source, id) {
     offers.length ? el("section", { class: "page-section" },
       sectionHead("Compare", `取扱ショップと価格（${offers.length}件）`),
       el("div", { class: "table-scroll" }, el("table", { class: "offer-table" },
-        el("caption", {}, "同じ商品の出品（安い順）"),
+        el("caption", {}, "同じ商品の出品（在庫ありを先に、安い順）"),
         el("thead", {}, el("tr", {}, ...["ショップ", "販売元", "価格", "在庫", "カラー", "在庫サイズ", "取得", ""].map((h) => el("th", { scope: "col" }, h)))),
         el("tbody", {}, ...offers.map((o) => {
           const op = o.product;
@@ -722,7 +726,7 @@ async function renderProduct(source, id) {
           return el("tr", { class: productKey(op) === productKey(p) ? "is-current" : null },
             el("th", { scope: "row" }, el("a", { href: productHref(op) }, (op.shop && op.shop.name) || "ショップ不明"),
               op.condition === "used" ? el("span", { class: "flag" }, "中古") : null,
-              op.price === cheapest ? el("span", { class: "flag flag-best" }, "最安") : null),
+              buyable(o) && op.price === cheapest ? el("span", { class: "flag flag-best" }, "最安") : null),
             el("td", {}, platformOf(op.source)), el("td", {}, priceNodes(op)),
             el("td", {}, st === true ? "あり" : st === false ? "なし" : "不明"),
             el("td", {}, (op.colors || []).slice(0, 3).join("・") || "—"),

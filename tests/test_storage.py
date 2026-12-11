@@ -357,3 +357,32 @@ def test_keyword_matches_extracted_material_fabric_and_category(db):
     assert ids(db.search_products(terms=["wool"])) == {"w", "n"}
     assert ids(db.search_products(terms=["リップストップ"])) == {"r"}
     assert ids(db.search_products(terms=["ウール", "PANTS"])) == {"w"}
+
+
+def test_group_price_range_uses_in_stock_offers(db):
+    """グループの価格の幅は買える（在庫ありの）出品で。全部売り切れなら全出品で。"""
+    from collection.grouping import refresh_prices
+
+    with db.connect() as conn:
+        g1, g2 = (
+            conn.execute(
+                "INSERT INTO product_groups (group_key, method, offer_count, shop_count, "
+                "min_price, max_price, updated_at) VALUES (%s, 'model', 2, 2, 0, 0, now()) "
+                "RETURNING id",
+                (k,),
+            ).fetchone()[0]
+            for k in ("model:a", "model:b")
+        )
+    _insert(db, "a1", price=8000, group_id=g1, in_stock=False)  # 売り切れの方が安い
+    _insert(db, "a2", price=12000, group_id=g1)
+    _insert(db, "b1", price=5000, group_id=g2, in_stock=False)
+    _insert(db, "b2", price=6000, group_id=g2, in_stock=False)
+    refresh_prices(db)
+    with db.connect() as conn:
+        got = dict(
+            (k, (lo, hi))
+            for k, lo, hi in conn.execute(
+                "SELECT group_key, min_price, max_price FROM product_groups"
+            )
+        )
+    assert got == {"model:a": (12000, 12000), "model:b": (5000, 6000)}

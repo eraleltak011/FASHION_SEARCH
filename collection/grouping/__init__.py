@@ -49,8 +49,11 @@ def refresh_prices(repo: Repository) -> int:
         return conn.execute(
             """
             UPDATE product_groups g SET min_price = s.mn, max_price = s.mx
-            FROM (SELECT group_id, min(price) mn, max(price) mx FROM products
-                  WHERE group_id IS NOT NULL GROUP BY group_id) s
+            FROM (SELECT group_id,
+                         -- 価格の幅は買える（在庫ありの）出品で。全部売り切れなら全出品で
+                         coalesce(min(price) FILTER (WHERE in_stock), min(price)) mn,
+                         coalesce(max(price) FILTER (WHERE in_stock), max(price)) mx
+                  FROM products WHERE group_id IS NOT NULL GROUP BY group_id) s
             WHERE g.id = s.group_id
               AND (g.min_price IS DISTINCT FROM s.mn OR g.max_price IS DISTINCT FROM s.mx)
             """
@@ -105,6 +108,7 @@ def run_grouping(
             )
             assignments.append((k, g.key, g.method, status))
     repo.save_groups(groups, assignments, result.candidates)
+    refresh_prices(repo)  # 価格の幅は在庫ありの出品で（上の min/max は全出品）
     db.set_meta(META_KEY, {"signature": sig, "at": datetime.now(UTC).isoformat()})
     mark_write(db)
 
