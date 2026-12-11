@@ -519,3 +519,13 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 }
 .narrow-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 50%; border: 1px solid var(--c-line); vertical-align: -1px; }
 .narrow-sheet-text .narrow-swatch { margin-right: 4px; }
+.narrow-tree-toggle {
+  flex: none; width: 32px; height: 32px; margin-right: -8px; border: 0; border-radius: 6px; background: none;
+  color: var(--c-ink); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.narrow-tree-toggle:hover { color: var(--c-ink); background: var(--c-surface-2); }
+.narrow-tree-toggle.is-empty { cursor: default; }
+.narrow-facet.is-parent .narrow-facet-name { font-size: var(--fs-md); }
+.narrow-facet.is-child { padding-left: 34px; }
+.narrow-facet.is-child .narrow-facet-name { font-weight: 500; font-size: var(--fs-sm); }
+.narrow-facet.is-child .narrow-facet-bar { height: 2px; }

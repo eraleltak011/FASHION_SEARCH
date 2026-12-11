@@ -57,11 +57,11 @@ export async function renderNarrow(root, setTitle) {
   setTitle("消して探す");
   const st = loadState();
   const save = () => store.set(KEY, st);
-  const catNames = {}, catGroups = [];
+  const catNames = {}, catGroups = [], parentOf = {};
   try {
     for (const g of await getJSON("/api/categories")) {
       catNames[g.id] = g.name; catGroups.push(g.id);
-      for (const c of g.children) catNames[c.id] = c.name;
+      for (const c of g.children) { catNames[c.id] = c.name; parentOf[c.id] = g.id; }
     }
   } catch { /* 名前がなくても ID で出せる */ }
   const isGroup = (id) => catGroups.includes(id);
@@ -273,6 +273,7 @@ export async function renderNarrow(root, setTitle) {
 
   // ---------------------------------------------------------------- 多いものから選ぶ（件数）
   let facets = null, lastTotal = null, deltaTimer = null, showAll = false, facetCtrl = null;
+  const openGroups = new Set();  // アイテムのタブで子を開いている親
   function renderTabs() {
     tabs.replaceChildren(...KINDS.map(([kind, title]) => el("button", {
       type: "button", role: "tab", class: "narrow-tab", "aria-selected": String(st.tab === kind),
@@ -293,6 +294,47 @@ export async function renderNarrow(root, setTitle) {
         onclick: () => exclude(kind, value, label),
       }, "消す"));
   }
+  // 1行（名前・件数・割合・バー・残す/消す）。base はバーの長さの基準（いちばん多い行か、親の件数）
+  function facetRow(kind, f, base, opts = {}) {
+    const share = facets.total ? Math.round((f.count / facets.total) * 100) : 0;
+    const fill = el("i");
+    fill.style.width = `${Math.max(2, (f.count / Math.max(1, base)) * 100)}%`;  // CSP で style 属性は使えない
+    const name = opts.name || labelOf(kind, f.value, f.label);
+    return el("li", { class: `narrow-facet ${isKept(kind, f.value) ? "is-kept" : ""} ${opts.cls || ""}` },
+      opts.toggle || null,
+      el("div", { class: "narrow-facet-main" },
+        el("span", { class: "narrow-facet-name" }, kind === "color" ? swatch(f.value) : null, name),
+        el("span", { class: "narrow-facet-count" }, `${f.count.toLocaleString()}点`, el("small", {}, ` ${share}%`)),
+        el("span", { class: "narrow-facet-bar", "aria-hidden": "true" }, fill)),
+      actionButtons(kind, f.value, f.label, f.count));
+  }
+
+  // アイテムは親（パンツなど）を多い順に、その下に子（デニムなど）を多い順に並べる。
+  // 子は親の行の「▸」で開く（残している親と、親が1つだけのときは最初から開く）
+  function renderCategoryTree(rows) {
+    const byId = Object.fromEntries(rows.map((f) => [f.value, f]));
+    const parents = rows.filter((f) => isGroup(f.value)).sort((a, b) => b.count - a.count);
+    const kids = (gid) => rows.filter((f) => parentOf[f.value] === gid).sort((a, b) => b.count - a.count);
+    // 親がない子（マスタにない ID など）は最後に並べる
+    const orphans = rows.filter((f) => !isGroup(f.value) && !byId[parentOf[f.value]]).sort((a, b) => b.count - a.count);
+    const max = Math.max(1, ...parents.map((f) => f.count), ...orphans.map((f) => f.count));
+    const items = [];
+    for (const g of parents) {
+      const children = kids(g.value);
+      const open = openGroups.has(g.value) || isKept("category", g.value) || parents.length === 1
+        || children.some((c) => isKept("category", c.value));
+      const toggle = children.length ? el("button", {
+        type: "button", class: "narrow-tree-toggle", "aria-expanded": String(open),
+        "aria-label": `${catNames[g.value] || g.value} の中のアイテム（${children.length}）を${open ? "閉じる" : "開く"}`,
+        onclick: () => { if (open) { openGroups.delete(g.value); } else openGroups.add(g.value); renderFacets(); },
+      }, el("span", { "aria-hidden": "true" }, open ? "▾" : "▸")) : el("span", { class: "narrow-tree-toggle is-empty", "aria-hidden": "true" });
+      items.push(facetRow("category", g, max, { name: catNames[g.value] || g.value, cls: "is-parent", toggle }));
+      if (open) for (const c of children) items.push(facetRow("category", c, g.count, { cls: "is-child" }));
+    }
+    for (const o of orphans) items.push(facetRow("category", o, max));
+    facetBox.replaceChildren(el("ul", { class: "narrow-facet-list narrow-tree" }, ...items));
+  }
+
   function renderFacets() {
     if (!facets) { facetBox.replaceChildren(el("p", { class: "hint" }, "数えています…")); return; }
     let rows = (facets.facets[st.tab] || []).map((f) => (st.tab === "color" ? { ...f, value: colorId(f.value) } : f));
@@ -302,20 +344,11 @@ export async function renderNarrow(root, setTitle) {
       rows = [...rows].sort((a, b) => at(a.value) - at(b.value) || b.count - a.count);
     }
     if (!rows.length) { facetBox.replaceChildren(el("p", { class: "hint" }, "候補はありません。")); return; }
+    if (st.tab === "category") { renderCategoryTree(rows); return; }
     const max = Math.max(1, ...rows.map((f) => f.count));
     const shown = showAll ? rows : rows.slice(0, FACET_ROWS);
     facetBox.replaceChildren(
-      el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => {
-        const share = facets.total ? Math.round((f.count / facets.total) * 100) : 0;
-        const fill = el("i");
-        fill.style.width = `${Math.max(2, (f.count / max) * 100)}%`;  // CSP で style 属性は使えない
-        return el("li", { class: `narrow-facet ${isKept(st.tab, f.value) ? "is-kept" : ""}` },
-          el("div", { class: "narrow-facet-main" },
-            el("span", { class: "narrow-facet-name" }, st.tab === "color" ? swatch(f.value) : null, labelOf(st.tab, f.value, f.label)),
-            el("span", { class: "narrow-facet-count" }, `${f.count.toLocaleString()}点`, el("small", {}, ` ${share}%`)),
-            el("span", { class: "narrow-facet-bar", "aria-hidden": "true" }, fill)),
-          actionButtons(st.tab, f.value, f.label, f.count));
-      })),
+      el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => facetRow(st.tab, f, max))),
       rows.length > FACET_ROWS ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
         showAll ? "少なく表示" : `もっと見る（${rows.length - FACET_ROWS}）`) : null);
   }
@@ -324,7 +357,7 @@ export async function renderNarrow(root, setTitle) {
     const c = new AbortController();
     facetCtrl = c;
     const p = params();
-    p.set("limit", "30");
+    p.set("limit", "60");  // アイテムは親と子をあわせて 60 近くある
     try {
       const data = await getJSON(`/api/narrow/facets?${p}`, c.signal);
       if (c !== facetCtrl) return;
