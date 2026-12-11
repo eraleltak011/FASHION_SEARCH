@@ -68,6 +68,14 @@ categories:
     name: 帽子
   - id: goods
     name: 小物
+    children:
+      - {id: accessory, name: アクセサリー}
+      - {id: eyewear, name: アイウェア}
+      - {id: gloves, name: 手袋}
+      - {id: wallet, name: 財布・ケース}
+      - {id: belt, name: ベルト・サスペンダー}
+      - {id: neckwear, name: マフラー・ストール}
+      - {id: goods_other, name: その他小物}
   - id: other
     name: その他
 
@@ -82,7 +90,13 @@ exclude_genre: [下着, 靴下, 部屋着, 水着, 着物, 浴衣, 和装, 学�
 #   例: Yahoo! の「ジャージ、スウェット」>「パンツ」→ "ジャージ、スウェット パンツ"
 genre_rules:
   - {category: body_bag, genre: [ベルトポーチ, ウエストポーチ]}
-  - {category: goods, genre: [ファッション小物, 財布, 傘, ストール, マフラー, 手袋, ベルト]}
+  - {category: accessory, genre: [指輪, ネックレス, ペンダント, ブレスレット, バングル, ピアス, イヤリング, アンクレット, アクセサリー]}
+  - {category: eyewear, genre: [サングラス, メガネ, 眼鏡, アイウェア]}
+  - {category: gloves, genre: [手袋, グローブ]}
+  - {category: wallet, genre: [財布, 小銭入れ, コインケース, カードケース, キーケース, 名刺入れ, パスケース]}
+  - {category: belt, genre: [ベルト, サスペンダー]}
+  - {category: neckwear, genre: [マフラー, ストール, スヌード, ネックウォーマー, バンダナ, スカーフ]}
+  - {category: goods_other, genre: [ファッション小物, 傘]}
   - {category: hats, genre: [帽子, キャップ, ハット, ビーニー, キャスケット, ベレー]}
   - {category: down, genre: [ダウン, 中綿]}
   - {category: tailored, genre: [テーラード, ブレザー, ビジネスジャケット]}
@@ -150,6 +164,13 @@ keyword_rules:
   - {category: backpack, within: bags, keywords: [リュック, バックパック, デイパック, backpack]}
   - {category: tote, within: bags, keywords: [トート, tote]}
   - {category: shoulder, within: bags, keywords: [ショルダー, サコッシュ, shoulder]}
+  # 小物（「その他ファッション小物」などで種類が決まらないとき、商品名で決める）
+  - {category: accessory, within: goods, keywords: [指輪, ネックレス, ペンダント, ブレスレット, バングル, ピアス, necklace, bracelet, bangle, earring]}
+  - {category: eyewear, within: goods, keywords: [サングラス, メガネ, 眼鏡, アイウェア, sunglasses, eyewear, glasses]}
+  - {category: gloves, within: goods, keywords: [手袋, グローブ, glove, mitten]}
+  - {category: wallet, within: goods, keywords: [財布, ウォレット, コインケース, カードケース, キーケース, wallet, coin case, card case, key case]}
+  - {category: belt, within: goods, keywords: [ベルト, サスペンダー, belt, suspender]}
+  - {category: neckwear, within: goods, keywords: [マフラー, ストール, スヌード, ネックウォーマー, バンダナ, スカーフ, muffler, stole, snood, neck warmer, bandana, scarf]}
 
 # 取得元のカテゴリが「〜その他」で genre_rules に当たらないときだけ、商品名の語で決める（上から順に評価）。
 # genres: この語を含む取得元カテゴリ（自身または親）だけが対象。当たらなければ other のまま
@@ -179,6 +200,13 @@ name_fallback:
 # - non_wear: 商品名に当たるものは服以外（雑誌・食器・インテリア・キャンプ用品など）として掲載しない
 #   （2026-12-10 ユーザー判断: 服以外の雑貨は不要。財布・ベルトなどのファッション小物は goods のまま）
 # 当たったカテゴリは取得元のカテゴリと同じ扱いで、keyword_rules（ワイド・テーパードなど）も付く
+# 取得元のカテゴリが服になっていても、商品名がはっきり小物を指すものは小物にする
+# （店が指輪を「その他トップス」に登録している例がある。2026-12-11 ユーザー指摘）
+# 誤判定を避けるため、服の名前に混ざらない語だけにする（「リング」「グラス」は使わない）
+name_overrides:
+  - {category: accessory, words: [指輪, ネックレス, ブレスレット, バングル, ピアス, '(?<!レ)イヤリング']}  # レイヤリングは除く
+  - {category: eyewear, words: [サングラス, 'sunglass(?:es)?', アイウェア, eyewear]}
+
 no_genre:
   non_wear: ['月号', 'vol\.\s*\d', 'magazine', 'books?', 'mugs?', 'cups?', 'bowls?', 'dish(?:es)?', 'flasks?', 'tray', 'ash ?tray',
              'tissue', 'dust ?box', 'trash ?box', 'container', 'chair', 'table', 'tablet stand', 'mouse ?pad', 'pennant',
@@ -188,7 +216,15 @@ no_genre:
              'chopsticks', 'spoon', 'pottery', 'tumbler',
              雑誌, 食器, マグ, タオル, クッション, ステッカー, ポスター, お香, キャンドル, 皿, 片口, 花器, 籠, 茶器]
   name_rules:
-    - {category: hats, words: [bucket hat, knit cap, beanie, ニット帽, ビーニー]}
+    - {category: hats, words: [bucket hat, knit cap, watch cap, beanie, ニット帽, ビーニー]}
+    # 服の名前に混ざらない小物の語は服より先に見る（「THERMAL … GLOVES」を Tシャツ、「CAMP CREW … SACK」をトップスにしない）
+    - {category: gloves, words: ['gloves?', 'mittens?', グローブ, 手袋]}
+    # 後ろに服・柄の語が続くもの（WALLET PANTS・Bandana Print・Scarf Detail Cardigan）は除く
+    - {category: neckwear, words: ['(?:muffler|stole|snood|neck warmer|bandana|scarf)(?![a-z0-9 /\-]{0,25}(?:pants?|shorts|jkt|jacket|cardigan|shirts?|jeans|coat|dress|blouse|tee|vest|print|pouch|hat))', マフラー, ストール, スヌード, ネックウォーマー]}
+    - {category: eyewear, words: ['sunglass(?:es)?', eyewear, サングラス, アイウェア]}
+    - {category: accessory, words: [necklace, neckless, bracelet, bangle, 'earrings?', 指輪, ネックレス, ブレスレット, バングル, ピアス]}
+    - {category: wallet, words: ['(?:wallet|coin case|card case|key case)(?![a-z0-9 /\-]{0,25}(?:pants?|shorts|jkt|jacket|cardigan|shirts?|jeans|coat|dress|blouse|tee|vest|print|pouch|hat))', 財布, コインケース, カードケース, キーケース]}
+    - {category: bags_other, words: ['(?:nylon|stuff|drawstring|knap|dry) ?sack']}
     - {category: shorts, words: [shorts, short pants, half pants, short pt, ショーツ, ショートパンツ, ハーフパンツ]}
     - {category: sweatpants, words: ['sweat ?pants', sweat trousers, track trousers, 'track ?pants', 'track ?suit', 'joggers?', スウェットパンツ, スエットパンツ, ジャージパンツ]}
     # CHINO JACKET・CARGO SHIRT などは上着・トップス（後ろの規則で決める）
@@ -223,7 +259,13 @@ no_genre:
     - {category: bags_other, words: [bag, pouch, briefcase, kinchaku, sac, バッグ, ポーチ, 巾着]}
     - {category: shoes, words: ['(?:german|army) trainers?', ジャーマントレーナー, shoes, 'boots?', 'sandals?', 'sneakers?', 'loafers?', 'moccasins?', 'slip-?on', 'slippers?', derby, 'slides?', 'mules?', シューズ, ブーツ, サンダル, スニーカー, ローファー]}
     - {category: hats, words: [cap, hat, beret, casquette, '\d ?panel', キャップ, ハット, キャスケット, ベレー]}
-    - {category: goods, words: [tie, balaclava, 'glasses', 'sunglasses', wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, neckless, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 'card ?key case', 'arm ?warmers?', apron, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース, エプロン]}
+    - {category: accessory, words: [necklace, neckless, pendant, '(?<!key )(?<!key)rings?', bracelet, bangle, 'earrings?', pierce, 指輪, ネックレス, ブレスレット, バングル, ピアス]}
+    - {category: eyewear, words: ['sunglass(?:es)?', eyewear, サングラス, アイウェア]}
+    - {category: gloves, words: ['gloves?', 'mittens?', グローブ, 手袋]}
+    - {category: wallet, words: [wallet, coin case, card case, key case, ウォレット, 財布, コインケース, カードケース, キーケース]}
+    - {category: belt, words: ['belts?', 'suspenders?', ベルト, サスペンダー]}
+    - {category: neckwear, words: [muffler, stole, snood, neck warmer, bandana, 'scarf', マフラー, ストール, スヌード, ネックウォーマー, バンダナ]}
+    - {category: goods_other, words: [tie, balaclava, 'glasses', 'sunglasses', wallet, purse, 'key ?ring', 'key ?case', holder, 'card ?case', 'coin ?case', pen case, belt, 'socks?', sox, 'gloves?', 'mittens?', scarf, stole, muffler, 'neck ?warmer', bandana, necklace, neckless, pendant, bracelet, bangle, ring, 'earrings?', watch, umbrella, 'card ?key case', 'arm ?warmers?', apron, 財布, ベルト, ソックス, 靴下, 手袋, マフラー, ストール, バンダナ, ネックレス, ブレスレット, リング, キーホルダー, キーケース, コインケース, エプロン]}
     - {category: backpack, words: [pack]}
     - {category: hoodie, words: [hood]}
     - {category: tshirt, words: ['long ?sleeve']}
@@ -247,7 +289,9 @@ no_genre:
     - {category: shoes, words: [スニーカー, シューズ, ブーツ, サンダル]}
     - {category: hats, words: ['(?<!トー)キャップ', ハット, ビーニー]}
     - {category: bags_other, words: [バッグ]}
-    - {category: goods, words: [キーホルダー, ベルト, ソックス, ストール, マフラー]}
+    - {category: belt, words: [ベルト]}
+    - {category: neckwear, words: [ストール, マフラー]}
+    - {category: goods_other, words: [キーホルダー, ソックス]}
 
 # 実寸による丈の判定（2026-12-10 ユーザー判断）
 # within のカテゴリで、股下（実寸）が載っている全サイズで max_inseam_cm 以下なら category にする。

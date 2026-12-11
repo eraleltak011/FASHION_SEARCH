@@ -236,7 +236,7 @@ def test_no_genre_name_and_description_rules():
     assert cls("TOY / GARMENT DYED DOWN JACKET (BLACK)")[0] == "down"
     assert cls("TOY / BUTTON DOWN SHIRT")[0] == "shirt"  # ボタンダウンはダウンではない
     assert cls("CHINO BUCKET HAT")[0] == "hats"
-    assert cls("3-PACK SOCKS")[0] == "goods"
+    assert cls("3-PACK SOCKS")[0] == "goods_other"
     assert cls("COTTON CAPE")[0] == "other"  # CAP は語の区切りでだけ当たる
     pid, ids = cls("CORDUROY 5P WIDE PANTS")
     assert pid == "wide" and "pants" in ids  # keyword_rules（ワイド）も付く
@@ -261,8 +261,8 @@ def test_no_genre_name_and_description_rules():
     assert cls("ROBE de PEAU / WARDROBE NO.1")[0] == "other"
     assert cls("TOY | Sweet Shirts | Gray")[0] == "sweat"  # Sweat の綴り違い（shirt にしない）
     assert cls("TOY / KINCHAKU")[0] == "bags_other"
-    assert cls("TOY / SILVER NECKLESS")[0] == "goods"
-    assert cls("TOY / ARM WARMERS")[0] == "goods"
+    assert cls("TOY / SILVER NECKLESS")[0] == "accessory"
+    assert cls("TOY / ARM WARMERS")[0] == "goods_other"
     # 取得元のカテゴリがある商品には使わない
     c = m.classify(genre_names_leaf_to_root=["バッグ"], genre_ids=[], product_name="KNIT CAP")
     assert c.primary.id == "bags_other"
@@ -347,7 +347,7 @@ def test_mohair_crew_neck_is_knit_and_women_label_sets_gender():
         shop_category="TESTBRAND - WOMEN",
     )
     assert c.primary.id == "knit" and c.gender == "women"
-    assert classify(m, [], "MOHAIR STOLE").primary.id == "goods"
+    assert classify(m, [], "MOHAIR STOLE").primary.id == "neckwear"
     assert classify(m, [], "HEAVY CREW NECK").primary.id == "sweat"
     w = m.classify(genre_names_leaf_to_root=[], genre_ids=[], product_name="TEST WOMAN TEE")
     assert w.gender == "women"
@@ -430,3 +430,41 @@ def test_chino_or_cargo_jacket_is_not_pants():
     assert classify(m, [], "CARGO SHIRT").primary.id == "shirt"
     assert classify(m, [], "WIDE CHINO TROUSERS").primary.id == "chino"
     assert classify(m, [], "チノジャケット").primary.id == "jacket"
+
+
+def test_goods_subcategories():
+    """小物の種類（取得元のカテゴリ・商品名）。服のカテゴリでも商品名が指輪・サングラスなら小物。"""
+    m = get_master()
+
+    def c(genres, name):
+        return m.classify(genre_names_leaf_to_root=genres, genre_ids=[], product_name=name)
+
+    assert c(["メンズリング、指輪", "メンズアクセサリー"], "SILVER RING").primary.id == "accessory"
+    assert c(["レディースサングラス", "レディースファッション小物"], "FLIP-UP GLASSES").primary.id == (
+        "eyewear")  # fmt: skip
+    assert c(["メンズ手袋", "メンズファッション小物"], "LEATHER GLOVE").primary.id == "gloves"
+    assert c(["メンズ二つ折り財布", "メンズ財布"], "WALLET").primary.id == "wallet"
+    assert c(["メンズマフラー", "メンズファッション小物"], "WOOL MUFFLER").primary.id == "neckwear"
+    assert c(["レディースキーホルダー、キーリング", "レディースファッション小物"], "KEY RING").primary.id == (
+        "goods_other")  # fmt: skip
+    # 「その他ファッション小物」は商品名で種類を決める
+    assert c(["その他メンズファッション小物"], "レザー グローブ").primary.id == "gloves"
+    # 店が「その他トップス」に登録した指輪
+    r = c(["レディースその他トップス", "レディーストップス"], "ボタンリング 指輪 11号")
+    assert r.primary.id == "accessory" and "tops" not in r.ids and "goods" in r.ids
+    # 服の名前の「リング」「グラス」では小物にしない
+    assert c(["メンズTシャツ、カットソー"], "リンガーTシャツ").primary.id == "tshirt"
+    assert c(["アウトドアウェア　パンツ"], "ニーパンツ 保温 レイヤリング").primary.id != "accessory"
+    # カテゴリのない商品（カラーミー）
+    assert c([], "TEST / LEATHER GLOVES").primary.id == "gloves"
+    assert c([], "TEST / KEY RING").primary.id == "goods_other"
+    assert c([], "TEST / SILVER RING").primary.id == "accessory"
+    # 服の語（THERMAL・CREW）より小物の語を優先
+    assert c([], "THERMAL RIB KNIT FINGERLESS GLOVES").primary.id == "gloves"
+    assert c([], "THERMAL RIB KNIT SCARF").primary.id == "neckwear"
+    assert c([], "THERMAL RIB KNIT WATCH CAP").primary.id == "hats"
+    assert c([], "CAMP CREW Nylon Sack (L)").primary.id == "bags_other"
+    # 服の名前の一部（WALLET PANTS・バンダナ柄・スカーフ使いのカーディガン）は服のまま
+    assert c([], "WALLET PANTS RESORT").primary.id != "wallet"
+    assert c([], "Track Jacket - Bandana Print").primary.id == "jacket"
+    assert c([], "Scarf Detail Wool Cardigan").primary.id == "cardigan"

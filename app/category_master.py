@@ -164,6 +164,10 @@ class CategoryMaster:
             )
             for r in nf.get("rules", [])
         ]
+        self.name_overrides = [
+            PatternRule(r["category"], re.compile(_word_re(r["words"])))
+            for r in doc.get("name_overrides", [])
+        ]
         ng = doc.get("no_genre") or {}
         self.no_genre_non_wear = re.compile(_word_re(ng.get("non_wear") or ["(?!)"]))
         self.no_genre_name_rules = [
@@ -180,6 +184,7 @@ class CategoryMaster:
             *self.name_fallback_rules,
             *self.no_genre_name_rules,
             *self.no_genre_desc_rules,
+            *self.name_overrides,
         ]:
             if r.category not in self.nodes:
                 raise ValueError(f"rule refers to unknown category: {r.category}")
@@ -291,6 +296,12 @@ class CategoryMaster:
                 name = re.sub(re.escape(norm(b)) + r"\s*(\([^)]*\))?", " ", name)
         genre = self.match_genre(genre_names_leaf_to_root)
         no_genre = None
+        # 商品名がはっきり小物を指すなら、取得元のカテゴリより優先する（name_overrides）
+        for rule in self.name_overrides:
+            if m := rule.pattern.search(name):
+                no_genre = (rule.category, f"name_override:{m.group(0).strip()}")
+                genre = (rule.category, "")
+                break
         if genre is None and not any(g and g.strip() for g in genre_names_leaf_to_root):
             no_genre = self._no_genre(name, description)
             genre = (no_genre[0], "") if no_genre else None
