@@ -10,7 +10,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 ExtractionStatus = Literal["found", "not_found", "unknown", "not_applicable"]
 # found: 根拠付きで抽出できた / not_found: 解析対象テキストはあったが該当なし
@@ -43,7 +43,8 @@ class MaterialLabel(BaseModel):
 
 
 class FabricFeature(BaseModel):
-    """生地の名前の特徴（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）。2026-12-11 決定。
+    """特徴（2026-12-11 決定）: 生地の名前（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）と
+    つくり・ディテール・機能・加工（ダブルニー・ラグラン・撥水 など。config/detail_features.yaml）。
 
     商品名・キャッチコピー・説明文に書いてあったものだけ。素材の組み合わせ（MaterialLabel）と
     同じ「特徴」として画面・検索に出す。
@@ -204,8 +205,13 @@ class Product(BaseModel):
     silhouette: Silhouette | None = None
     # 素材の組み合わせの表示名（素材・カテゴリの確定後に app/material_label.py で付ける）
     material_label: MaterialLabel | None = None
-    # 生地の名前の特徴（app/fabric_features.py。商品名・キャッチコピー・説明文の記載から）
+    # 特徴（app/fabric_features.py。商品名・キャッチコピー・説明文の記載から）:
+    # 生地の名前（GORE-TEX など）と、つくり・ディテール・機能・加工（ダブルニー・ラグラン など）。
+    # アイテムで絞る特徴は、カテゴリの確定後（finalize_product）に絞る
     fabric_features: list[FabricFeature] = Field(default_factory=list)
+    # 本文から読んだ特徴の候補（アイテムで絞る前。保存しない）。カテゴリが人・LLM の判断で
+    # 変わったあとにも絞り直せるように持っておく
+    _feature_candidates: list[FabricFeature] | None = PrivateAttr(default=None)
     shop: Shop | None = None
     product_url: str | None = None
     image_url: str | None = None

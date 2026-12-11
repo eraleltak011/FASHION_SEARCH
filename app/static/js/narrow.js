@@ -11,7 +11,7 @@
 // - 「これだけ」がある種類のタブは、その種類の「これだけ」を外して数える（ほかの候補も足せるように）
 import {
   el, icon, getJSON, store, productCard, productKey, skeletonCards, notice, emptyState,
-  hiddenBrands, showToast, MATERIALS,
+  hiddenBrands, showToast, MATERIALS, FEATURE_AXES,
 } from "./core.js";
 
 const KEY = "fs:narrow";
@@ -27,6 +27,9 @@ const KINDS = [
 const KIND_NAME = Object.fromEntries(KINDS);
 const PAGE = 24;
 const FACET_ROWS = 8;  // 最初に見せる行数（「もっと見る」で全部）
+const AXIS_ROWS = 4;  // 特徴のタブで、軸ごとに最初に見せる行数
+// 特徴の表示名 → 軸（素材の組み合わせ・生地の名前・パンツのディテール・首元 …。/js/labels.js）
+const AXIS_OF = Object.fromEntries(FEATURE_AXES.flatMap((a) => a.labels.map((l) => [l, a])));
 
 const emptySet = () => ({ category: [], size: [], color: [], brand: [], material: [], blend: [], shop: [] });
 // サイズは「これだけ」だけ（要らないサイズを消すより、着られるサイズを選ぶほうが早い）
@@ -392,12 +395,49 @@ export async function renderNarrow(root, setTitle) {
       if (note) facetBox.prepend(note);
       return;
     }
+    if (st.tab === "blend") {
+      renderFeatureAxes(rows, total);
+      if (note) facetBox.prepend(note);
+      return;
+    }
     const max = Math.max(1, ...rows.map((f) => f.count));
     const shown = showAll ? rows : rows.slice(0, FACET_ROWS);
     const more = rows.length > FACET_ROWS ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
       showAll ? "少なく表示" : `もっと見る（${rows.length - FACET_ROWS}）`) : null;
     // replaceChildren は null を「null」という文字で入れるので、null を渡さない
     facetBox.replaceChildren(...[note, el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => facetRow(st.tab, f, max, { total }))), more].filter(Boolean));
+  }
+
+  // 特徴は軸（素材の組み合わせ・パンツのディテール・首元 …）ごとに見出しを付けて並べる。
+  // アイテムを「これだけ」にしていれば、そのアイテムの軸を先に。各軸は多い順に AXIS_ROWS 行まで
+  // （「もっと見る」で全部）。特徴はアイテムで絞って付けているので、パンツだけにすれば首元の軸は出ない
+  function renderFeatureAxes(rows, total) {
+    const keptCats = new Set(keepValues("category").flatMap((c) => [c, parentOf[c]]).filter(Boolean));
+    const forKept = (a) => keptCats.size > 0 && (a.categories || []).some((c) => keptCats.has(c));
+    const groups = new Map();
+    for (const f of rows) {
+      const a = AXIS_OF[f.value] || { id: "other", name: "そのほか", categories: null };
+      if (!groups.has(a.id)) groups.set(a.id, { axis: a, rows: [] });
+      groups.get(a.id).rows.push(f);
+    }
+    const order = FEATURE_AXES.map((a) => a.id);
+    const at = (id) => { const i = order.indexOf(id); return i < 0 ? 999 : i; };
+    const list = [...groups.values()].sort((x, y) =>
+      Number(forKept(y.axis)) - Number(forKept(x.axis)) || at(x.axis.id) - at(y.axis.id));
+    const max = Math.max(1, ...rows.map((f) => f.count));
+    let hidden = 0;
+    const sections = list.map(({ axis, rows: rs }) => {
+      rs.sort((a, b) => b.count - a.count);
+      // 選択中の特徴は、行数の上限より後ろでも出す
+      const shown = showAll ? rs : rs.filter((f, i) => i < AXIS_ROWS || isKept("blend", f.value));
+      hidden += rs.length - shown.length;
+      return el("section", { class: "narrow-axis" },
+        el("h3", { class: "narrow-axis-title" }, axis.name, el("small", {}, ` ${rs.length}`)),
+        el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => facetRow("blend", f, max, { total }))));
+    });
+    const more = hidden || showAll ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
+      showAll ? "少なく表示" : `もっと見る（${hidden}）`) : null;
+    facetBox.replaceChildren(...[...sections, more].filter(Boolean));
   }
 
   // 「これだけ」がある種類のタブの件数を、その種類の「これだけ」を外して数え直す
@@ -482,7 +522,7 @@ export async function renderNarrow(root, setTitle) {
   function card(p, groups) {
     const k = productKey(p);
     const hits = hitSizes[k];
-    const c = productCard(p, { group: groups[k], hitSizes: hits ? new Set(hits) : undefined, onHideBrand: (name) => exclude("brand", name) });
+    const c = productCard(p, { group: groups[k], hitSizes: hits ? new Set(hits) : undefined, features: keepValues("blend"), onHideBrand: (name) => exclude("brand", name) });
     c.querySelector(".card-body")?.append(el("button", {
       type: "button", class: "narrow-card-cut", "aria-haspopup": "dialog",
       "aria-label": `${p.product_name || "この服"}から、消す・これだけを選ぶ`, onclick: () => openCutSheet(p),

@@ -4,7 +4,7 @@
 // - ブランドの選択はマスタの正式名（ブランド共通ID）をキーにした1つの Set で持つ。
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
-  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, FEATURES, hitSizeSet,
+  skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, FEATURES, FEATURE_AXES, hitSizeSet,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -1044,8 +1044,11 @@ async function loadOptions() {
   $("#category-group").disabled = !S.categories.length;
   for (const [k, v] of Object.entries(MATERIALS)) $("#material-select").append(el("option", { value: k }, v));
   // 特徴（素材の組み合わせ）は生産国と同じチェックボックス（複数はどれか）
-  $("#blend-chips").replaceChildren(...FEATURES.map((v) => el("label", { class: "check-item" },
-    el("input", { type: "checkbox", name: "blend", value: v }), el("span", {}, v))));
+  // 軸（素材の組み合わせ・生地の名前・首元 …）ごとに見出しを付ける
+  const chip = (v) => el("label", { class: "check-item" },
+    el("input", { type: "checkbox", name: "blend", value: v }), el("span", {}, v));
+  $("#blend-chips").replaceChildren(...FEATURE_AXES.filter((a) => a.labels.length).flatMap((a) =>
+    [el("p", { class: "check-group-title" }, a.name), ...a.labels.map(chip)]));
   $("#blend-field").hidden = !FEATURES.length;
   for (const [k, v] of Object.entries(FABRICS)) $("#fabric-select").append(el("option", { value: k }, v));
 }

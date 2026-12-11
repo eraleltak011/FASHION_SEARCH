@@ -2,8 +2,10 @@
 // DOM は textContent で組み立てる（innerHTML は使わない）。リンクと画像は https のみ。
 
 // 素材・生地の表示名はサーバーの一覧（app/extraction.py）から受け取る（/js/labels.js。app/main.py）
-import { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES } from "/js/labels.js";
-export { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES };
+import { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES, FEATURE_AXES } from "/js/labels.js";
+export { MATERIALS, FABRICS, BLENDS, FABRIC_FEATURES, FEATURE_AXES };
+// 特徴の表示名 → 軸の名前（「首元」「パンツのディテール」など。タグの説明に使う）
+const AXIS_NAME = Object.fromEntries(FEATURE_AXES.flatMap((a) => a.labels.map((l) => [l, a.name])));
 // 特徴の選択肢（素材の組み合わせ → 生地の名前の順。どちらも検索条件は blend=）
 export const FEATURES = [...BLENDS, ...FABRIC_FEATURES];
 export const TABLE_COLUMNS = [
@@ -335,11 +337,12 @@ export function mainTags(p, prefer = []) {
     tags.push({ label: ml.label, kind: "blend", value: ml.label,
       title: `特徴: ${(ml.materials || []).map((m) => MATERIALS[m] || m).join("・")}` });
   }
-  // 生地の名前（GORE-TEX・SUPPLEX など。config/fabric_features.yaml）も同じ特徴のタグ。多すぎないよう2つまで
+  // 生地の名前（GORE-TEX など）・つくり（ダブルニー・ラグラン など。config/detail_features.yaml）も
+  // 同じ特徴のタグ。多すぎないよう2つまで（検索の条件にした特徴を先に）
   const feats = [...(p.fabric_features || [])].filter((f) => f && f.label);
   feats.sort((a, b) => Number(prefer.includes(b.label)) - Number(prefer.includes(a.label)));
   for (const f of feats.slice(0, 2)) {
-    tags.push({ label: f.label, kind: "blend", value: f.label, title: "特徴: 生地の名前" });
+    tags.push({ label: f.label, kind: "blend", value: f.label, title: `特徴: ${AXIS_NAME[f.label] || "生地の名前"}` });
   }
   // 生産国（読み取れたときだけ。「日本製」のように短く）
   if (p.origin && p.origin.country) tags.push({ label: `${p.origin.label}製`, kind: "origin", value: p.origin.country });

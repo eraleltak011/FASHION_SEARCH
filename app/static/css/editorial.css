@@ -483,6 +483,13 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 }
 .narrow-cut-btn:hover, .narrow-card-cut:hover { border-color: var(--c-accent); color: var(--c-accent); }
 .narrow-more { margin-top: var(--sp-2); }
+/* 特徴のタブ: 軸（素材の組み合わせ・首元 …）ごとの見出し */
+.narrow-axis + .narrow-axis { margin-top: var(--sp-4); }
+.narrow-axis-title {
+  margin: 0; padding: 6px 0; border-bottom: 1px solid var(--c-line);
+  font-size: var(--fs-sm); font-weight: 700; color: var(--c-ink); letter-spacing: .04em;
+}
+.narrow-axis-title small { font-weight: 400; color: var(--c-muted); }
 .narrow-card-cut { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-top: 6px; padding: 0 10px; font-size: var(--fs-xs); }
 .narrow-card-cut span { font-size: 1rem; line-height: 1; }
 .narrow-sheet { max-width: 560px; }

@@ -243,6 +243,8 @@ dialog::backdrop { background: var(--c-overlay); }
 .category-detail legend { padding: 0; margin-bottom: 4px; font-size: var(--fs-sm); color: var(--c-muted); }
 .category-detail legend small { font-size: var(--fs-xs); margin-left: 4px; }
 .check-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; }
+.check-group-title { flex-basis: 100%; margin: 6px 0 0; font-size: var(--fs-xs); font-weight: 700; color: var(--c-muted); }
+.check-group-title:first-child { margin-top: 0; }
 .check-item { position: relative; }
 .check-item input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
 .check-item span {

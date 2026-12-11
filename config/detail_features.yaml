@@ -1,0 +1,97 @@
+# つくり・ディテール・機能・加工の「特徴」（ダブルニー・ラグラン・撥水 など）。2026-12-11 ユーザー決定（第1段階）
+# 生地の名前（config/fabric_features.yaml）・素材の組み合わせ（config/material_labels.yaml）と同じ「特徴」として、
+# カードのタグ・検索の条件に並べる。値を変えたら全件を機械加工し直す（RULE_FILES に入っている）
+#
+# axes: 特徴の軸（画面で見出しにする。上から順）。categories は軸の対象アイテム（グループか子カテゴリの id）
+# features:
+#   label: 表示名（生地の名前・素材の組み合わせの表示名とも重ならないこと）
+#   axis: 軸の id
+#   categories: 書いたら軸の対象より優先。そのアイテム（own_category_ids のどれか）の商品にだけ付ける。
+#     アイテムが決まっていない商品には付けない
+#   words / ignore: config/fabric_features.yaml と同じ（英字の語は前後が英数字でないときだけ。小文字で書く）
+#   fields: 読む場所（name / headline / description）。書かなければ全部
+# 読み方（app/fabric_features.py）:
+#   - 比べる書き方・打ち消しのとき（「〜より」「〜ではありません」）は付けない（生地の名前と同じ）
+#   - ほかの商品のことを書いているとき（語の前に「同生地の」「セットアップの」「お揃いの」など）は付けない
+#   - 書いていない商品は「当たらない」。推測では付けない
+axes:
+  - {id: pants_detail, name: パンツのディテール, categories: [pants, allinone]}
+  - {id: denim, name: デニム, categories: [pants, outer, shirt, allinone]}
+  - {id: neck, name: 首元, categories: [tops]}
+  - {id: sleeve, name: 袖・肩, categories: [tops, outer]}
+  - {id: collar, name: 襟, categories: [shirt, polo, outer]}
+  - {id: tops_detail, name: トップスのつくり, categories: [tops, outer]}
+  - {id: knit, name: 編み, categories: [knit, cardigan]}
+  - {id: function, name: 機能, categories: [outer, tops, pants, onepiece, bags, shoes, hats]}
+  - {id: finish, name: 加工・染め, categories: [outer, tops, pants, onepiece]}
+features:
+  # ---------------------------------------------------------------- パンツのディテール
+  - {label: ダブルニー, axis: pants_detail, words: [ダブルニー, ダブル ニー, 'double ?knee', 'w[ \-]?knee']}
+  - {label: ペインター, axis: pants_detail, words: [ペインター, painter]}
+  - {label: ベイカー, axis: pants_detail, words: [ベイカー, baker]}
+  - {label: ファティーグ, axis: pants_detail, words: [ファティーグ, fatigue]}
+  - {label: 1タック, axis: pants_detail, words: [ワンタック, 1タック, シングルタック, '1 ?tucks?', 'one ?tucks?']}
+  - {label: 2タック, axis: pants_detail, words: [ツータック, 2タック, ダブルタック, '2 ?tucks?', 'two ?tucks?', 'double ?tucks?']}
+  - {label: ノータック, axis: pants_detail, words: [ノータック, ノープリーツ, 'no ?tucks?', 'plain ?front']}
+  - {label: センタープレス, axis: pants_detail, words: [センタープレス, センタークリース, 'center ?crease']}
+  - {label: 5ポケット, axis: pants_detail, words: [5ポケット, ファイブポケット, '5 ?pockets?', 'five ?pockets?']}
+  - {label: ボタンフライ, axis: pants_detail, words: [ボタンフライ, 'button ?fly']}
+  - {label: ハイウエスト, axis: pants_detail, words: [ハイウエスト, ハイウェスト, ハイライズ, 'high ?waist(?:ed)?', 'high ?rise']}
+  - {label: ドローコード, axis: pants_detail, words: [ドローコード, ドローストリング, 'draw ?cord', 'draw ?string']}
+  - {label: サイドアジャスター, axis: pants_detail, words: [サイドアジャスター, シンチバック, 尾錠, 'side ?adjusters?', 'cinch ?back']}
+  # ---------------------------------------------------------------- デニム
+  - {label: セルビッチ, axis: denim, words: [セルビッチ, セルヴィッジ, セルビッジ, 赤耳, selvedge, selvage]}
+  - {label: ワンウォッシュ, axis: denim, words: [ワンウォッシュ, 'one ?wash(?:ed)?', '1 ?wash']}
+  - {label: リジッド, axis: denim, words: [リジッド, ノンウォッシュ, 生デニム, rigid, 'non[ \-]?wash(?:ed)?', 'raw ?denim']}
+  # ---------------------------------------------------------------- 首元
+  - {label: クルーネック, axis: neck, words: [クルーネック, 丸首, 'crew ?neck']}
+  - {label: Vネック, axis: neck, words: [vネック, ブイネック, 'v[ \-]neck']}
+  - {label: モックネック, axis: neck, words: [モックネック, 'mock ?neck']}
+  - {label: タートルネック, axis: neck, words: [タートルネック, タートル, 'turtle ?neck', 'roll ?neck']}
+  - {label: ヘンリーネック, axis: neck, words: [ヘンリーネック, ヘンリー, henley]}
+  - {label: ボートネック, axis: neck, words: [ボートネック, バスクシャツ, 'boat ?neck']}
+  # ---------------------------------------------------------------- 袖・肩
+  - {label: ラグラン, axis: sleeve, words: [ラグラン, raglan]}
+  - {label: ドロップショルダー, axis: sleeve, words: [ドロップショルダー, 'drop(?:ped)? ?shoulders?']}
+  - {label: セットインスリーブ, axis: sleeve, words: [セットインスリーブ, セットイン袖, 'set[ \-]?in ?sleeves?']}
+  # ---------------------------------------------------------------- 襟
+  - {label: ボタンダウン, axis: collar, words: [ボタンダウン, 'button[ \-]?down']}
+  - {label: バンドカラー, axis: collar, words: [バンドカラー, 'band ?collar']}
+  - {label: スタンドカラー, axis: collar, words: [スタンドカラー, 'stand ?collar']}
+  - {label: オープンカラー, axis: collar, words: [オープンカラー, 開襟, 'open ?collar', 'camp ?collar']}
+  - {label: レギュラーカラー, axis: collar, words: [レギュラーカラー, 'regular ?collar']}
+  - {label: ステンカラー, axis: collar, categories: [outer], words: [ステンカラー, バルマカーン, balmacaan]}
+  # ---------------------------------------------------------------- トップスのつくり
+  - {label: 吊り編み, axis: tops_detail, categories: [tops], words: [吊り編み, 吊編み, 吊編, つり編み, 'loop ?wheel(?:ed|er)?']}
+  - {label: 前V, axis: tops_detail, categories: [sweat, hoodie, tshirt], words: [前v, 両v, 'v ?ガゼット', gusset]}
+  - {label: 後付けフード, axis: tops_detail, categories: [hoodie], words: [後付け, 'after ?hood']}
+  - {label: ヘビーウェイト, axis: tops_detail, categories: [tops], words: [ヘビーウェイト, ヘビーウエイト, ヘビーオンス, 肉厚, 'heavy ?weight']}
+  - {label: ポケット付き, axis: tops_detail, categories: [tshirt], words: [ポケt, ポケットtシャツ, ポケット付き, 'pocket ?tee', 'pocket ?t']}
+  - {label: プルオーバー, axis: tops_detail, categories: [shirt, outer], words: [プルオーバー, 'pull ?over']}
+  - {label: ハーフジップ, axis: tops_detail, words: [ハーフジップ, クォータージップ, 'half ?zip', 'quarter ?zip', '1/4 ?zip']}
+  - {label: ビッグシルエット, axis: tops_detail, words: [ビッグシルエット, オーバーサイズ, オーバーシルエット, ルーズフィット, 'over ?sized?', 'big ?silhouette', 'loose ?fit']}
+  # ---------------------------------------------------------------- 編み
+  - {label: ローゲージ, axis: knit, words: [ローゲージ, 'low ?gauge']}
+  - {label: ハイゲージ, axis: knit, words: [ハイゲージ, ファインゲージ, 'high ?gauge', 'fine ?gauge']}
+  - {label: ケーブル編み, axis: knit, words: [ケーブル, cable]}
+  - {label: フィッシャーマン, axis: knit, words: [フィッシャーマン, アランニット, アラン編み, ガンジー, fisherman, aran, guernsey, gansey]}
+  - {label: 畦編み, axis: knit, words: [畦編み, あぜ編み, 片畦, 両畦, 'cardigan ?stitch']}
+  # ---------------------------------------------------------------- 機能
+  - {label: 撥水, axis: function, words: [撥水, 'water[ \-]?repellent', dwr]}
+  - {label: 防水, axis: function, words: [防水, 'water ?proof']}
+  - {label: 透湿, axis: function, words: [透湿, 'moisture ?permeab\w*']}
+  - {label: 防風, axis: function, words: [防風, 'wind ?proof']}
+  - {label: 中綿, axis: function, categories: [outer], words: [中綿, インサレーション, 'insulat(?:ed|ion)', padded, パデッド]}
+  - {label: パッカブル, axis: function, words: [パッカブル, ポケッタブル, packable, pocketable]}
+  - {label: リバーシブル, axis: function, words: [リバーシブル, reversible]}
+  - {label: ストレッチ, axis: function, categories: [pants, outer, shirt, onepiece], words: [ストレッチ, stretch]}
+  - {label: 吸水速乾, axis: function, words: [吸水速乾, 吸汗速乾, 速乾, 'quick[ \-]?dry(?:ing)?']}
+  - {label: UVカット, axis: function, words: [uvカット, 紫外線カット, uvケア, 'uv ?cut', 'upf ?[0-9]+']}
+  - {label: 接触冷感, axis: function, words: [接触冷感, 冷感]}
+  - {label: ウォッシャブル, axis: function, words: [ウォッシャブル, washable, 洗濯機で洗え, 家庭で洗え, ホームクリーニング]}
+  - {label: イージーケア, axis: function, words: [イージーケア, 形態安定, ノーアイロン, 'easy ?care', 'non[ \-]?iron']}
+  # ---------------------------------------------------------------- 加工・染め
+  - {label: 製品染め, axis: finish, words: [製品染め, 後染め, ガーメントダイ, オーバーダイ, 'garment[ \-]?dyed?', 'over[ \-]?dyed?']}
+  - {label: ピグメント, axis: finish, words: [ピグメント, pigment]}
+  - {label: ヴィンテージ加工, axis: finish, words: [ヴィンテージ加工, ビンテージ加工, ユーズド加工, ダメージ加工, フェード加工, 'vintage ?wash(?:ed)?', 'used ?wash(?:ed)?']}
+  - {label: ブリーチ, axis: finish, categories: [pants, outer, shirt], words: [ブリーチ, 'bleach(?:ed)?']}

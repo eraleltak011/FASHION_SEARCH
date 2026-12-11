@@ -12,7 +12,7 @@ from app.colors import (
     shopify_option_colors,
 )
 from app.extraction import extract_all, strip_page_chrome
-from app.fabric_features import apply_fabric_features
+from app.fabric_features import apply_fabric_features, apply_feature_scope
 from app.material_label import apply_material_label
 from app.models.product import Product
 from app.normalize_extra import (
@@ -169,6 +169,7 @@ def finalize_product(
     3. 服以外は実寸を扱わない（measure_scope=False なら飛ばす。人が実寸を入れた商品）。
        小物は色×サイズの在庫からサイズも外す
     4. パンツのシルエット・素材の表示名（実寸・カテゴリ・素材が決まったあとで付ける）
+    5. 特徴（ダブルニー・ラグラン など）をアイテムで絞る
     実寸を対象外（not_applicable）にしたら True。
     """
     master = master or get_master()
@@ -179,4 +180,5 @@ def finalize_product(
     drop_sizes(p)  # 小物はサイズを扱わない
     apply_silhouette(p)
     apply_material_label(p)
+    apply_feature_scope(p)  # 特徴をアイテムで絞る（カテゴリの判断を反映したあと）
     return scoped

@@ -379,6 +379,10 @@ def storage_id(p: Product) -> str | None:
     return None  # 識別できない商品は保存しない
 
 
+# 件数の「特徴」の上限（素材の組み合わせ＋特徴の辞書の数より多く）
+FEATURE_FACET_LIMIT = 200
+
+
 class Repository:
     def __init__(self, conninfo: str) -> None:
         self._conninfo = conninfo
@@ -875,7 +879,9 @@ class Repository:
                 for _, v, label, join, where in parts
             )
         )
-        part_args = [x for kind, *_ in parts for x in (kind, limit)]
+        # 特徴（素材の組み合わせ・生地の名前・つくり…）は種類が多いので、辞書の数まで数える
+        lim = {"blend": FEATURE_FACET_LIMIT}
+        part_args = [x for kind, *_ in parts for x in (kind, max(limit, lim.get(kind, 0)))]
         out: dict[str, list[dict]] = {}
         total = 0
         with self.connect() as conn:
@@ -884,7 +890,7 @@ class Repository:
                     total = n
                 elif value:
                     out.setdefault(kind, []).append({"value": value, "label": label, "count": n})
-        out["blend"] = sorted(out.get("blend", []), key=lambda f: -f["count"])[:limit]
+        out["blend"] = sorted(out.get("blend", []), key=lambda f: -f["count"])[:FEATURE_FACET_LIMIT]
         return SearchFacets(total=total, facets=out)
 
     def products_by_keys(self, keys: list[tuple[str, str]]) -> list[tuple[Product, datetime]]:

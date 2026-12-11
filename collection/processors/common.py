@@ -112,6 +112,7 @@ RULE_FILES = (
     "config/origin.yaml",
     "app/fabric_features.py",
     "config/fabric_features.yaml",
+    "config/detail_features.yaml",
     "app/variants.py",
 )
 

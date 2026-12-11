@@ -35,7 +35,7 @@ from app.category_master import get_master
 from app.colors import load_colors
 from app.config import MissingCredentialsError, get_settings
 from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
-from app.fabric_features import feature_labels
+from app.fabric_features import feature_axes, feature_labels
 from app.logging_setup import setup_logging
 from app.masters import load_masters
 from app.material_label import blend_labels
@@ -206,6 +206,18 @@ def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
     return _page("page.html")
 
 
+def _feature_axes() -> list[dict]:
+    """特徴の軸（画面の見出し）。素材の組み合わせ → 生地の名前 → つくり・ディテール… の順。
+    categories は軸の対象アイテム（None はどのアイテムも）。"""
+    return [
+        {"id": "blend", "name": "素材の組み合わせ", "categories": None, "labels": blend_labels()},
+        *(
+            {"id": a.id, "name": a.name, "categories": a.categories, "labels": list(a.labels)}
+            for a in feature_axes()
+        ),
+    ]
+
+
 @app.get("/js/labels.js", include_in_schema=False)
 def labels_js() -> Response:
     """素材・生地の表示名（app/extraction.py の一覧）を画面の JS に渡すモジュール。
@@ -215,6 +227,7 @@ def labels_js() -> Response:
         f"export const FABRICS = {json.dumps(FABRIC_LABELS, ensure_ascii=False)};\n"
         f"export const BLENDS = {json.dumps(blend_labels(), ensure_ascii=False)};\n"
         f"export const FABRIC_FEATURES = {json.dumps(feature_labels(), ensure_ascii=False)};\n"
+        f"export const FEATURE_AXES = {json.dumps(_feature_axes(), ensure_ascii=False)};\n"
     )
     return Response(
         body,
