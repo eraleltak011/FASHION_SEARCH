@@ -36,6 +36,9 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
 - 店舗: `config/colorme_shops.yaml`（`enabled: false` で止める。RADICAL は AI 系クローラーを拒否しているので取らない）
 - 流れ: robots.txt → トップの大カテゴリ → カテゴリ一覧（`sort=n`。在庫切れの表示を読む）＋ RSS →
   在庫ありの商品ページだけを新しい順に → RAW（`provider = colorme`）。カテゴリのリンクがない店は sitemap.xml
+- 掲載終了: 保存済みで在庫ありなのに一覧・sitemap・RSS のどれにもない商品は、商品ページを確かめる
+  （`unlisted`）。404・410 なら在庫切れ（`gone`、raw_json._stock_update.reason = page_not_found）。
+  一覧が上限のページまで続いた・一覧を取れなかった店（`truncated`）では確かめない（推測で消さない）
 - 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
 - 取った商品ページの HTML は `data/raw/colorme/<店舗ID>/<pid>.html.gz` に残す（最新の1つ。Git 管理外。

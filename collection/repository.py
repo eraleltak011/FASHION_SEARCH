@@ -166,7 +166,13 @@ class CollectionRepository:
                 for pid, g, parents, seen in rows]  # fmt: skip
 
     def mark_out_of_stock(
-        self, provider: str, product_ids: list[str], seen_before: datetime, at: datetime
+        self,
+        provider: str,
+        product_ids: list[str],
+        seen_before: datetime,
+        at: datetime,
+        *,
+        reason: str = "not_listed_in_stock",
     ) -> int:
         """一覧に出なかった商品を在庫切れにする（raw_json の inStock も変え、価格・在庫の同期で
         products に反映する）。理由と日時は raw_json._stock_update に残す。
@@ -175,7 +181,7 @@ class CollectionRepository:
 
         if not product_ids:
             return 0
-        note = {"in_stock": False, "reason": "not_listed_in_stock", "at": at.isoformat()}
+        note = {"in_stock": False, "reason": reason, "at": at.isoformat()}
         n = 0
         with self.connect() as conn, conn.transaction():
             rows = conn.execute(

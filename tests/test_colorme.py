@@ -439,3 +439,46 @@ def test_product_html_is_kept_locally(db, tmp_path):
     ShopCollector(SHOP, CFG, store, None, fetcher=fetcher(), html_dir=tmp_path).run()
     kept = tmp_path / SHOP.id / "1.html.gz"
     assert "var Colorme" in gzip.decompress(kept.read_bytes()).decode()
+
+
+@respx.mock
+def test_products_dropped_from_listing_are_checked_and_marked_gone(db):
+    """一覧から消えた在庫ありの商品は商品ページを確かめ、404 なら在庫切れにする。
+    ページがあれば（在庫あり）そのまま。一覧を全部見られなかったときは確かめない。"""
+    import dataclasses
+
+    top = '<nav><a href="/?mode=cate&cbid=7&csid=0">Pants(パンツ)</a></nav>'
+    pages = {
+        "cate7p1": httpx.Response(200, text=listing_html((30, False), (20, False), (10, False))),
+        "pid30": page_resp(30),
+        "pid20": page_resp(20),
+        "pid10": page_resp(10),
+    }
+    site(pages, top=top)
+    cfg = dataclasses.replace(CFG, refetch_days=30)
+    store = ColormeStore(CollectionRepository(db))
+    assert ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run().stored == 3
+
+    # 20 と 10 が一覧から消えた。10 はページもない（404）、20 はページがある
+    pages["cate7p1"] = httpx.Response(200, text=listing_html((30, False)))
+    del pages["pid10"]
+    res = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert (res.unlisted, res.gone, res.truncated) == (2, 1, False)
+    with db.connect() as conn:
+        rows = dict(
+            conn.execute(
+                "SELECT external_product_code, in_stock FROM raw_products WHERE provider = 'colorme'"
+            ).fetchall()
+        )
+        reason = conn.execute(
+            "SELECT raw_json->'_stock_update'->>'reason' FROM raw_products "
+            "WHERE external_product_code = '10'"
+        ).fetchone()[0]
+    assert rows == {"30": True, "20": True, "10": False} and reason == "page_not_found"
+
+    # 一覧が上限のページまで続いた（全部は見ていない）→ 消えたとは言えないので確かめない
+    pages["cate7p1"] = httpx.Response(200, text=listing_html((99, False)))
+    pages["pid99"] = page_resp(99)
+    capped = dataclasses.replace(cfg, max_list_pages=1)
+    res = ShopCollector(SHOP, capped, store, None, fetcher=fetcher()).run()
+    assert res.truncated and res.unlisted == 0

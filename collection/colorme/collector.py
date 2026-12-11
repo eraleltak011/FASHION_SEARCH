@@ -168,6 +168,32 @@ class ColormeStore:
             ).fetchall()
         return [r[0] for r in rows]
 
+    def stored_in_stock_all(self, shop_id: str) -> list[str]:
+        """この店で、保存済みで在庫ありの商品すべて（一覧から消えた商品を見つけるため）。"""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT external_product_code FROM raw_products WHERE provider = %s "
+                "AND external_shop_id = %s AND in_stock AND external_product_code IS NOT NULL",
+                (PROVIDER, shop_id),
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def mark_gone(self, shop_id: str, pids: list[str]) -> int:
+        """商品ページがなくなった（404・410）商品を在庫切れにする（価格・在庫の同期で反映）。"""
+        if not pids:
+            return 0
+        with self.db.connect() as conn:
+            ids = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT product_id FROM raw_products WHERE provider = %s "
+                    "AND external_shop_id = %s AND external_product_code = ANY(%s) AND in_stock",
+                    (PROVIDER, shop_id, pids),
+                ).fetchall()
+            ]
+        now = datetime.now(UTC)
+        return self.db.mark_out_of_stock(PROVIDER, ids, now, now, reason="page_not_found")
+
     def save(self, shop_id: str, results: list[tuple[str, str, dict | None, list]]) -> None:
         """results: [(pid, status, RAW の行 or None, オプション別在庫)]"""
         now = datetime.now(UTC)
@@ -222,6 +248,9 @@ class ShopResult:
     sitemap: int = 0
     rss_only: int = 0  # 一覧・sitemap にまだ載っていない新着（RSS だけにある）
     refresh: int = 0  # 保存済みで在庫ありだったが一覧で在庫切れ → 取り直した
+    unlisted: int = 0  # 保存済みで在庫ありだが一覧から消えた → 商品ページを確かめた
+    gone: int = 0  # 商品ページがなくなっていた（404・410）→ 在庫切れにした
+    truncated: bool = False  # 一覧のページ数の上限で、載っている商品を全部は見られなかった
     listing_stock: bool = True  # 一覧で在庫が分かるか（売り切れの印が1つもない店は False）
     known_sold_out: int = 0  # 在庫が一覧で分からず、保存済みで在庫切れ → 取り直さない
     due: int = 0
@@ -243,6 +272,9 @@ class ShopResult:
             "sold_out": self.sold_out,
             "rss_only": self.rss_only,
             "refresh": self.refresh,
+            "unlisted": self.unlisted,
+            "gone": self.gone,
+            "truncated": self.truncated,
             "known_sold_out": self.known_sold_out,
             "listing_stock": self.listing_stock,
             "due": self.due,
@@ -270,6 +302,7 @@ class ShopCollector:
         self.shop = shop
         self.cfg = cfg
         self.store = store
+        self._gone_pids: list[str] = []  # 商品ページが 404・410 だった pid（_flush で在庫切れに）
         self.masters = masters
         self.fetcher = fetcher or ShopFetcher(
             shop.url, user_agent=cfg.user_agent, min_interval=cfg.min_interval_sec
@@ -298,6 +331,15 @@ class ShopCollector:
             candidates = [p for p in candidates if p not in known]
             gone = self.store.stored_in_stock(self.shop.id, [p for p, v in sold.items() if v])
             res.refresh = len(gone)
+            # 一覧（・sitemap・RSS）から消えた在庫ありの商品は、商品ページで確かめる
+            # （ページがなくなっていれば在庫切れ）。一覧を全部見られなかったときは見ない
+            unlisted = []
+            if not res.truncated and sold:
+                unlisted = [
+                    p for p in self.store.stored_in_stock_all(self.shop.id) if p not in sold
+                ]
+            res.unlisted = len(unlisted)
+            gone += unlisted
             n = min(limit or self.cfg.max_pages_per_shop, self.cfg.max_pages_per_shop)
             if dry_run:
                 res.due = self.store.count_due(self.shop.id, candidates, self.cfg.refetch_days)
@@ -341,7 +383,10 @@ class ShopCollector:
             for page in range(1, self.cfg.max_list_pages + 1):
                 r = self.fetcher.get(f"/?mode=cate&cbid={cbid}&csid=0&sort=n&page={page}")
                 res.list_pages += 1
-                found = listing(r.text) if r.status == 200 else []
+                if r.status != 200:
+                    res.truncated = True  # 一覧を取れなかった（消えた商品の判定をしない）
+                    break
+                found = listing(r.text)
                 items = [(p, s) for p, s in found if p not in seen]
                 if not items:
                     break
@@ -349,6 +394,8 @@ class ShopCollector:
                     seen.add(pid)
                     # 複数のカテゴリに載る商品は、どこかで在庫ありなら在庫あり
                     sold[pid] = s if pid not in sold else (sold[pid] and s)
+            else:
+                res.truncated = True  # 上限のページまで商品が続いた
         # 一覧に売り切れの印を出さないテンプレート（SPECS: 売り切れも印なしで並ぶ）では、
         # 「印がない = 在庫あり」とは言えないので、在庫は分からない扱いにする
         # （一度売り切れと分かった商品を取り直さないため。印が1つでもある店は今まで通り）
@@ -361,6 +408,8 @@ class ShopCollector:
         if not batch:
             return
         self.store.save(self.shop.id, batch)
+        self.result.gone += self.store.mark_gone(self.shop.id, self._gone_pids)
+        self._gone_pids = []
         for _, _, row, _ in batch:
             if row is not None:
                 self.result.stored += 1
@@ -395,6 +444,9 @@ class ShopCollector:
         self.result.fetched += 1
         if r.status != 200:
             self.result.pages["not_found" if r.status in (404, 410) else f"http_{r.status}"] += 1
+            # ページがなくなった（404・410）ことが分かったときだけ在庫切れにする（5xx 等は変えない）
+            if r.status in (404, 410):
+                self._gone_pids.append(pid)
             return pid, "not_found", None, []
         self._keep_html(pid, r.text)
         page = parse_product(r.text)
