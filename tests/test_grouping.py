@@ -357,15 +357,22 @@ def test_color_variants_with_same_price_are_grouped():
     assert g[("y:4", "y:5")] == "color_variant"
 
 
+def test_color_variants_with_slightly_different_price_are_grouped():
+    """価格だけ違う色違い（セールなど）もまとめる（ユーザー決定）。"""
+    black = "FICTION WORKS / SAMPLE JACKET [BLACK]"
+    navy = "FICTION WORKS / SAMPLE JACKET [NAVY]"
+    r = build_groups(
+        [item("y:1", name=black, shop="s1"), item("y:2", name=navy, price=12000, shop="s1")], R
+    )
+    assert groups_of(r)[("y:1", "y:2")] == "color_variant" and not r.candidates
+
+
 def test_color_variants_not_grouped_when_unsure():
     def run(*items, decisions=None):
         return build_groups(list(items), R, decisions)
 
     black = "FICTION WORKS / SAMPLE JACKET [BLACK]"
     navy = "FICTION WORKS / SAMPLE JACKET [NAVY]"
-    # 価格が違う → 自動ではまとめず候補
-    r = run(item("y:1", name=black, shop="s1"), item("y:2", name=navy, price=12000, shop="s1"))
-    assert len(r.groups) == 2 and [c.reason for c in r.candidates] == ["color_variant"]
     # 価格の差が大きすぎる → 候補にもしない
     r = run(item("y:1", name=black, shop="s1"), item("y:2", name=navy, price=30000, shop="s1"))
     assert len(r.groups) == 2 and not r.candidates

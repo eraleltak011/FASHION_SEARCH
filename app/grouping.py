@@ -17,8 +17,8 @@
   同じ店の中で名前が似ているだけの組（プリント違いなど）は候補にしない
   カテゴリが違う組は比べない。ただし「その他」（未分類）はどのカテゴリとも比べる
 - 色違い: 商品名から色の語（config/color_families.yaml）を除くと同じで、同じブランド・
-  新品どうし・同じカテゴリ・同じ価格 → 自動（method=color_variant）。色が違う組（別の店なら
-  同じ色でも）だけを結ぶ。価格が違う組（PRICE_RATIO 以上）は候補（color_variant）。
+  新品どうし・同じカテゴリ・価格の比が PRICE_RATIO 以上 → 自動（method=color_variant。
+  価格だけ違う色違いもまとめる: ユーザー決定）。色が違う組（別の店なら同じ色でも）だけを結ぶ。
   色の位置（「BLACK COMOLI SHIRTS (BLACK)」と「COMOLI SHIRTS (NAVY)」）や色以外の語
   （丈・別注・生地の略号）が違うもの、型番の欄が両方あって明確に違うものはまとめない
 - 型番らしき語のうち、一般語（TYPE1・6PANEL・9THIRTY・SALE30 等）や、3ブランド以上の
@@ -473,10 +473,10 @@ def build_groups(
                     continue
                 if not (x.price and y.price):
                     continue
-                if x.price == y.price:
+                # 価格が少し違う色違いもまとめる（2026-12-11 ユーザー決定: セール等の差は
+                # 1ページで価格を並べて見せる）。差が大きすぎるもの（PRICE_RATIO 未満）は結ばない
+                if min(x.price, y.price) / max(x.price, y.price) >= PRICE_RATIO:
                     link([x.key, y.key], "color_variant", f"item:{min(x.key, y.key)}")
-                elif min(x.price, y.price) / max(x.price, y.price) >= PRICE_RATIO:
-                    offer(x.key, y.key, 0.85, "color_variant")  # セール・生地違いのことがある
 
     by_brand: dict[tuple[str, str], list[Item]] = defaultdict(list)
     for it in items:
