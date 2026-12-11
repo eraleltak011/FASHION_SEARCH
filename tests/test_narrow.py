@@ -142,3 +142,41 @@ def test_facets_follow_keep_conditions(client, db):  # noqa: F811
     res = client.get("/api/search", params=[("keep_shop", "b"), ("grouped", "false")])
     assert {p["source_product_id"] for p in res.json()["products"]} == {"shirt", "pants"}
     assert client.get("/api/search", params={"keep_shop": "b c"}).status_code == 400
+
+
+def _variants(*rows):
+    return [{"color": c, "size": s, "size_alias": None, "in_stock": st} for c, s, st in rows]
+
+
+def test_color_cut_removes_only_single_color_products(db):
+    _insert(db, "blk", color_families=["黒"])
+    _insert(db, "blk_nvy", color_families=["黒", "紺"])
+    _insert(db, "nocolor", colors=["FADED"], color_families=[])
+    # 黒を消す: 黒しかない服だけ消える（紺もある服・色が分からない服は残る）
+    r = db.search_products(exclude_color_families=["黒"])
+    assert _ids(r) == {"blk_nvy", "nocolor"}
+    assert _ids(db.search_products(exclude_color_families=["黒", "紺"])) == {"nocolor"}
+
+
+def test_size_and_color_facets_and_keep(client, db):  # noqa: F811
+    _insert(db, "ml", variants=_variants(("黒", "M", True), ("黒", "L", True)),
+            variants_status="found", stock_sizes=["M", "L"], color_families=["黒"])  # fmt: skip
+    _insert(db, "s", variants=_variants(("紺", "S", True), ("紺", "M", False)),
+            variants_status="found", stock_sizes=["S"], color_families=["紺"])  # fmt: skip
+    _insert(db, "nodata", color_families=["紺"])  # 色×サイズの在庫が取れていない
+    f = db.search_facets()
+    sizes = {x["value"]: x["count"] for x in f.facets["size"]}
+    assert sizes == {"M": 1, "L": 1, "S": 1}  # 在庫が取れていない服は数えない
+    colors = {x["value"]: x["count"] for x in f.facets["color"]}
+    assert colors == {"黒": 1, "紺": 2}
+    # 残す（サイズ・色）は既存の stock_size・color_family。件数も同じ条件で数える
+    body = client.get("/api/narrow/facets", params=[("stock_size", "M")]).json()
+    assert body["total"] == 1
+    body = client.get("/api/narrow/facets", params=[("color_family", "navy")]).json()
+    assert body["total"] == 2
+    res = client.get(
+        "/api/search", params=[("exclude_color_family", "black"), ("grouped", "false")]
+    )
+    assert {p["source_product_id"] for p in res.json()["products"]} == {"s", "nodata"}
+    assert client.get("/api/narrow/facets", params={"color_family": "nope"}).status_code == 400
+    assert client.get("/api/search", params={"exclude_color_family": "nope"}).status_code == 400

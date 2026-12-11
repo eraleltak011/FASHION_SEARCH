@@ -14,6 +14,8 @@ import {
 const KEY = "fs:narrow";
 const KINDS = [
   ["category", "アイテム"],
+  ["size", "サイズ"],
+  ["color", "色"],
   ["brand", "ブランド"],
   ["material", "素材"],
   ["blend", "特徴"],
@@ -23,7 +25,9 @@ const KIND_NAME = Object.fromEntries(KINDS);
 const PAGE = 24;
 const FACET_ROWS = 8;  // 最初に見せる行数（「もっと見る」で全部）
 
-const emptySet = () => ({ category: [], brand: [], material: [], blend: [], shop: [] });
+const emptySet = () => ({ category: [], size: [], color: [], brand: [], material: [], blend: [], shop: [] });
+// サイズは「残す」だけ（要らないサイズを消すより、着られるサイズを選ぶほうが早い）
+const KEEP_ONLY = new Set(["size"]);
 
 function loadState() {
   const s = store.get(KEY, {}) || {};
@@ -33,7 +37,8 @@ function loadState() {
   const set = (o, withBrand) => {
     const x = o && typeof o === "object" ? o : {};
     return {
-      category: list(x.category), brand: withBrand ? list(x.brand) : [], material: list(x.material),
+      category: list(x.category), size: list(x.size), color: list(x.color),
+      brand: withBrand ? list(x.brand) : [], material: list(x.material),
       blend: list(x.blend), shop: shops(x.shop),
     };
   };
@@ -60,12 +65,31 @@ export async function renderNarrow(root, setTitle) {
     }
   } catch { /* 名前がなくても ID で出せる */ }
   const isGroup = (id) => catGroups.includes(id);
+  // 色の系統（API の ID ⇔ 保存している名前「黒」など）と、サイズの並び順
+  const colorById = {}, colorIdByName = {};
+  let sizeOrder = [];
+  try {
+    const o = await getJSON("/api/options");
+    for (const c of o.colors || []) { colorById[c.id] = c; colorIdByName[c.name] = c.id; }
+    sizeOrder = (o.stock_sizes && o.stock_sizes[""]) || [];
+  } catch { /* なくても ID・名前のまま出せる */ }
+  // 色は ID（black など）で持つ。件数・商品の色は名前（黒）で届くので読み替える
+  const colorId = (v) => colorIdByName[v] || v;
 
   const labelOf = (kind, value, label) => {
     if (kind === "category") return isGroup(value) ? `${catNames[value] || value}（ぜんぶ）` : (catNames[value] || value);
     if (kind === "material") return MATERIALS[value] || value;
+    if (kind === "color") return (colorById[value] && colorById[value].label) || value;
+    if (kind === "size") return `サイズ ${value}`;
     return label || value;
   };
+  function swatch(id) {
+    const c = colorById[id];
+    if (!c) return null;
+    const dot = el("span", { class: "narrow-swatch", "aria-hidden": "true" });
+    dot.style.background = c.swatch;  // CSP で style 属性は使えない（CSSOM は使える）
+    return dot;
+  }
   const shortLabel = (kind, value, label) => (kind === "category" ? (catNames[value] || value) : labelOf(kind, value, label));
   const valuesOf = (set, kind) => (kind === "shop" ? set.shop.map((s) => s.value) : set[kind]);
   const exValues = (kind) => (kind === "brand" ? hiddenBrands.names() : valuesOf(st.ex, kind));
@@ -86,6 +110,9 @@ export async function renderNarrow(root, setTitle) {
     for (const v of st.keep.material) p.append("keep_material", v);
     for (const v of st.keep.blend) p.append("blend", v);
     for (const s of st.keep.shop) p.append("keep_shop", s.value);
+    for (const v of st.keep.size) p.append("stock_size", v);
+    for (const v of st.keep.color) p.append("color_family", v);
+    for (const v of st.ex.color) p.append("exclude_color_family", v);
     for (const v of st.ex.category) p.append("exclude_category", v);
     for (const v of st.ex.material) p.append("exclude_material", v);
     for (const v of st.ex.blend) p.append("exclude_blend", v);
@@ -261,16 +288,21 @@ export async function renderNarrow(root, setTitle) {
         "aria-label": kept ? `${name} を残すのをやめる` : `${name} だけを残す${count ? `（${count}点）` : ""}`,
         onclick: () => (kept ? release(kind, value) : keep(kind, value, label)),
       }, kept ? "残し中" : "残す"),
-      el("button", {
+      KEEP_ONLY.has(kind) ? null : el("button", {
         type: "button", class: "narrow-cut-btn", "aria-label": `${name} を消す${count ? `（${count}点）` : ""}`,
         onclick: () => exclude(kind, value, label),
       }, "消す"));
   }
   function renderFacets() {
     if (!facets) { facetBox.replaceChildren(el("p", { class: "hint" }, "数えています…")); return; }
-    const rows = facets.facets[st.tab] || [];
+    let rows = (facets.facets[st.tab] || []).map((f) => (st.tab === "color" ? { ...f, value: colorId(f.value) } : f));
+    if (st.tab === "size") {
+      // サイズは小さい順（XS → XL、数字）。並びにないサイズは後ろへ
+      const at = (v) => { const i = sizeOrder.indexOf(v); return i < 0 ? 999 : i; };
+      rows = [...rows].sort((a, b) => at(a.value) - at(b.value) || b.count - a.count);
+    }
     if (!rows.length) { facetBox.replaceChildren(el("p", { class: "hint" }, "候補はありません。")); return; }
-    const max = rows[0].count || 1;
+    const max = Math.max(1, ...rows.map((f) => f.count));
     const shown = showAll ? rows : rows.slice(0, FACET_ROWS);
     facetBox.replaceChildren(
       el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => {
@@ -279,7 +311,7 @@ export async function renderNarrow(root, setTitle) {
         fill.style.width = `${Math.max(2, (f.count / max) * 100)}%`;  // CSP で style 属性は使えない
         return el("li", { class: `narrow-facet ${isKept(st.tab, f.value) ? "is-kept" : ""}` },
           el("div", { class: "narrow-facet-main" },
-            el("span", { class: "narrow-facet-name" }, labelOf(st.tab, f.value, f.label)),
+            el("span", { class: "narrow-facet-name" }, st.tab === "color" ? swatch(f.value) : null, labelOf(st.tab, f.value, f.label)),
             el("span", { class: "narrow-facet-count" }, `${f.count.toLocaleString()}点`, el("small", {}, ` ${share}%`)),
             el("span", { class: "narrow-facet-bar", "aria-hidden": "true" }, fill)),
           actionButtons(st.tab, f.value, f.label, f.count));
@@ -325,6 +357,11 @@ export async function renderNarrow(root, setTitle) {
     if (kind === "material") return (p.materials || []).some((m) => m.material === value);
     if (kind === "blend") return (p.material_label && p.material_label.label === value) || (p.fabric_features || []).some((f) => f && f.label === value);
     if (kind === "shop") return p.shop && p.shop.shop_id === value;
+    if (kind === "color") {
+      // 色を消す: 色がすべて消した色の服だけ（サーバーと同じ）
+      const fams = (p.color_families || []).map(colorId);
+      return fams.length > 0 && fams.every((f) => st.ex.color.includes(f));
+    }
     return false;
   }
   // 消したものに当たるカードをその場で外す（並びは変わらないので、残りの続きから読み込める）
@@ -336,9 +373,11 @@ export async function renderNarrow(root, setTitle) {
     next = loaded.size + 1;
   }
 
+  let hitSizes = {};  // 残したサイズ・色で買えるサイズ（カードで強調）
   function card(p, groups) {
     const k = productKey(p);
-    const c = productCard(p, { group: groups[k], onHideBrand: (name) => exclude("brand", name) });
+    const hits = hitSizes[k];
+    const c = productCard(p, { group: groups[k], hitSizes: hits ? new Set(hits) : undefined, onHideBrand: (name) => exclude("brand", name) });
     c.querySelector(".card-body")?.append(el("button", {
       type: "button", class: "narrow-card-cut", "aria-haspopup": "dialog",
       "aria-label": `${p.product_name || "この服"}から、消す・残すものを選ぶ`, onclick: () => openCutSheet(p),
@@ -364,6 +403,7 @@ export async function renderNarrow(root, setTitle) {
       const data = await getJSON(`/api/search?${p}`, c.signal);
       if (c !== listCtrl) return;
       if (!append) grid.replaceChildren();
+      hitSizes = { ...(append ? hitSizes : {}), ...(data.hit_sizes || {}) };
       for (const x of data.products) {
         const k = productKey(x);
         if (loaded.has(k)) continue;
@@ -372,10 +412,10 @@ export async function renderNarrow(root, setTitle) {
       }
       next = loaded.size + 1;
       listTotal = data.total;
-      // 残す条件（素材・特徴）で、読み取れていないため判定できない服の数
+      // 残す条件（素材・特徴・サイズ・色）で、読み取れていないため判定できない服の数
       const unknown = data.counts ? data.counts.unknown : 0;
       unknownNote.hidden = !unknown;
-      unknownNote.textContent = unknown ? `ほかに、素材・特徴が読み取れず判定できない服が ${unknown.toLocaleString()}点あります（出していません）。` : "";
+      unknownNote.textContent = unknown ? `ほかに、素材・特徴・サイズ別の在庫・色が読み取れず判定できない服が ${unknown.toLocaleString()}点あります（出していません）。` : "";
       if (!data.total) listMsg.replaceChildren(emptyState("残っている服がありません", "条件を外すと、また表示されます。"));
     } catch (e) {
       if (e.name === "AbortError" || c !== listCtrl) return;
@@ -402,6 +442,9 @@ export async function renderNarrow(root, setTitle) {
     if (p.material_label && p.material_label.label) opts.push(["blend", p.material_label.label, null]);
     for (const f of p.fabric_features || []) if (f && f.label) opts.push(["blend", f.label, null]);
     if (p.shop && p.shop.shop_id) opts.push(["shop", p.shop.shop_id, p.shop.name]);
+    const colors = (p.stock_color_families && p.stock_color_families.length ? p.stock_color_families : p.color_families) || [];
+    for (const c of colors) if (!opts.some(([k, v]) => k === "color" && v === colorId(c))) opts.push(["color", colorId(c), null]);
+    for (const z of p.stock_sizes || []) opts.push(["size", z, null]);
     const close = () => sheet.close();
     const act = (fn) => () => { close(); fn(); };
     sheet.replaceChildren(
@@ -415,16 +458,18 @@ export async function renderNarrow(root, setTitle) {
           const kept = isKept(kind, value);
           return el("li", { class: "narrow-sheet-opt" },
             el("span", { class: "narrow-sheet-kind" }, KIND_NAME[kind]),
-            el("span", { class: "narrow-sheet-text" }, kind === "material" ? `${name}を含む服` : name),
+            el("span", { class: "narrow-sheet-text" }, kind === "color" ? swatch(value) : null,
+              kind === "material" ? `${name}を含む服` : kind === "size" ? `${value}（在庫あり）` : name),
             el("button", {
               type: "button", class: "narrow-keep-btn", "aria-pressed": String(kept),
               onclick: act(() => (kept ? release(kind, value) : keep(kind, value, label))),
             }, kept ? "残し中" : "残す"),
-            el("button", { type: "button", class: "narrow-cut-btn", onclick: act(() => exclude(kind, value, label)) }, "消す"));
+            KEEP_ONLY.has(kind) ? el("span") : el("button", { type: "button", class: "narrow-cut-btn", onclick: act(() => exclude(kind, value, label)) }, "消す"));
         })),
         opts.some(([k]) => k === "material")
           ? el("p", { class: "hint" }, "素材で消すと、その素材が少しでも入っている服を消します（読み取れていない服は残ります）。素材で残すと、その素材が入っている服だけにします（読み取れていない服は出しません）。")
-          : null));
+          : null,
+        el("p", { class: "hint" }, "色を消すと、その色しかない服を消します（ほかの色があれば残ります）。サイズと色で残すと、その色・サイズの在庫がある服だけにします。")));
     sheet.showModal();
   }
   sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });

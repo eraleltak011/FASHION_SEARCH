@@ -540,6 +540,32 @@ def _exclude_categories(values: list[str] | None) -> list[str]:
     return out
 
 
+def _color_family_names(ids: list[str] | None, name: str) -> list[str]:
+    """色の系統 ID（black など）を保存している名前（黒 など）にする。知らない ID は 400。"""
+    by_id = load_colors().by_id()
+    out = []
+    for cid in dict.fromkeys(ids or []):
+        if cid not in by_id:
+            raise HTTPException(400, f"{name}: 不明な色の系統です: {cid[:20]}")
+        out.append(by_id[cid].name)
+    return out
+
+
+def _stock_size_values(values: list[str] | None) -> list[str]:
+    """在庫のあるサイズ（保存のときと同じ正規化。「ｍ」→「M」）。"""
+    out = list(
+        dict.fromkeys(
+            (n[0] if (n := normalize_size(v)) else v.strip())
+            for raw in values or []
+            for v in raw.split(",")
+            if v.strip()
+        )
+    )
+    if len(out) > 30 or any(len(v) > 20 for v in out):
+        raise HTTPException(400, "stock_size は20文字以内・30個までです")
+    return out
+
+
 ExcludeParam = Annotated[list[str] | None, Query(max_length=200)]
 
 
@@ -649,6 +675,7 @@ def api_search(
     # 消して探すの「残す」（どれかに当たる商品だけ。素材が読めていない商品は判定不可）
     keep_material: ExcludeParam = None,
     keep_shop: ExcludeParam = None,
+    exclude_color_family: ExcludeParam = None,
 ) -> SearchResponse:
     """保存済みの商品だけを検索する。Yahoo! API は呼ばない。
 
@@ -744,6 +771,9 @@ def api_search(
             exclude_shops=_exclude_values(exclude_shop, "exclude_shop"),
             keep_materials=_exclude_values(keep_material, "keep_material"),
             keep_shops=_exclude_values(keep_shop, "keep_shop"),
+            exclude_color_families=_color_family_names(
+                exclude_color_family, "exclude_color_family"
+            ),
         )
     except (psycopg.Error, MissingCredentialsError) as e:
         logger.warning("database error: %s", type(e).__name__)
@@ -794,8 +824,14 @@ def api_narrow_facets(
     blend: ExcludeParam = None,
     keep_material: ExcludeParam = None,
     keep_shop: ExcludeParam = None,
+    stock_size: ExcludeParam = None,
+    color_family: ExcludeParam = None,
+    exclude_color_family: ExcludeParam = None,
 ) -> FacetsResponse:
-    """消して探す: 条件に一致する商品を、ブランド・カテゴリ・素材・特徴・ショップ別に数える。"""
+    """消して探す: 条件に一致する商品を、ブランド・アイテム・素材・特徴・店・サイズ・色で数える。
+
+    件数の数え方は search_facets を参照。
+    """
     categories = list(dict.fromkeys(category or []))
     for c in categories:
         if not re.fullmatch(r"[a-z0-9_]{1,40}", c) or c not in get_master().nodes:
@@ -819,6 +855,11 @@ def api_narrow_facets(
             blend=_exclude_blends(blend),
             keep_materials=_exclude_values(keep_material, "keep_material"),
             keep_shops=_exclude_values(keep_shop, "keep_shop"),
+            stock_sizes=_stock_size_values(stock_size),
+            color_families=_color_family_names(color_family, "color_family"),
+            exclude_color_families=_color_family_names(
+                exclude_color_family, "exclude_color_family"
+            ),
         )
     )
     return FacetsResponse(total=result.total, facets=result.facets)

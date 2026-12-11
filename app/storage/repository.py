@@ -482,6 +482,7 @@ class Repository:
         exclude_shops: list[str] | None = None,
         keep_materials: list[str] | None = None,
         keep_shops: list[str] | None = None,
+        exclude_color_families: list[str] | None = None,
     ) -> tuple[str, list, _Refinement]:
         """検索の条件を「判定つきの出品」の SQL（列 v: 0=一致 1=判定不可、gk: まとめのキー）にする。
 
@@ -516,6 +517,13 @@ class Repository:
         if keep_shops:
             where.append("shop_id = ANY(%s)")
             args.append(list(keep_shops))
+        if exclude_color_families:
+            # 色を消す: 色の系統がすべて消した色の服だけを消す
+            # （黒とネイビーがあればネイビーで残る）。色が分からない服は残す
+            where.append(
+                "NOT (cardinality(s_color_families) > 0 AND s_color_families <@ %s::text[])"
+            )
+            args.append(list(exclude_color_families))
         for t in terms or []:
             # 素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる（OR）
             mats, fabs, cats = term_vocab(t)
@@ -697,6 +705,7 @@ class Repository:
         exclude_shops: list[str] | None = None,
         keep_materials: list[str] | None = None,
         keep_shops: list[str] | None = None,
+        exclude_color_families: list[str] | None = None,
     ) -> SearchResult:
         """保存済みの商品を検索する（外部APIは呼ばない）。
 
@@ -744,6 +753,7 @@ class Repository:
             exclude_shops=exclude_shops,
             keep_materials=keep_materials,
             keep_shops=keep_shops,
+            exclude_color_families=exclude_color_families,
         )
         active = "(sale_period_end IS NULL OR sale_period_end > now())"
         order = {
@@ -847,6 +857,15 @@ class Repository:
             ("blend", "s_material_label", "NULL", "", " WHERE s_material_label IS NOT NULL"),
             ("blend", "f", "NULL", " CROSS JOIN LATERAL unnest(m.s_features) AS u(f)", ""),
             ("shop", "shop_id", "max(product->'shop'->>'name')", "", " WHERE shop_id IS NOT NULL"),
+            # 在庫のあるサイズ（色×サイズの在庫が取れている服だけ）と色の系統
+            (
+                "size",
+                "x",
+                "NULL",
+                " CROSS JOIN LATERAL unnest(m.s_stock_sizes) AS u(x)",
+                " WHERE m.s_sizes_known",
+            ),
+            ("color", "x", "NULL", " CROSS JOIN LATERAL unnest(m.s_color_families) AS u(x)", ""),
         ]
         sql = (
             f"WITH m AS MATERIALIZED (SELECT * FROM ({judged}) j WHERE v = 0) "  # noqa: S608
