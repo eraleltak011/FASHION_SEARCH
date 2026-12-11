@@ -76,6 +76,9 @@ python -m collection reindex                            # 検索用の列・行�
   同じ店・同じブランド・同じ商品名（英数字8文字以上）・同じ価格で、色の系統が1つずつ全部違う出品もまとめる（商品名に色がなく、色はバリエーションにだけある店）。店のカテゴリ名がブランドになった「SELECT」は使わない。
 - `list` の `output_format` の形で JSON の配列を作る。`id` と `input_hash` はそのまま写す。
 - 実寸・素材は `evidence` に入力の原文をそのまま入れる（値の数字を含むこと。ないと受け付けない）。
+- 実寸を扱わない商品（`measurements_status=not_applicable`。判断待ちにも出さない）: 主カテゴリが
+  バッグ・靴・帽子・小物の商品と、主カテゴリが other（その他）で実寸が読めなかった商品
+  （2026-12-11 ユーザー判断。other でも読めた実寸は残す。`app/normalize.py` の `apply_measure_scope`）。
 - 迷うものは書かない（保留）。同じパターンが何十件も続くなら、判断を積むより機械のルール
   （`app/extraction.py`・`app/grouping.py`・`collection/processors/shops/`）を直す。
 

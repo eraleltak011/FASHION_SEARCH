@@ -49,6 +49,9 @@ def classify_hit(
 
 # 実寸を扱わない独自カテゴリ（服以外。2026-12-11 ユーザー判断: 服以外は採寸なし）
 NO_MEASURE_CATEGORIES = frozenset({"bags", "shoes", "hats", "goods"})
+# 実寸が読めなかったときだけ採寸不要にする独自カテゴリ（2026-12-11 ユーザー判断）。
+# other には服以外（雑貨・本など）が多いが、カテゴリが決まらなかった服もあり、読めた実寸は残す
+NO_MEASURE_IF_MISSING = frozenset({"other"})
 
 
 def measurements_applicable(p: Product, master: CategoryMaster | None = None) -> bool:
@@ -64,9 +67,20 @@ def measurements_applicable(p: Product, master: CategoryMaster | None = None) ->
     return master.group(p.own_category.id) not in NO_MEASURE_CATEGORIES
 
 
+def _missing_and_optional(p: Product, master: CategoryMaster | None) -> bool:
+    """実寸が読めておらず、主カテゴリが other（採寸不要）。"""
+    if p.measurements or p.own_category is None:
+        return False
+    master = master or get_master()
+    cid = p.own_category.id
+    return cid in master.nodes and master.group(cid) in NO_MEASURE_IF_MISSING
+
+
 def apply_measure_scope(p: Product, master: CategoryMaster | None = None) -> bool:
-    """服以外の商品は実寸を持たない（not_applicable）。対象外にしたら True。"""
-    if measurements_applicable(p, master):
+    """服以外の商品は実寸を持たない（not_applicable）。対象外にしたら True。
+
+    主カテゴリが other の商品は、実寸が読めなかったときだけ not_applicable にする。"""
+    if measurements_applicable(p, master) and not _missing_and_optional(p, master):
         return False
     p.measurements, p.measurements_status = [], "not_applicable"
     return True

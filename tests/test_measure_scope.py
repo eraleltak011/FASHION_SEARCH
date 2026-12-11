@@ -70,3 +70,18 @@ def test_llm_measurement_decision_is_not_applied_to_bags():
     assert events["applied"] == 0
     assert p.measurements_status == "not_applicable"
     assert units["measurements"]["reason"] == "not_applicable"
+
+
+def test_other_category_without_measurements_is_not_applicable():
+    # カテゴリが other（その他）で実寸が読めない → 採寸不要（2026-12-11 ユーザー判断）
+    p, units, _ = _build(_hit("靴下", "ALPHA ソックス", desc="綿100%"))
+    assert p.own_category is not None and p.own_category.id == "other"
+    assert p.measurements_status == "not_applicable"
+    assert units["measurements"]["reason"] == "not_applicable"
+
+
+def test_other_category_keeps_measurements_when_found():
+    # カテゴリが決まらなかった服もあるので、読めた実寸は残す
+    p, units, _ = _build(_hit("靴下", "ALPHA ルームウェア", desc="サイズ M 着丈 70cm 身幅 52cm"))
+    assert p.own_category is not None and p.own_category.id == "other"
+    assert p.measurements_status == "found" and p.measurements
