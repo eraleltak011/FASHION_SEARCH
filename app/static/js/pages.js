@@ -444,6 +444,77 @@ const DEBUG_STATUS = { all: "すべて", shown: "画面に出る", published: "�
 const DEBUG_STOCK = { all: "在庫: すべて", in: "在庫あり", out: "売り切れ", unknown: "在庫不明" };
 const num = (n) => n.toLocaleString();
 
+// デバッグのトップ。管理用のページはここに足していく
+const DEBUG_PAGES = [
+  ["/debug/shops", "ショップ一覧", "取得元・ショップごとの件数（取得・在庫あり・掲載・非掲載の理由）と、ショップの全商品"],
+  ["/debug/no-measurements", "採寸がない商品", "掲載中で実寸が読めていない商品（読み取りの改善候補）。カテゴリ・ショップ別の件数"],
+];
+
+function renderDebugHome() {
+  setTitle("デバッグ");
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "デバッグ・管理")),
+    el("p", { class: "hint" }, "DB の中身を確かめるためのページです（DEBUG_PAGES=true のときだけ表示）。外部のサイト・API は呼びません。"),
+    el("ul", { class: "debug-menu" }, ...DEBUG_PAGES.map(([href, title, text]) => el("li", {},
+      el("a", { href }, el("b", {}, title), el("span", { class: "debug-mute" }, text)))))));
+}
+
+// 採寸（実寸）がない掲載中の商品
+const MEASURE_STATUS = { not_found: "説明文から読めなかった", unknown: "判定できない" };
+async function renderDebugNoMeasure() {
+  setTitle("デバッグ: 採寸がない商品");
+  const params = new URLSearchParams(location.search);
+  root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
+  let d;
+  try { d = await getJSON(`/api/debug/no-measurements?${params}`); } catch (e) { loadingFailed(e, renderDebugNoMeasure); return; }
+  const link = (changes) => {
+    const p = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(changes)) { if (v === null || v === "") p.delete(k); else p.set(k, v); }
+    if (!("page" in changes)) p.delete("page");
+    const qs = p.toString();
+    return `${location.pathname}${qs ? `?${qs}` : ""}`;
+  };
+  const chips = (key, items) => el("ul", { class: "chip-list" },
+    el("li", {}, el("a", { class: `chip ${params.get(key) ? "" : "is-active"}`, href: link({ [key]: null }) }, "すべて")),
+    ...items.map(([v, label]) => el("li", {}, el("a", { class: `chip ${params.get(key) === v ? "is-active" : ""}`, href: link({ [key]: v }) }, label))));
+  const stockNow = params.get("stock") || "in";
+  const stockBar = el("ul", { class: "chip-list" }, ...[["in", "在庫あり"], ["out", "売り切れ"], ["all", "在庫: すべて"]].map(([k, v]) =>
+    el("li", {}, el("a", { class: `chip ${stockNow === k ? "is-active" : ""}`, href: link({ stock: k === "in" ? null : k, category: null, shop: null }) }, v))));
+  const q = el("input", { type: "search", class: "page-search", name: "q", value: params.get("q") || "", placeholder: "商品名・ブランドで絞る" });
+  const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); location.href = link({ q: q.value.trim() }); } },
+    q, el("button", { class: "btn btn-outline", type: "submit" }, "絞る"));
+  const nav = () => el("p", { class: "debug-nav" }, `${num(d.total)}件（${d.page}/${d.pages}ページ） `,
+    d.page > 1 ? el("a", { href: link({ page: d.page - 1 }) }, "← 前") : null, " ",
+    d.page < d.pages ? el("a", { href: link({ page: d.page + 1 }) }, "次 →") : null);
+  const two = (a, b) => [a || "", el("br"), el("span", { class: "debug-mute" }, b || "")];
+  const rows = d.items.map((it) => el("tr", {},
+    el("td", {}, it.image_url && isHttps(it.image_url) ? el("img", { class: "debug-thumb", src: it.image_url, loading: "lazy", alt: "" }) : null),
+    el("td", {}, ...two(it.name, `${it.source}:${it.product_id}`)),
+    el("td", {}, it.master_brand || ""),
+    el("td", {}, ...two(it.shop_name, it.shop_id)),
+    el("td", {}, it.category || el("span", { class: "debug-mute" }, "(なし)")),
+    el("td", {}, MEASURE_STATUS[it.status] || it.status),
+    el("td", { class: "num" }, typeof it.price === "number" ? yen(it.price) : ""),
+    el("td", {}, it.in_stock ? "在庫あり" : el("span", { class: "debug-ng" }, "売り切れ")),
+    el("td", {}, el("a", { href: `/products/${encodeURIComponent(it.source)}/${encodeURIComponent(it.product_id)}` }, "画面"), " ",
+      it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null)));
+  const head = ["", "商品名 / ID", "ブランド", "ショップ", "独自カテゴリ", "採寸", "価格", "在庫", ""];
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    breadcrumb(["デバッグ", "/debug"], ["採寸がない商品"]),
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "採寸がない商品")),
+    el("p", { class: "hint" }, "掲載中で、実寸を扱う商品（バッグ・靴などは除く）のうち、実寸が1つも読めていないもの。件数の内訳は在庫の条件だけで数えています。"),
+    stockBar,
+    d.statuses.length ? chips("status", d.statuses.map((s) => [s.value, `${MEASURE_STATUS[s.value] || s.value} ${num(s.count)}`])) : null,
+    d.categories.length ? chips("category", d.categories.map((c) => [c.value, `${c.value} ${num(c.count)}`])) : null,
+    d.shops.length ? el("details", { class: "debug-details" }, el("summary", {}, `ショップ別（上位${d.shops.length}）`),
+      chips("shop", d.shops.map((s) => [s.value, `${s.value} ${num(s.count)}`]))) : null,
+    form, nav(),
+    el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
+      el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i === 6 ? "num" : null }, h)))),
+      el("tbody", {}, ...rows))),
+    nav()));
+}
+
 async function renderDebugShops() {
   setTitle("デバッグ: ショップ別の商品");
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
@@ -461,6 +532,7 @@ async function renderDebugShops() {
       ...cols.map(([, k]) => el("td", { class: "num" }, num(s[k]))),
       el("td", {}, fmtDate(s.fetched_at))))));
   root.replaceChildren(el("div", { class: "page-wrap" },
+    breadcrumb(["デバッグ", "/debug"], ["ショップ一覧"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "ショップ別の商品")),
     el("p", { class: "hint" }, "「画面に出る」= 掲載かつ在庫あり（売り切れ・在庫不明は検索に出さない）。「ブランド外」= ブランドが読めない・マスタにない。"),
     el("div", { class: "debug-scroll" }, table)));
@@ -511,7 +583,7 @@ async function renderDebugShop(source, shopId) {
       it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null)));
   const head = ["", "商品名 / ID", "マスタのブランド / 取得元のブランド", "独自カテゴリ / 判定", "店のカテゴリ", "価格", "在庫", "掲載", ""];
   root.replaceChildren(el("div", { class: "page-wrap" },
-    breadcrumb(["デバッグ", "/debug/shops"], [`${source} / ${shopId}`]),
+    breadcrumb(["デバッグ", "/debug"], ["ショップ一覧", "/debug/shops"], [`${source} / ${shopId}`]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, shopId)),
     status,
     d.reasons.length ? chips("reason", d.reasons.map((r) => [r.value, `${r.value} ${num(r.count)}`])) : null,
@@ -937,6 +1009,8 @@ function route() {
   if ((m = path.match(/^\/products\/([A-Za-z0-9_-]+)$/))) { location.replace(`/products/yahoo/${encodeURIComponent(m[1])}${location.search}`); return null; }
   if (path === "/sale") return renderSale();
   if (path === "/favorites") return renderFavorites();
+  if (path === "/debug") return renderDebugHome();
+  if (path === "/debug/no-measurements") return renderDebugNoMeasure();
   if (path === "/debug/shops") return renderDebugShops();
   if ((m = path.match(/^\/debug\/shops\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_.-]+)$/))) return renderDebugShop(m[1], m[2]);
   return notFound("ページ", ["ホームへ", "/"]);

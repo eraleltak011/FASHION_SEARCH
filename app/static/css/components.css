@@ -266,15 +266,21 @@ dialog::backdrop { background: var(--c-overlay); }
 .saved-remove { flex: none; width: 32px; height: 32px; border: 0; background: none; color: var(--c-muted); cursor: pointer; font-size: 1rem; }
 .saved-remove:hover { color: var(--c-ink); }
 
-/* デバッグ（/debug/shops）。表で全件を見るための最低限の見た目 */
+/* デバッグ（/debug）。表で全件を見るための最低限の見た目 */
 .debug-scroll { overflow-x: auto; }
 .debug-table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.5; }
-.debug-table th, .debug-table td { border-bottom: 1px solid #eee; padding: 4px 6px; text-align: left; vertical-align: top; }
-.debug-table th { background: #fafafa; position: sticky; top: 0; white-space: nowrap; }
+.debug-table th, .debug-table td { border-bottom: 1px solid var(--c-line); padding: 4px 6px; text-align: left; vertical-align: top; }
+.debug-table th { background: var(--c-surface-2); position: sticky; top: 0; white-space: nowrap; }
 .debug-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.debug-table tbody tr:hover td { background: #fffbe6; }
-.debug-thumb { width: 56px; height: 56px; object-fit: cover; background: #f3f3f3; }
-.debug-ok { color: #18794e; } .debug-ng { color: #c4320a; } .debug-mute { color: #888; }
+.debug-table tbody tr:hover td { background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
+.debug-thumb { width: 56px; height: 56px; object-fit: cover; background: #fff; }
+.debug-ok { color: #3fa36b; } .debug-ng { color: #e0603a; } .debug-mute { color: var(--c-muted); }
+/* デバッグのトップ（管理用のページの一覧） */
+.debug-menu { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.debug-menu a { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--c-line); border-radius: 10px; text-decoration: none; color: var(--c-ink); background: var(--c-raise); }
+.debug-menu a:hover { border-color: var(--c-accent); }
+.debug-menu .debug-mute { font-size: var(--fs-sm); }
+.debug-details { margin: 8px 0; } .debug-details summary { cursor: pointer; color: var(--c-muted); }
 .debug-form { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .debug-nav { margin: 8px 0; }
 .chip.is-active { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }

@@ -1,9 +1,21 @@
 """デバッグ用の商品一覧の API（/api/debug/shops）。架空のデータだけを使う。"""
 
+import pytest
 from psycopg.types.json import Jsonb
 
 from tests.test_pages_api import client  # noqa: F401  （client は fixture）
 from tests.test_storage import _insert
+
+
+@pytest.fixture(autouse=True)
+def debug_on(monkeypatch):
+    """デバッグページを有効にする（DEBUG_PAGES=true）。"""
+    from app.config import get_settings
+
+    monkeypatch.setenv("DEBUG_PAGES", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 def _raw(db, pid, *, shop="cm-x", name="P", in_stock=True):
@@ -50,3 +62,33 @@ def test_debug_shop_counts_and_filters(client, db):  # noqa: F811
     assert client.get("/api/debug/shops/test/cm-x?q=coa").json()["total"] == 1
     assert client.get("/api/debug/shops/test/cm-x?stock=out").json()["total"] == 1
     assert client.get("/api/debug/shops/test/cm-x?status=nope").status_code == 422
+
+
+def test_debug_pages_are_hidden_when_flag_is_off(client, monkeypatch):  # noqa: F811
+    from app.config import get_settings
+
+    assert client.get("/api/site").json() == {"debug_pages": True}
+    assert client.get("/debug").status_code == 200
+    monkeypatch.setenv("DEBUG_PAGES", "false")
+    get_settings.cache_clear()
+    assert client.get("/api/site").json() == {"debug_pages": False}
+    for path in ("/debug", "/debug/shops", "/debug/no-measurements", "/api/debug/shops",
+                 "/api/debug/no-measurements", "/debug/shops/test/cm-x"):  # fmt: skip
+        assert client.get(path).status_code == 404, path
+
+
+def test_debug_no_measurements(client, db):  # noqa: F811
+    ms = [{"size": "M", "hem_width_cm": 20}]
+    _insert(db, "has", measurements=ms, measurements_status="found", product_name="A PANTS")
+    _insert(db, "none", measurements_status="not_found", product_name="B PANTS")
+    _insert(db, "unk", measurements_status="unknown", product_name="C PANTS", categories=("tops",))
+    _insert(db, "bag", measurements_status="not_applicable", product_name="D BAG")
+    _insert(db, "sold", measurements_status="not_found", in_stock=False, product_name="E PANTS")
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET own_category_id = own_category_ids[1]")
+    d = client.get("/api/debug/no-measurements").json()
+    assert [i["product_id"] for i in d["items"]] == ["unk", "none"]  # 新しい順・在庫ありだけ
+    assert {c["value"]: c["count"] for c in d["statuses"]} == {"not_found": 1, "unknown": 1}
+    assert client.get("/api/debug/no-measurements?stock=all").json()["total"] == 3
+    one = client.get("/api/debug/no-measurements?category=tops&q=c%20pants").json()
+    assert [i["product_id"] for i in one["items"]] == ["unk"]

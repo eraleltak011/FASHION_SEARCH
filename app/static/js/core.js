@@ -504,6 +504,17 @@ export function initChrome() {
   updateFavCount();
   window.addEventListener("storage", updateFavCount);
   initThemeToggle();
+  initDebugNav();
+}
+
+// メニューの「デバッグ」: DEBUG_PAGES=true のときだけ出す（/api/site。ページごとに1回）
+async function initDebugNav() {
+  const links = $$("[data-debug-nav]");
+  if (!links.length) return;
+  try {
+    const site = await getJSON("/api/site");
+    for (const a of links) a.hidden = !site.debug_pages;
+  } catch { /* 出さないまま */ }
 }
 
 // 表示テーマ（既定はチャコール）。js/theme.js が読み込み時に html[data-theme] を付けている

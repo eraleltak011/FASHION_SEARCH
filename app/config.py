@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     retention_days: int = 0
     raw_dir: str = "/app/data/raw"
 
+    # デバッグ・管理用のページ（/debug。メニューの「デバッグ」）。
+    # 既定はオフ（.env で DEBUG_PAGES=true にするとオン）
+    debug_pages: bool = False
+
     def database_conninfo(self, dbname: str | None = None) -> str:
         if self.postgres_password is None or not self.postgres_password.get_secret_value():
             raise MissingCredentialsError(

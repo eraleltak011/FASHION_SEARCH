@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal
 
 import psycopg
 import yaml
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
@@ -79,6 +79,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="fashion-search (Phase 0)", lifespan=lifespan)
 
 # デバッグ用の商品一覧の API（/api/debug/shops。DB を読むだけ。画面は /debug/shops）
+from app.debug import require_debug  # noqa: E402
 from app.debug import router as debug_router  # noqa: E402
 
 app.include_router(debug_router)
@@ -200,12 +201,29 @@ def page_detail(slug: str = PathParam(max_length=200)) -> FileResponse:
     return _page("page.html")
 
 
-@app.get("/debug/shops", include_in_schema=False)
-def page_debug_shops() -> FileResponse:
+class SiteConfig(BaseModel):
+    debug_pages: bool  # メニューに「デバッグ」を出すか（DEBUG_PAGES）
+
+
+@app.get("/api/site", response_model=SiteConfig, include_in_schema=False)
+def api_site() -> SiteConfig:
+    """画面の出し分けに使う設定（秘密の値は入れない）。"""
+    return SiteConfig(debug_pages=get_settings().debug_pages)
+
+
+# デバッグ・管理用のページ（DEBUG_PAGES=true のときだけ。オフなら 404）
+@app.get("/debug", include_in_schema=False, dependencies=[Depends(require_debug)])
+@app.get("/debug/shops", include_in_schema=False, dependencies=[Depends(require_debug)])
+@app.get("/debug/no-measurements", include_in_schema=False, dependencies=[Depends(require_debug)])
+def page_debug() -> FileResponse:
     return _page("page.html")
 
 
-@app.get("/debug/shops/{source}/{shop_id}", include_in_schema=False)
+@app.get(
+    "/debug/shops/{source}/{shop_id}",
+    include_in_schema=False,
+    dependencies=[Depends(require_debug)],
+)
 def page_debug_shop(
     source: str = PathParam(max_length=32), shop_id: str = PathParam(max_length=100)
 ) -> FileResponse:
