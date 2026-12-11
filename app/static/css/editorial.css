@@ -529,3 +529,4 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 .narrow-facet.is-child { padding-left: 34px; }
 .narrow-facet.is-child .narrow-facet-name { font-weight: 500; font-size: var(--fs-sm); }
 .narrow-facet.is-child .narrow-facet-bar { height: 2px; }
+.narrow-facet-note { margin: var(--sp-2) 0 0; }

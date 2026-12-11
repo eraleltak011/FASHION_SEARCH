@@ -6,6 +6,7 @@
 // - 消すとき: 素材などが読み取れていない商品は消さずに残す（推測で消さない）
 // - 残すとき: 素材・特徴が読み取れていない商品は「判定できない」として出さない（件数だけ伝える）
 // - 同じ種類で複数「残す」と、どれかに当たるもの。種類が違えば、すべてに当たるもの
+// - 「残す」がある種類のタブは、その種類の「残す」を外して数える（ほかの候補も足せるように）
 import {
   el, icon, getJSON, store, productCard, productKey, skeletonCards, notice, emptyState,
   hiddenBrands, showToast, MATERIALS,
@@ -95,23 +96,23 @@ export async function renderNarrow(root, setTitle) {
   const exValues = (kind) => (kind === "brand" ? hiddenBrands.names() : valuesOf(st.ex, kind));
   const keepValues = (kind) => valuesOf(st.keep, kind);
   const isKept = (kind, v) => keepValues(kind).includes(v);
-  const isCut = (kind, v) => exValues(kind).includes(v);
   const exCount = () => KINDS.reduce((n, [k]) => n + exValues(k).length, 0);
   const keepCount = () => KINDS.reduce((n, [k]) => n + keepValues(k).length, 0);
 
-  // API の条件（一覧と件数で同じもの）
-  function params() {
+  // API の条件（一覧と件数で同じもの）。skipKeep の種類は「残す」を付けない（その種類のタブの件数用）
+  function params(skipKeep = null) {
     const p = new URLSearchParams();
+    const keepOf = (kind) => (kind === skipKeep ? [] : st.keep[kind]);
     if (st.gender !== "all") p.set("gender", st.gender);
     if (!st.used) p.set("condition", "new");
     if (st.q) p.set("q", st.q);
-    for (const v of st.keep.category) p.append("category", v);
-    for (const v of st.keep.brand) p.append("brand", v);
-    for (const v of st.keep.material) p.append("keep_material", v);
-    for (const v of st.keep.blend) p.append("blend", v);
-    for (const s of st.keep.shop) p.append("keep_shop", s.value);
-    for (const v of st.keep.size) p.append("stock_size", v);
-    for (const v of st.keep.color) p.append("color_family", v);
+    for (const v of keepOf("category")) p.append("category", v);
+    for (const v of keepOf("brand")) p.append("brand", v);
+    for (const v of keepOf("material")) p.append("keep_material", v);
+    for (const v of keepOf("blend")) p.append("blend", v);
+    for (const s of keepOf("shop")) p.append("keep_shop", s.value);
+    for (const v of keepOf("size")) p.append("stock_size", v);
+    for (const v of keepOf("color")) p.append("color_family", v);
     for (const v of st.ex.color) p.append("exclude_color_family", v);
     for (const v of st.ex.category) p.append("exclude_category", v);
     for (const v of st.ex.material) p.append("exclude_material", v);
@@ -209,11 +210,13 @@ export async function renderNarrow(root, setTitle) {
 
   async function keep(kind, value, label) {
     const snap = snapshot();
+    const adding = keepValues(kind).length > 0;  // 同じ種類の「残す」に足す（どれかに当たるもの）
     push(st.keep, kind, value, label);
     pull(st.ex, kind, value);  // 消していたものを残すときは、消すのをやめる
     if (kind === "brand" && hiddenBrands.has(value)) await hiddenBrands.unhide(value);
     save();
-    showToast(`「${shortLabel(kind, value, label)}」だけを残しました`, { label: "元に戻す", run: () => restoreFrom(snap) });
+    const name = shortLabel(kind, value, label);
+    showToast(adding ? `残すものに「${name}」を足しました` : `「${name}」だけを残しました`, { label: "元に戻す", run: () => restoreFrom(snap) });
     refresh(true);
   }
 
@@ -252,9 +255,10 @@ export async function renderNarrow(root, setTitle) {
       const vals = pairs(st.ex, kind);
       return vals.length ? chipGroup(`消した: ${title}`, kind, vals, "is-cut", kind === "brand" ? "（検索画面の非表示と共通）" : null) : null;
     }).filter(Boolean);
-    exPanel.replaceChildren(...keepGroups, ...cutGroups, k || n ? el("div", { class: "narrow-ex-foot" },
+    // replaceChildren は null を「null」という文字で入れるので、null を渡さない
+    exPanel.replaceChildren(...keepGroups, ...cutGroups, ...(k || n ? [el("div", { class: "narrow-ex-foot" },
       el("p", { class: "hint" }, "消すとき、素材・特徴が読み取れていない服は残します。"),
-      el("button", { type: "button", class: "link-btn", onclick: clearAll }, "ぜんぶ外す")) : null);
+      el("button", { type: "button", class: "link-btn", onclick: clearAll }, "ぜんぶ外す"))] : []));
     renderWant();
   }
   exBtn.addEventListener("click", () => {
@@ -273,11 +277,13 @@ export async function renderNarrow(root, setTitle) {
 
   // ---------------------------------------------------------------- 多いものから選ぶ（件数）
   let facets = null, lastTotal = null, deltaTimer = null, showAll = false, facetCtrl = null;
+  // 「残す」がある種類のタブの件数（その種類の「残す」を外して数えたもの）。{ kind, data }
+  let tabFacets = null, tabCtrl = null;
   const openGroups = new Set();  // アイテムのタブで子を開いている親
   function renderTabs() {
     tabs.replaceChildren(...KINDS.map(([kind, title]) => el("button", {
       type: "button", role: "tab", class: "narrow-tab", "aria-selected": String(st.tab === kind),
-      onclick: () => { st.tab = kind; showAll = false; save(); renderTabs(); renderFacets(); },
+      onclick: () => { st.tab = kind; showAll = false; save(); renderTabs(); renderFacets(); loadTabFacets(); },
     }, title, keepValues(kind).length ? el("span", { class: "narrow-tab-dot", "aria-label": "残す条件あり" }) : null)));
   }
   function actionButtons(kind, value, label, count) {
@@ -296,7 +302,8 @@ export async function renderNarrow(root, setTitle) {
   }
   // 1行（名前・件数・割合・バー・残す/消す）。base はバーの長さの基準（いちばん多い行か、親の件数）
   function facetRow(kind, f, base, opts = {}) {
-    const share = facets.total ? Math.round((f.count / facets.total) * 100) : 0;
+    const all = opts.total || 0;  // 割合の分母（そのタブの件数の合計）
+    const share = all ? Math.round((f.count / all) * 100) : 0;
     const fill = el("i");
     fill.style.width = `${Math.max(2, (f.count / Math.max(1, base)) * 100)}%`;  // CSP で style 属性は使えない
     const name = opts.name || labelOf(kind, f.value, f.label);
@@ -311,9 +318,10 @@ export async function renderNarrow(root, setTitle) {
 
   // アイテムは親（パンツなど）を多い順に、その下に子（デニムなど）を多い順に並べる。
   // 子は親の行の「▸」で開く（残している親と、親が1つだけのときは最初から開く）
-  function renderCategoryTree(rows) {
+  function renderCategoryTree(rows, total) {
     const byId = Object.fromEntries(rows.map((f) => [f.value, f]));
     const parents = rows.filter((f) => isGroup(f.value)).sort((a, b) => b.count - a.count);
+    const keptHere = keepValues("category").length > 0;
     const kids = (gid) => rows.filter((f) => parentOf[f.value] === gid).sort((a, b) => b.count - a.count);
     // 親がない子（マスタにない ID など）は最後に並べる
     const orphans = rows.filter((f) => !isGroup(f.value) && !byId[parentOf[f.value]]).sort((a, b) => b.count - a.count);
@@ -321,36 +329,66 @@ export async function renderNarrow(root, setTitle) {
     const items = [];
     for (const g of parents) {
       const children = kids(g.value);
-      const open = openGroups.has(g.value) || isKept("category", g.value) || parents.length === 1
+      const open = openGroups.has(g.value) || isKept("category", g.value) || (parents.length === 1 && !keptHere)
         || children.some((c) => isKept("category", c.value));
       const toggle = children.length ? el("button", {
         type: "button", class: "narrow-tree-toggle", "aria-expanded": String(open),
         "aria-label": `${catNames[g.value] || g.value} の中のアイテム（${children.length}）を${open ? "閉じる" : "開く"}`,
         onclick: () => { if (open) { openGroups.delete(g.value); } else openGroups.add(g.value); renderFacets(); },
       }, el("span", { "aria-hidden": "true" }, open ? "▾" : "▸")) : el("span", { class: "narrow-tree-toggle is-empty", "aria-hidden": "true" });
-      items.push(facetRow("category", g, max, { name: catNames[g.value] || g.value, cls: "is-parent", toggle }));
-      if (open) for (const c of children) items.push(facetRow("category", c, g.count, { cls: "is-child" }));
+      items.push(facetRow("category", g, max, { name: catNames[g.value] || g.value, cls: "is-parent", toggle, total }));
+      if (open) for (const c of children) items.push(facetRow("category", c, g.count, { cls: "is-child", total }));
     }
-    for (const o of orphans) items.push(facetRow("category", o, max));
+    for (const o of orphans) items.push(facetRow("category", o, max, { total }));
     facetBox.replaceChildren(el("ul", { class: "narrow-facet-list narrow-tree" }, ...items));
   }
 
   function renderFacets() {
-    if (!facets) { facetBox.replaceChildren(el("p", { class: "hint" }, "数えています…")); return; }
-    let rows = (facets.facets[st.tab] || []).map((f) => (st.tab === "color" ? { ...f, value: colorId(f.value) } : f));
+    // 「残す」がある種類は、その種類の「残す」を外して数えた件数を使う（まだ届いていなければ待つ）
+    const own = keepValues(st.tab).length > 0;
+    const src = own ? (tabFacets && tabFacets.kind === st.tab ? tabFacets.data : null) : facets;
+    if (!src) { facetBox.replaceChildren(el("p", { class: "hint" }, "数えています…")); return; }
+    const total = src.total;
+    let rows = (src.facets[st.tab] || []).map((f) => (st.tab === "color" ? { ...f, value: colorId(f.value) } : f));
     if (st.tab === "size") {
       // サイズは小さい順（XS → XL、数字）。並びにないサイズは後ろへ
       const at = (v) => { const i = sizeOrder.indexOf(v); return i < 0 ? 999 : i; };
       rows = [...rows].sort((a, b) => at(a.value) - at(b.value) || b.count - a.count);
     }
     if (!rows.length) { facetBox.replaceChildren(el("p", { class: "hint" }, "候補はありません。")); return; }
-    if (st.tab === "category") { renderCategoryTree(rows); return; }
+    const note = own ? el("p", { class: "hint narrow-facet-note" }, `${KIND_NAME[st.tab]}の「残す」を外したときの数です。「残す」を足すと、どれかに当たる服が残ります。`) : null;
+    if (st.tab === "category") {
+      renderCategoryTree(rows, total);
+      if (note) facetBox.prepend(note);
+      return;
+    }
     const max = Math.max(1, ...rows.map((f) => f.count));
     const shown = showAll ? rows : rows.slice(0, FACET_ROWS);
-    facetBox.replaceChildren(
-      el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => facetRow(st.tab, f, max))),
-      rows.length > FACET_ROWS ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
-        showAll ? "少なく表示" : `もっと見る（${rows.length - FACET_ROWS}）`) : null);
+    const more = rows.length > FACET_ROWS ? el("button", { type: "button", class: "link-btn narrow-more", onclick: () => { showAll = !showAll; renderFacets(); } },
+      showAll ? "少なく表示" : `もっと見る（${rows.length - FACET_ROWS}）`) : null;
+    // replaceChildren は null を「null」という文字で入れるので、null を渡さない
+    facetBox.replaceChildren(...[note, el("ul", { class: "narrow-facet-list" }, ...shown.map((f) => facetRow(st.tab, f, max, { total }))), more].filter(Boolean));
+  }
+
+  // 「残す」がある種類のタブの件数を、その種類の「残す」を外して数え直す
+  async function loadTabFacets() {
+    tabCtrl?.abort();
+    tabCtrl = null;
+    const kind = st.tab;
+    if (!keepValues(kind).length) { tabFacets = null; return; }
+    const c = new AbortController();
+    tabCtrl = c;
+    const p = params(kind);
+    p.set("limit", "60");
+    try {
+      const data = await getJSON(`/api/narrow/facets?${p}`, c.signal);
+      if (c !== tabCtrl) return;
+      tabFacets = { kind, data };
+      renderFacets();
+    } catch (e) {
+      if (e.name === "AbortError" || c !== tabCtrl) return;
+      if (st.tab === kind) facetBox.replaceChildren(notice(e.message, loadTabFacets));
+    }
   }
   async function loadFacets() {
     facetCtrl?.abort();
@@ -372,6 +410,8 @@ export async function renderNarrow(root, setTitle) {
         deltaTimer = setTimeout(() => { delta.hidden = true; }, 2600);
       }
       lastTotal = data.total;
+      // カードをその場で外したあとも「さらに表示」が正しく出るように、件数を一覧にも反映する
+      if (!listCtrl) { listTotal = data.total; moreBox.hidden = !listTotal || next > listTotal; }
       renderTabs();
       renderFacets();
     } catch (e) {
@@ -399,6 +439,8 @@ export async function renderNarrow(root, setTitle) {
   }
   // 消したものに当たるカードをその場で外す（並びは変わらないので、残りの続きから読み込める）
   function dropCards(kind, value) {
+    // 読み込み中の続きは、古い位置から取っているので止める（refresh で残りの続きから取り直す）
+    if (listCtrl) { listCtrl.abort(); listCtrl = null; }
     for (const card of [...grid.children]) {
       const p = loaded.get(card.dataset.key);
       if (p && matches(kind, value, p)) { card.remove(); loaded.delete(card.dataset.key); }
@@ -476,8 +518,9 @@ export async function renderNarrow(root, setTitle) {
     for (const f of p.fabric_features || []) if (f && f.label) opts.push(["blend", f.label, null]);
     if (p.shop && p.shop.shop_id) opts.push(["shop", p.shop.shop_id, p.shop.name]);
     const colors = (p.stock_color_families && p.stock_color_families.length ? p.stock_color_families : p.color_families) || [];
-    for (const c of colors) if (!opts.some(([k, v]) => k === "color" && v === colorId(c))) opts.push(["color", colorId(c), null]);
-    for (const z of p.stock_sizes || []) opts.push(["size", z, null]);
+    // 色は系統の一覧にあるものだけ（ない名前を送ると API が 400 を返す）
+    for (const c of colors) if (colorIdByName[c] && !opts.some(([k, v]) => k === "color" && v === colorId(c))) opts.push(["color", colorId(c), null]);
+    for (const z of new Set(p.stock_sizes || [])) if (z) opts.push(["size", z, null]);
     const close = () => sheet.close();
     const act = (fn) => () => { close(); fn(); };
     sheet.replaceChildren(
@@ -502,7 +545,9 @@ export async function renderNarrow(root, setTitle) {
         opts.some(([k]) => k === "material")
           ? el("p", { class: "hint" }, "素材で消すと、その素材が少しでも入っている服を消します（読み取れていない服は残ります）。素材で残すと、その素材が入っている服だけにします（読み取れていない服は出しません）。")
           : null,
-        el("p", { class: "hint" }, "色を消すと、その色しかない服を消します（ほかの色があれば残ります）。サイズと色で残すと、その色・サイズの在庫がある服だけにします。")));
+        opts.some(([k]) => k === "color" || k === "size")
+          ? el("p", { class: "hint" }, "色を消すと、その色しかない服を消します（ほかの色があれば残ります）。サイズと色で残すと、その色・サイズの在庫がある服だけにします。")
+          : null));
     sheet.showModal();
   }
   sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.close(); });
@@ -520,6 +565,7 @@ export async function renderNarrow(root, setTitle) {
   function refresh(list = true) {
     renderEx();
     loadFacets();
+    loadTabFacets();
     if (list) loadList(false);
     else if (!grid.children.length || loaded.size < PAGE / 2) loadList(loaded.size > 0);
   }
