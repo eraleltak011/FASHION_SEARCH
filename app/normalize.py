@@ -5,7 +5,7 @@ from typing import Any
 
 from app.category_master import CategoryMaster, get_master
 from app.colors import colorme_option_colors, colors_from_name, merge_colors
-from app.extraction import extract_all
+from app.extraction import extract_all, strip_page_chrome
 from app.models.product import Product
 from app.normalize_extra import (
     brand_resolver,
@@ -98,6 +98,8 @@ def build_product(
     raw: 元の hit（dict）。カラーミーのバリエーション（_colorme）から色・在庫を読むときに使う。
     inventories: Yahoo! の商品詳細の (Inventories, 取得日時)。色×サイズの在庫に使う。"""
     p = to_product(hit, fetched_at)
+    if (desc := strip_page_chrome(hit.description)) != hit.description:
+        hit = hit.model_copy(update={"description": desc})
     seller_id = hit.seller.seller_id if hit.seller else None
     ex = extract_all(hit.name, hit.head_line, hit.description, seller_id)
     p.materials, p.materials_status = ex.materials, ex.materials_status

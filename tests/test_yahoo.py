@@ -303,7 +303,7 @@ def test_extraction_from_fixture(ok_payload):
     ex = extract_all(hit.name, hit.head_line, hit.description)
     mats = {(m.material, m.percent, m.part) for m in ex.materials}
     assert ("nylon", 100.0, "表地") in mats
-    assert ("polyester", 100.0, "裏地") in mats
+    assert ("polyester", 100.0, "裏地") not in mats  # 裏地は保存しない
     assert "ripstop" in {f.name for f in ex.fabric_structure}
     sizes = {m.size: m for m in ex.measurements}
     assert sizes["M"].hem_width_cm == 21 and sizes["L"].thigh_width_cm == 33
@@ -458,7 +458,6 @@ def test_material_part_far_from_label_and_order():
         ("acrylic", 4.0, "表地"),
         ("rayon", 3.0, "表地"),
         ("nylon", 3.0, "表地"),
-        ("polyester", 100.0, "裏地"),
     ]
 
 

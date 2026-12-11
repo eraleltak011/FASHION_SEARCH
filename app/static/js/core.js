@@ -4,7 +4,7 @@
 export const MATERIALS = {
   cotton: "コットン", nylon: "ナイロン", polyester: "ポリエステル", wool: "ウール",
   linen: "リネン", polyurethane: "ポリウレタン", rayon: "レーヨン", acrylic: "アクリル",
-  cupro: "キュプラ", silk: "シルク",
+  cupro: "キュプラ", silk: "シルク", leather: "レザー",
 };
 export const FABRICS = {
   ripstop: "リップストップ", twill: "ツイル", oxford: "オックスフォード", satin: "サテン",

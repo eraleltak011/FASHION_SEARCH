@@ -473,3 +473,62 @@ def test_deepinsideinc_template_header_with_four_values():
     six = hdr + "S 70cm 28cm 60cm 50cm 33cm 22cm"
     m = extract_all("x", None, six, "deepinsideinc").measurements[0]
     assert (m.rise_cm, m.inseam_cm, m.thigh_width_cm) == (28.0, 60.0, 33.0)
+
+
+def test_leather_and_lining():
+    """革はレザーにまとめる。裏地の素材は保存しない。合成皮革はレザーにしない。"""
+    e = extract_all("x", None, "MATERIAL<br>表地 : Sheepskin100%<br>裏地 : Polyester100%")
+    assert [(m.material, m.percent) for m in e.materials] == [("leather", 100.0)]
+    e = extract_all("x", None, "素材: 牛革 100%")
+    assert [m.material for m in e.materials] == ["leather"]
+    e = extract_all("x", None, "素材: 合成皮革 100%")
+    assert e.materials == []
+    e = extract_all("x", None, "素材: フェイクレザー 100%")
+    assert e.materials == []
+    # 裏地だけの記載は素材なし。「裏地なし」の後の素材は表の素材
+    assert extract_all("x", None, "裏地: ポリエステル100%").materials == []
+    e = extract_all("x", None, "裏地なし。素材: 綿100%")
+    assert [m.material for m in e.materials] == ["cotton"]
+
+
+def test_page_chrome_is_not_description():
+    """店のページの「最近見た商品」などより後ろ（他商品の素材・色）は読まない。"""
+    from app.extraction import strip_page_chrome
+
+    body = "コーチジャケット。" * 20 + "表地: 綿100%"
+    text = body + "<br>オプションの値段詳細<br>YOUR RECENTLY VIEWED ITEMS<br>Denim Pants - INDIGO"
+    assert strip_page_chrome(text) == body + "<br>"
+    assert strip_page_chrome("オプションの値段詳細 短い") == "オプションの値段詳細 短い"
+
+
+def test_leather_without_percent():
+    """革は混率なしで書かれることが多い。素材の見出しの直後の革の語だけを読む。"""
+    for text in (
+        "素材：ゴートスキン(山羊革)",
+        "Material ・ ラムレザー",
+        "-素材- 馬革",
+        "shell:lamb leather / lining:silk100%",
+    ):
+        mats = extract_all("x", None, text).materials
+        assert [(m.material, m.percent) for m in mats if m.material == "leather"] == [
+            ("leather", None)
+        ], text
+    assert extract_all("x", None, "素材：フェイクレザー").materials == []
+    assert extract_all("x", None, "素材：PU leather").materials == []
+    assert extract_all("x", None, "素材はイタリア製のレザーです").materials == []
+    # ライニングは裏地
+    assert (
+        extract_all("x", None, "表地: 綿100% ライニング: ポリエステル100%").materials[-1].material
+        == "cotton"
+    )
+
+
+def test_lining_label_variants():
+    """「表地、裏地:ナイロン100%」は表地の素材。「裏地:なし」の後の素材は表の素材。"""
+    assert [
+        m.material for m in extract_all("x", None, "■素材:50D 表地、裏地:ナイロン 100%").materials
+    ] == ["nylon"]
+    assert [
+        m.material
+        for m in extract_all("x", None, "裏地:なし、透け感:あり ■ 素材 麻:100%").materials
+    ] == ["linen"]

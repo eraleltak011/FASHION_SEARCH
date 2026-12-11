@@ -32,7 +32,58 @@ MATERIALS: dict[str, tuple[str, ...]] = {
     "acrylic": ("アクリル", "acrylic"),
     "cupro": ("キュプラ", "cupro"),
     "silk": ("シルク", "絹", "silk"),
+    # 革はすべて「レザー」にまとめる（2026-12-11 ユーザー判断）。合成皮革・フェイクレザーは除く
+    "leather": (
+        "レザー",
+        "本革",
+        "天然皮革",
+        "皮革",
+        "革",
+        "牛革",
+        "牛皮",
+        "羊革",
+        "羊皮",
+        "豚革",
+        "豚皮",
+        "山羊革",
+        "ヤギ革",
+        "馬革",
+        "馬皮",
+        "鹿革",
+        "鹿皮",
+        "カウハイド",
+        "ホースハイド",
+        "ステアハイド",
+        "ディアスキン",
+        "シープスキン",
+        "ラムスキン",
+        "ゴートスキン",
+        "カーフスキン",
+        "ピッグスキン",
+        "スエード",
+        "スウェード",
+        "leather",
+        "cowhide",
+        "cow leather",
+        "horsehide",
+        "steerhide",
+        "deerskin",
+        "sheepskin",
+        "lambskin",
+        "goatskin",
+        "calfskin",
+        "pigskin",
+        "kipskin",
+        "suede",
+    ),  # fmt: skip
 }
+# 革の直前にこれがあれば合成皮革（レザーにしない）
+_FAKE_LEATHER_RE = re.compile(
+    r"(?:合成|人工|フェイク|ﾌｪｲｸ|ヴィーガン|ビーガン|シンセティック|faux|fake|synthetic|vegan|eco|pu)[\s・-]*$",
+    re.IGNORECASE,
+)
+# 裏地の素材は保存しない（2026-12-11 ユーザー判断: 表の素材で検索するため）
+_LINING_PARTS = {"裏地", "袖裏", "胴裏", "ライニング", "LINING"}
 
 FABRICS: dict[str, tuple[str, ...]] = {
     "ripstop": ("リップストップ", "ripstop", "rip stop"),
@@ -105,7 +156,7 @@ SIZE_LABEL = (
 _NUM = r"(\d{1,3}(?:\.\d)?)"
 _TAG_RE = re.compile(r"<[^>]+>")
 _PART_RE = re.compile(
-    r"(表地|裏地|本体|身生地|身頃|別布|配色|リブ|袖裏|胴裏|中綿|詰め物|ポケット|主素材|副素材|"
+    r"(表地\s*[、・/,]\s*裏地|表地|裏地(?!\s*[:：]?\s*(?:なし|無し|無|仕様|は))|本体|身生地|身頃|別布|配色|リブ|袖裏|胴裏|ライニング|中綿|詰め物|ポケット|主素材|副素材|"
     r"FACE|BODY|LINING|SHELL|BACK)",
     flags=re.IGNORECASE,
 )
@@ -163,6 +214,11 @@ def extract_materials(text: str, field: SourceField) -> list[MaterialComponent]:
                 ws = m.start(mat_g)
                 if word == "毛" and ws > 0 and text[ws - 1] in "裏起羽":
                     continue
+                if norm == "leather" and (
+                    _FAKE_LEATHER_RE.search(text[max(0, ws - 12) : ws])
+                    or (word == "革" and ws > 0 and text[ws - 1] in "合皮")
+                ):
+                    continue
                 used.append((m.start(), m.end()))
                 # 直前（80文字以内）で最も近い部位ラベル。「＜表地＞毛60% … ナイロン3%」に対応
                 head = text[max(0, m.start() - 80) : m.start()]
@@ -180,7 +236,50 @@ def extract_materials(text: str, field: SourceField) -> list[MaterialComponent]:
                         ),
                     )
                 )
+    # 革は混率を書かないことが多い（「素材：ゴートスキン(山羊革)」「shell: lamb leather」）。
+    # 素材の見出しの直後に革の語があれば、混率なしのレザーとする
+    if not any(c.material == "leather" for _, c in found):
+        alt = "|".join(re.escape(w) for w in sorted(MATERIALS["leather"], key=len, reverse=True))
+        pat = (
+            r"(?:素材|material|表地|shell|本体|アッパー|upper)\s*[^\w]{0,4}\s*"
+            rf"(?:[a-zァ-ヶー]{{1,12}}\s?)?({alt})"
+        )
+        for m in re.finditer(pat, text, flags=re.IGNORECASE):
+            ws = m.start(1)
+            if _FAKE_LEATHER_RE.search(text[max(0, ws - 12) : ws]):
+                continue
+            parts = _PART_RE.findall(text[max(0, m.start() - 80) : m.end()])
+            found.append(
+                (
+                    m.start(),
+                    MaterialComponent(
+                        material="leather",
+                        part=parts[-1] if parts else None,
+                        evidence=Evidence(
+                            source_field=field, snippet=_snippet(text, m.start(), m.end())
+                        ),
+                    ),
+                )
+            )
+            break
+    found = [(i, c) for i, c in found if (c.part or "").upper() not in _LINING_PARTS]
     return [c for _, c in sorted(found, key=lambda x: x[0])]  # 本文での出現順
+
+
+# 店のページの説明文に混ざる、ほかの商品の一覧や店の案内（カラーミーのテンプレートの一部）。
+# ここから後ろは商品の説明ではない（「最近見た商品」の他商品の素材・色・生地を拾わないように）
+_PAGE_CHROME_RE = re.compile(
+    r"オプションの値段詳細|この商品を友達に教える|YOUR RECENTLY VIEWED|RECOMMENDATIONS",
+    re.IGNORECASE,
+)
+
+
+def strip_page_chrome(text: str | None) -> str | None:
+    """説明文から、店のページの案内・他商品の一覧より後ろを除く（先頭近くにあるものは除かない）。"""
+    if not text:
+        return text
+    m = _PAGE_CHROME_RE.search(text, 100)
+    return text[: m.start()] if m else text
 
 
 def extract_fabrics(text: str, field: SourceField) -> list[FabricStructure]:
