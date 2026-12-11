@@ -188,7 +188,13 @@ def load_masters(config_dir: Path = CONFIG) -> Masters:
             k for b in brands for a in [b["name"], *b.get("aliases", [])] if (k := brand_key(a))
         ),
         brand_only_sellers=frozenset(shops.get("brand_only_sellers") or []),
-        aliases=tuple(a for b in brands for a in [b["name"], *b.get("aliases", [])] if a),
+        # 商品名から探す名前。自動で足したブランドのふつうの語は除く（BrandResolver と同じ）
+        aliases=tuple(
+            a
+            for b in brands
+            for a in [b["name"], *b.get("aliases", [])]
+            if a and not (b.get("auto") and brand_key(a) in AUTO_NO_NAME_SEARCH)
+        ),
     )
 
 

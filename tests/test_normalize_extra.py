@@ -73,3 +73,20 @@ def test_auto_brands_with_plain_words_are_not_searched_in_names():
     assert master_brand(r, None, "ブランド登録なし", "POCKET DETAIL PANT") is None
     assert master_brand(r, None, "DETAIL", None) == "DETAIL"
     assert master_brand(r, None, "", "CAMP SHIRT") == "CAMP"
+
+
+def test_auto_plain_words_do_not_publish_by_name(monkeypatch):
+    """保存・表示の判定（Masters）でも、自動で足したふつうの語は商品名から探さない。"""
+    import app.brand_master
+    from app.masters import load_masters
+
+    brands = [
+        {"name": "COLOR COMMUNICATIONS", "aliases": ["Color"], "auto": True},
+        {"name": "CAMP", "aliases": []},
+    ]
+    monkeypatch.setattr(app.brand_master, "load_brands", lambda config_dir=None: brands)
+    m = load_masters()
+    assert m.keep_product(None, "Color", "BACKPACK")
+    assert m.keep_product(None, "", "COLOR COMMUNICATIONS CAP")
+    assert not m.keep_product(None, "", "LIMITED COLOR ver. BLACK")
+    assert m.keep_product(None, "", "CAMP SHIRT")
