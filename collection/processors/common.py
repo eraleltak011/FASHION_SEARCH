@@ -516,15 +516,28 @@ class Processor:
     def _process_rows(self, rows: list[RawRow], stats: ProcessStats) -> None:
         keys = [(r.provider, r.product_id) for r in rows]
         overrides = self.db.overrides_for(keys)
-        existing = self.db.raw_states(rows[0].provider, [r.product_id for r in rows])
-        details = self.db.detail_texts(rows[0].provider, [r.product_id for r in rows])
-        inventories = self.db.detail_inventories(rows[0].provider, [r.product_id for r in rows])
+        # 1回分に複数の取得元が混ざることがある（取得元・ID 順に区切るため境目で混ざる）。
+        # 取得元ごとに読み、(取得元, ID) で引く（先頭の行の取得元だけで読むと、残りの詳細が欠ける）
+        existing: dict[tuple[str, str], dict] = {}
+        details: dict[tuple[str, str], Any] = {}
+        inventories: dict[tuple[str, str], Any] = {}
+        for prov in dict.fromkeys(r.provider for r in rows):
+            ids = [r.product_id for r in rows if r.provider == prov]
+            for dst, got in (
+                (existing, self.db.raw_states(prov, ids)),
+                (details, self.db.detail_texts(prov, ids)),
+                (inventories, self.db.detail_inventories(prov, ids)),
+            ):
+                dst.update({(prov, pid): v for pid, v in got.items()})
         items = []
         for raw in rows:
             ovs = overrides.get((raw.provider, raw.product_id), {})
             try:
                 p, units, events = self.build(
-                    raw, ovs, details.get(raw.product_id), inventories.get(raw.product_id)
+                    raw,
+                    ovs,
+                    details.get((raw.provider, raw.product_id)),
+                    inventories.get((raw.provider, raw.product_id)),
                 )
                 publish, reason = self.publish(raw.raw_json)
             except Exception as e:  # noqa: BLE001  1件の失敗で全体を止めない（再試行できる）
@@ -545,7 +558,8 @@ class Processor:
                 )
                 continue
             stats.processed += 1
-            stats.new += existing.get(raw.product_id, {}).get("processed_hash") is None
+            prev = existing.get((raw.provider, raw.product_id), {})
+            stats.new += prev.get("processed_hash") is None
             stats.overrides_applied += events["applied"]
             stats.overrides_expired += events["expired"]
             for u, st in units.items():

@@ -300,3 +300,37 @@ def test_search_stock_size(monkeypatch, db):
         opts = c.get("/api/options").json()["stock_sizes"]
         assert opts[""] == ["S", "M", "L"] and opts["pants"] == ["S", "M", "L"]
         assert c.get("/api/products/test/ml").json()["product"]["stock_sizes"] == ["M", "L"]
+
+
+def test_processor_reads_details_per_source_in_a_mixed_batch(db):
+    """1回分（batch）にカラーミーと Yahoo! が混ざっても、Yahoo! の詳細（在庫の表）を読む。"""
+    from app.masters import Masters
+    from collection.processors.common import Processor, raw_row_from_hit
+    from collection.repository import CollectionRepository
+    from tests.test_collection import MASTERS, hit, make_cfg, upsert
+
+    cdb = CollectionRepository(db)
+    # 取得元・ID 順で colorme が先に来る → 1回分の先頭はカラーミー
+    cm_hit = {"code": "9", "name": "TOY / CUPRO SHIRT", "brand": {"name": "TOY"},
+              "genreCategory": None, "seller": {"sellerId": "cm-test"}, "inStock": True,
+              **_cm([_v("BLACK", "M", 1)])}  # fmt: skip
+    cdb.upsert_raw("colorme", [raw_row_from_hit(cm_hit, T0)])
+    upsert(cdb, [hit("p1", name="ALPHA テストパンツ")], T0)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO item_details (provider, product_id, status, raw_json, fetched_at) "
+            "VALUES ('yahoo', 'shop-a_shop-a_p1', 'found', %s, %s)",
+            (__import__("psycopg").types.json.Jsonb(
+                {"Inventories": _inv([("BLACK", "M", "instock")])}
+            ), T0),
+        )  # fmt: skip
+    m = Masters(
+        brand_ids=MASTERS.brand_ids,
+        brand_names=MASTERS.brand_names | {"toy"},
+        brand_only_sellers=MASTERS.brand_only_sellers,
+    )
+    Processor(cdb, make_cfg(), masters=m).run(batch=10)
+    with db.connect() as conn:
+        rows = dict(conn.execute("SELECT source, product FROM products").fetchall())
+    assert rows["colorme"]["variants_status"] == "found"
+    assert rows["yahoo"]["variants_status"] == "found" and rows["yahoo"]["stock_sizes"] == ["M"]
