@@ -548,3 +548,16 @@ def test_same_shop_same_name_is_not_grouped_when_colors_repeat_or_name_is_generi
         R,
     )
     assert [m for m in groups_of(r) if len(m) > 1] == []
+
+
+def test_same_shop_model_with_abbreviated_purple():
+    """「K.GRAY」「G.PPL」のように略号の色だけが違う同じ店・同じ型番の出品はまとめる。"""
+    kw = {"shop": "s1", "price": 38500, "model": "UC1F4501", "model_source": "name"}
+    r = build_groups(
+        [
+            item("u:1", "FICTION WORKS UC1F4501 K.GRAY", **kw),
+            item("u:2", "FICTION WORKS UC1F4501 G.PPL", **kw),
+        ],
+        R,
+    )
+    assert [set(m) for m in groups_of(r) if len(m) > 1] == [{"u:1", "u:2"}]

@@ -348,7 +348,7 @@ export function brandName(p) {
 
 /**
  * 商品カード。
- * opts.group: {offers, total_offers, shops}（同じ商品のまとめ）/ opts.fit: 一致した実寸の文 / opts.fitSizes
+ * opts.group: {offers, total_offers, shops, palette}（同じ商品のまとめ。palette は在庫のある色）/ opts.fit: 一致した実寸の文 / opts.fitSizes
  * opts.onBrand: ブランドを押したときの処理（なければブランドページへのリンク）/ opts.flags: 追加の印
  * opts.onTag: 素材・生地のタグを押したときの処理（{label, kind, value} を受け取る。なければただの文字）
  */
@@ -376,6 +376,32 @@ function cardStock(p) {
   const old = at && p.source === "yahoo" && Date.now() - at.getTime() > 24 * 3600 * 1000;
   return el("p", { class: "card-stock", title: "在庫のあるサイズ（ショップの在庫は変わります）" },
     `在庫 ${shown.join("・")}`, old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
+}
+
+// ---------------------------------------------------------------- 在庫のカラーパレット
+// colors: [{id, label, swatch, in_stock}]（同じ商品の在庫ありの出品を合わせた色。app/palette.py）。
+// in_stock=false は「色はあるが色ごとの在庫は分からない」（枠線だけで出す）。
+// opts.onPick(id) があれば色をボタンにする（もう一度押すと解除＝ null）
+export function paletteNode(colors, opts = {}) {
+  if (!colors || !colors.length) return null;
+  const note = (c) => `${c.label}（${c.in_stock ? "在庫あり" : "在庫は不明"}）`;
+  const list = el("ul", { class: `palette${opts.compact ? " palette-compact" : ""}`, "aria-label": opts.label || "在庫のある色" });
+  let selected = null;
+  for (const c of colors) {
+    const attrs = { class: `pal-swatch${c.in_stock ? "" : " pal-unknown"}`, title: note(c) };
+    let node;
+    if (opts.onPick) {
+      node = el("button", { ...attrs, type: "button", "aria-label": note(c), "aria-pressed": "false", "data-id": c.id });
+      node.addEventListener("click", () => {
+        selected = selected === c.id ? null : c.id;
+        for (const b of list.querySelectorAll("button[data-id]")) b.setAttribute("aria-pressed", String(b.dataset.id === selected));
+        opts.onPick(selected);
+      });
+    } else node = el("span", { ...attrs, role: "img", "aria-label": note(c) });
+    node.style.setProperty("--swatch", c.swatch);  // CSP（style-src 'self'）で style 属性は使えない
+    list.append(el("li", {}, node));
+  }
+  return list;
 }
 
 export function productCard(p, opts = {}) {
@@ -420,6 +446,7 @@ export function productCard(p, opts = {}) {
     el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
+    paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
     cardStock(p),
     tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}` }, opts.onTag
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)

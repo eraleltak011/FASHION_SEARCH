@@ -7,6 +7,8 @@
 # - color_words: 色だと分かっている文字列（バリエーションの値・説明文から取り出した色）でだけ使う表記。
 #   商品名に出ると色以外の意味になりやすいもの（タン→ボタン、サンド→サンドウォッシュ、モカ→モカシン、
 #   エンジ→エンジニア、マルチ→マルチポケット、クロ→クロップド）。
+#   略号の BEG・CML・PPL も color_words（「BEG TO SERVE」のような商品名の英語に当てないため。
+#   「/BEG/」「[BEG]」「G.PPL」のように区切られた色の欄・色だけの違いでは使う）
 #   color_words は直後にカナ・英字が続くときは当てない（「クロップド」の「クロ」を黒にしない）
 #
 # 照合のしかた（app/colors.py）
@@ -62,7 +64,7 @@ families:
     label: ベージュ
     swatch: "#d9c4a0"
     words: [ベージュ, BEIGE, BGE, キャメル, CAMEL, グレージュ, GREIGE, トープ, TAUPE]
-    color_words: [サンド, SAND, タン, TAN, ストーン, STONE, オートミール, OATMEAL, BISCUIT]
+    color_words: [サンド, SAND, タン, TAN, ストーン, STONE, オートミール, OATMEAL, BISCUIT, BEG, CML]
   - id: khaki
     name: カーキ・オリーブ
     label: カーキ
@@ -98,7 +100,7 @@ families:
     label: パープル
     swatch: "#6d4f8e"
     words: [パープル, PURPLE, 紫, ラベンダー, LAVENDER, バイオレット, VIOLET]
-    color_words: [ムラサキ, ライラック, LILAC, PLUM, プラム]
+    color_words: [ムラサキ, ライラック, LILAC, PLUM, プラム, PPL]
   - id: orange
     name: オレンジ
     label: オレンジ

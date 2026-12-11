@@ -6,7 +6,7 @@ import {
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
   notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
-  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay,
+  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay, paletteNode,
 } from "./core.js";
 
 const root = $("#main");
@@ -684,6 +684,21 @@ async function renderProduct(source, id) {
 
   const related = el("section", { class: "page-section" });
   const stockBox = stockTable(p);
+  // 在庫のカラーパレット（同じ商品の在庫ありの出品を合わせた色）。色を押すと出品の表をその色に絞る
+  const offerColors = data.offer_colors || {};
+  const offerBody = el("tbody", {});
+  const pickNote = el("p", { class: "hint palette-note", "aria-live": "polite" });
+  const pickColor = (id) => {
+    let shown = 0;
+    for (const tr of offerBody.rows) {
+      const hit = !id || (tr.dataset.colors || "").split(" ").includes(id);
+      tr.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    const c = (data.palette || []).find((x) => x.id === id);
+    pickNote.textContent = c ? `${c.label}の出品 ${shown}件を表示中（もう一度押すと解除）` : "";
+  };
+  const palette = paletteNode(data.palette, { onPick: offers.length ? pickColor : null, label: "在庫のある色" });
   root.replaceChildren(el("div", { class: "page-wrap" },
     el("div", { class: "product-nav" }, back,
       breadcrumb(["ホーム", "/"], ...(p.master_brand ? [[p.master_brand, `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`]] : []), ["商品"])),
@@ -698,6 +713,11 @@ async function renderProduct(source, id) {
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,
         s && s.kind === "label_only" ? el("p", { class: "hint" }, "商品名に SALE 等の表記がありますが、値引き前の価格は分かりません。") : null,
         el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${platformOf(p.source)}）`),
+        palette ? el("div", { class: "product-palette" },
+          el("p", { class: "product-palette-label" }, offers.length ? "在庫のある色（押すと出品を絞り込み）" : "在庫のある色"),
+          palette, pickNote,
+          (data.palette || []).some((c) => !c.in_stock)
+            ? el("p", { class: "hint" }, "枠線だけの色は、色ごとの在庫が分からない出品の色です。") : null) : null,
         el("div", { class: "product-actions" }, shopLink, favBtn),
         el("div", { class: "caution" },
           p.variants_status === "found"
@@ -720,10 +740,10 @@ async function renderProduct(source, id) {
       el("div", { class: "table-scroll" }, el("table", { class: "offer-table" },
         el("caption", {}, "同じ商品の出品（在庫ありを先に、安い順）"),
         el("thead", {}, el("tr", {}, ...["ショップ", "販売元", "価格", "在庫", "カラー", "在庫サイズ", "取得", ""].map((h) => el("th", { scope: "col" }, h)))),
-        el("tbody", {}, ...offers.map((o) => {
+        (offerBody.append(...offers.map((o) => {
           const op = o.product;
           const st = op.availability?.item_in_stock;
-          return el("tr", { class: productKey(op) === productKey(p) ? "is-current" : null },
+          return el("tr", { class: productKey(op) === productKey(p) ? "is-current" : null, "data-colors": (offerColors[productKey(op)] || []).join(" ") },
             el("th", { scope: "row" }, el("a", { href: productHref(op) }, (op.shop && op.shop.name) || "ショップ不明"),
               op.condition === "used" ? el("span", { class: "flag" }, "中古") : null,
               buyable(o) && op.price === cheapest ? el("span", { class: "flag flag-best" }, "最安") : null),
@@ -733,7 +753,7 @@ async function renderProduct(source, id) {
             el("td", {}, op.variants_status === "found" && (op.stock_sizes || []).length ? op.stock_sizes.join("・") : "—"),
             el("td", {}, fmtDate(o.fetched_at)),
             el("td", {}, op.product_url && isHttps(op.product_url) ? el("a", { href: op.product_url, target: "_blank", rel: "noopener noreferrer", "aria-label": `${(op.shop && op.shop.name) || "ショップ"}の商品ページ` }, icon("external")) : null));
-        })))),
+        })), offerBody))),
       el("p", { class: "hint" }, "型番・JANコード・商品名（色違い）などから同じ商品と判定したものです。色によって価格が違うことがあります。カラーやサイズ展開がショップで異なる場合があります。価格・在庫は各取得時点のもので、送料は含みません。")) : null,
     p.master_brand ? related : null));
   if (p.master_brand) {

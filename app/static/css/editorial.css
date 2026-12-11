@@ -368,3 +368,25 @@ a.chip:hover, button.chip:hover { border-color: var(--c-accent); }
 .stock-table thead th:not(:first-child) { text-align: center; }
 .stock-table th[scope="row"] { white-space: nowrap; }
 .stock-table td.is-stock { color: var(--c-ink); font-weight: 700; }
+
+/* ---------------------------------------------------------------- 在庫のカラーパレット */
+.palette { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 6px 0 0; padding: 0; }
+.pal-swatch {
+  display: block; width: 22px; height: 22px; border-radius: 50%; padding: 0;
+  background: var(--swatch); border: 1px solid color-mix(in srgb, var(--c-ink) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 18%, transparent);
+}
+/* 色ごとの在庫が分からない色: 枠線だけ（塗らない） */
+.pal-unknown { background: transparent; border: 2px solid var(--swatch); box-shadow: none; }
+button.pal-swatch { cursor: pointer; width: 30px; height: 30px; }
+button.pal-swatch:hover { transform: scale(1.08); }
+button.pal-swatch:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outline-offset: 3px; }
+.palette-compact { gap: 4px; margin-top: 4px; }
+.palette-compact .pal-swatch { width: 12px; height: 12px; }
+.palette-compact .pal-unknown { border-width: 1.5px; }
+.grid[data-density="3"] .palette-compact { display: none; }
+.product-palette { margin-top: 14px; }
+.product-palette-label { font-size: var(--fs-sm); color: var(--c-muted); margin: 0; }
+.palette-note:empty { display: none; }
+@media (pointer: coarse) { button.pal-swatch { width: 36px; height: 36px; } }

@@ -353,3 +353,6 @@ CREATE TABLE IF NOT EXISTS brand_additions (
     products    integer     NOT NULL DEFAULT 0,     -- 見つけたときの商品数
     added_at    timestamptz NOT NULL DEFAULT now()
 );
+-- ブランドの対象（2026-12-11 追加。men / women / unisex。未設定は NULL。まだ判定には使わない）
+ALTER TABLE brand_additions ADD COLUMN IF NOT EXISTS gender text
+    CHECK (gender IN ('men', 'women', 'unisex'));

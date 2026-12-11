@@ -4,6 +4,8 @@
 # - yahoo_brand_ids: Yahoo!ショッピングAPIのレスポンス(brand.id)で実際に確認できたIDのみ。推測で書かない
 #   空のブランドは画面の選択肢に出ない（キーワード検索では探せる）
 # - verified: IDを確認した日と方法。null は未確認
+# - gender: ブランドの対象（men / women / unisex）。書かなければ null（2026-12-11 追加。まだ判定に使わない）。
+#   自動追加のブランド（DB の brand_additions）は gender 列に入れる
 # - reported_shops / feature / want: ユーザー提供リストの情報（取扱は未検証。API で確認していない）
 # 2026-12-10 ユーザー判断: 国内ブランド（ドメブラ）のみ。海外ブランドは削除した
 #   例外: STUDIO NICHOLSON（2026-12-10 ユーザーが対象ブランドとして追加）

@@ -38,6 +38,7 @@ from app.masters import load_masters
 from app.models.product import Product
 from app.origin import OTHER as ORIGIN_OTHER
 from app.origin import load_origins
+from app.palette import PaletteColor, listing_family_ids, palette
 from app.providers.yahoo import YahooShoppingProvider
 from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
@@ -392,6 +393,8 @@ class GroupSummary(BaseModel):
     min_price: int | None
     max_price: int | None
     shops: int | None = None  # 同じ商品を扱う店舗数（条件によらない）
+    # 在庫のカラーパレット（同じ商品の在庫ありの出品を合わせた色。app/palette.py）
+    palette: list[PaletteColor] = []
 
 
 class VerdictCounts(BaseModel):
@@ -659,6 +662,9 @@ class StoredProduct(BaseModel):
 
 class ProductDetail(StoredProduct):
     offers: list[StoredProduct] = []  # 同じ商品の出品（この商品を含む。安い順）
+    palette: list[PaletteColor] = []  # 在庫のカラーパレット（在庫ありの出品を合わせた色）
+    # 出品（「取得元:ID」）ごとの色の系統 ID（パレットの色を選んで出品を絞るため）
+    offer_colors: dict[str, list[str]] = {}
 
 
 def _db_call(fn, *args):
@@ -711,7 +717,16 @@ def api_product(
             StoredProduct(product=p, fetched_at=f)
             for p, f in _db_call(repo.group_offers_with_time, group_id)
         ]
-    return ProductDetail(product=product, fetched_at=fetched, offers=offers)
+    listings = [o.product for o in offers] or [product]
+    return ProductDetail(
+        product=product,
+        fetched_at=fetched,
+        offers=offers,
+        palette=palette(listings),
+        offer_colors={
+            product_key(p.source, p.source_product_id): listing_family_ids(p) for p in listings
+        },
+    )
 
 
 @app.get("/api/groups/{group_id}", response_model=list[Product])

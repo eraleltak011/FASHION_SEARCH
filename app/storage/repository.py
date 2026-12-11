@@ -13,6 +13,7 @@ import psycopg
 
 from app.models.product import Product
 from app.origin import OTHER, load_origins
+from app.palette import palette
 
 
 def term_vocab(term: str) -> tuple[list[str], list[str], list[str]]:
@@ -565,6 +566,14 @@ class Repository:
                 f"WHERE {pick} ORDER BY {order} OFFSET %s LIMIT %s",
                 [*sizes_args, *base_args, target, offset, limit],
             ).fetchall()
+        products = [_with_id(r[0], r[1], r[2]) for r in rows]
+        # 在庫のカラーパレット: まとめるときはグループの在庫ありの出品を合わせ、まとめない
+        # ときはその出品だけ（app/palette.py）
+        if grouped:
+            members = self.in_stock_members([r[3] for r in rows if r[3] is not None])
+            palettes = {product_key(r[1], r[2]): palette(members.get(r[3], [])) for r in rows}
+        else:
+            palettes = {product_key(p.source, p.source_product_id): palette([p]) for p in products}
         # キーは「取得元:ID」（product_key）
         info = {
             product_key(src, sid): {
@@ -574,6 +583,7 @@ class Repository:
                 "min_price": lo,  # 条件に合う出品の価格帯
                 "max_price": hi,
                 "shops": shops,
+                "palette": [c.model_dump() for c in palettes.get(product_key(src, sid), [])],
             }
             for _, src, sid, gid, n, lo, hi, shops, _, total_n in rows
             if gid is not None
@@ -581,7 +591,7 @@ class Repository:
         matched = {product_key(r[1], r[2]): r[8] for r in rows if r[8] is not None}
         return SearchResult(
             total=n_match if verdict == "match" else n_unknown,
-            products=[_with_id(r[0], r[1], r[2]) for r in rows],
+            products=products,
             latest=latest,
             groups=info,
             counts={"match": n_match, "unknown": n_unknown},
@@ -958,6 +968,23 @@ class Repository:
                 (group_id, limit),
             ).fetchall()
         return [(_with_id(p, src, sid), f) for p, f, src, sid in rows]
+
+    def in_stock_members(self, group_ids: list[int]) -> dict[int, list[Product]]:
+        """グループごとの在庫ありの出品（パレット用）。"""
+        if not group_ids:
+            return {}
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT group_id, product FROM products "
+                "WHERE group_id = ANY(%s) AND in_stock IS TRUE",
+                (list(set(group_ids)),),
+            ).fetchall()
+        out: dict[int, list[Product]] = {}
+        for gid, product in rows:
+            p = Product.model_validate(product)
+            p.availability.item_in_stock = True  # 在庫は products.in_stock の列で選んでいる
+            out.setdefault(gid, []).append(p)
+        return out
 
     def group_offers(self, group_id: int, limit: int = 50) -> list[Product]:
         with self.connect() as conn:

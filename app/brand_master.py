@@ -36,7 +36,7 @@ def yaml_doc(config_dir: Path = CONFIG) -> dict[str, Any]:
     return _yaml_doc(str(p), p.stat().st_mtime)
 
 
-def _query_additions() -> list[tuple[str, list[str]]]:
+def _query_additions() -> list[tuple[str, list[str], str | None]]:
     import psycopg
 
     from app.config import get_settings
@@ -44,12 +44,12 @@ def _query_additions() -> list[tuple[str, list[str]]]:
     try:
         with psycopg.connect(get_settings().database_conninfo(), connect_timeout=3) as conn:
             rows = conn.execute(
-                "SELECT name, aliases FROM brand_additions ORDER BY added_at, name"
+                "SELECT name, aliases, gender FROM brand_additions ORDER BY added_at, name"
             ).fetchall()
     except Exception as e:  # noqa: BLE001  DB なし・表がまだない → brands.yaml だけ
         logger.debug("brand_additions unavailable: %s", type(e).__name__)
         return []
-    return [(n, list(a or [])) for n, a in rows]
+    return [(n, list(a or []), g) for n, a, g in rows]
 
 
 def invalidate() -> None:
@@ -57,7 +57,8 @@ def invalidate() -> None:
     _cache["at"] = -1e9
 
 
-def additions() -> list[tuple[str, list[str]]]:
+def additions() -> list[tuple[str, list[str], str | None]]:
+    """自動追加: [(表示名, 別名, 対象の性別 or None)]"""
     now = time.monotonic()
     if now - _cache["at"] > TTL_SEC:
         _cache["rows"] = _query_additions()
@@ -66,12 +67,15 @@ def additions() -> list[tuple[str, list[str]]]:
 
 
 def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
-    """brands.yaml のブランド ＋ 自動追加（auto: True。グループ・ブランドIDなし）。"""
-    brands = list(yaml_doc(config_dir)["brands"])
+    """brands.yaml のブランド ＋ 自動追加（auto: True。グループ・ブランドIDなし）。
+
+    gender（men / women / unisex / None）はブランドの対象。2026-12-11 追加、まだ判定には使わない。
+    """
+    brands = [{**b, "gender": b.get("gender")} for b in yaml_doc(config_dir)["brands"]]
     if config_dir != CONFIG:  # テスト用の別ディレクトリには自動追加を混ぜない
         return brands
     known = {brand_key(a) for b in brands for a in [b["name"], *(b.get("aliases") or [])]}
-    for name, aliases in additions():
+    for name, aliases, gender in additions():
         keys = {brand_key(a) for a in [name, *aliases]}
         if keys & known:
             continue
@@ -83,6 +87,7 @@ def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
                 "group": None,
                 "priority": "normal",
                 "yahoo_brand_ids": [],
+                "gender": gender,
                 "auto": True,
             }
         )
@@ -91,5 +96,6 @@ def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
 
 def signature() -> str:
     """自動追加の中身（加工ルールのバージョンに入れる。増えたら加工し直す）。"""
-    text = "\n".join(f"{n}\t{','.join(a)}" for n, a in additions())
+    # gender は判定に使っていないので入れない（変えても加工し直さない）
+    text = "\n".join(f"{n}\t{','.join(a)}" for n, a, _ in additions())
     return hashlib.sha256(text.encode()).hexdigest()[:16]
