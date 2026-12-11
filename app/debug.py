@@ -467,6 +467,17 @@ class ShopCount(BaseModel):
     count: int
 
 
+class ShopGroupCount(BaseModel):
+    value: str  # "取得元:ショップID"
+    source: str
+    shop_id: str | None
+    name: str | None
+    count: int
+    not_found: int
+    unknown: int
+    in_stock: int
+
+
 class DebugNoMeasureItems(BaseModel):
     total: int
     page: int
@@ -475,6 +486,8 @@ class DebugNoMeasureItems(BaseModel):
     statuses: list[Count]
     categories: list[Count]
     shops: list[ShopCount]  # 件数の多い順、上位100
+    # group=shop のとき: すべての絞り込みをかけた後のショップ別の件数（件数の多い順）
+    shop_groups: list[ShopGroupCount] = []
     items: list[DebugNoMeasureItem]
 
 
@@ -520,7 +533,12 @@ def debug_no_measurements(
         where.append("(p.product->>'product_name' ILIKE %s OR p.master_brand ILIKE %s)")
         args += [f"%{q}%"] * 2
     w = " AND ".join(where)
-    order = "p.source, p.product->'shop'->>'name', p.shop_id," if group == "shop" else ""
+    # group=shop: 集計（shop_groups）と同じ、件数の多いショップから
+    order = (
+        "count(*) OVER (PARTITION BY p.source, p.shop_id) DESC, p.source, p.shop_id,"
+        if group == "shop"
+        else ""
+    )
     rows = _rows(
         "SELECT p.source, p.source_product_id, p.product->>'product_name', p.master_brand, "  # noqa: S608
         "p.shop_id, p.product->'shop'->>'name', p.own_category_id, "
@@ -550,6 +568,28 @@ def debug_no_measurements(
         f"SELECT p.source, count(*) FROM products p WHERE {stock_where} "  # noqa: S608
         "GROUP BY 1 ORDER BY 2 DESC",
     )
+    shop_groups = []
+    if group == "shop":
+        shop_groups = [
+            ShopGroupCount(
+                value=f"{src}:{sid}",
+                source=src,
+                shop_id=sid,
+                name=nm,
+                count=n,
+                not_found=nf,
+                unknown=uk,
+                in_stock=st,
+            )  # fmt: skip
+            for src, sid, nm, n, nf, uk, st in _rows(
+                "SELECT p.source, p.shop_id, max(p.product->'shop'->>'name'), count(*), "  # noqa: S608
+                "count(*) FILTER (WHERE p.product->>'measurements_status' = 'not_found'), "
+                "count(*) FILTER (WHERE coalesce(p.product->>'measurements_status', 'unknown') "
+                "= 'unknown'), count(*) FILTER (WHERE p.in_stock) "
+                f"FROM products p WHERE {w} GROUP BY 1, 2 ORDER BY 4 DESC, 1, 2",
+                args,
+            )
+        ]
     total = rows[0][-1] if rows else 0
     keys = list(DebugNoMeasureItem.model_fields)
     return DebugNoMeasureItems(
@@ -560,5 +600,6 @@ def debug_no_measurements(
         categories=[Count(value=v, count=n) for v, n in cats],
         sources=[Count(value=v, count=n) for v, n in sources],
         shops=[ShopCount(value=v, name=nm, count=n) for v, nm, n in shops],
+        shop_groups=shop_groups,
         items=[DebugNoMeasureItem(**dict(zip(keys, r[:-1], strict=True))) for r in rows],
     )

@@ -292,6 +292,12 @@ dialog::backdrop { background: var(--c-overlay); }
 .debug-stats span { font-size: var(--fs-sm); color: var(--c-muted); }
 .debug-table tfoot th { border-top: 2px solid var(--c-line); background: none; position: static; }
 .debug-table tr.is-off td { opacity: 0.55; }
+.debug-shopbody.is-folded tr:not(.debug-grouprow) { display: none; }
+.debug-fold { width: 22px; height: 22px; margin-right: 6px; border: 1px solid var(--c-line); border-radius: 6px; background: none; color: var(--c-ink); cursor: pointer; vertical-align: middle; }
+.debug-fold::before { content: "−"; }
+.debug-fold[aria-expanded="false"]::before { content: "+"; }
+.debug-summary { max-height: 360px; overflow: auto; }
+details.debug-section > summary { cursor: pointer; }
 .debug-table tr.debug-grouprow th { position: static; text-align: left; padding-top: 14px; background: var(--c-raise); }
 .debug-group { border: 1px solid var(--c-line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--c-raise); }
 .debug-group header { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }

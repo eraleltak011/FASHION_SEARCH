@@ -599,23 +599,43 @@ async function renderDebugNoMeasure() {
     el("td", {}, el("a", { href: `/products/${encodeURIComponent(it.source)}/${encodeURIComponent(it.product_id)}` }, "画面"), " ",
       it.url && isHttps(it.url) ? el("a", { href: it.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null));
   const head = ["", "商品名 / ID", "ブランド", "ショップ", "独自カテゴリ", "採寸", "価格", "在庫", ""];
-  const shopTotal = Object.fromEntries(d.shops.map((x) => [x.value, x.count]));
-  let rows;
+  const shopTotal = Object.fromEntries(d.shop_groups.map((x) => [x.value, x.count]));
+  let bodies;
   if (grouped) {
-    // ショップ順に並んだ行に、ショップの見出し行をはさむ（このページに出ている分）
-    rows = [];
+    // ショップ順に並んだ行を、ショップごとの tbody に分ける（見出し行を押すと折りたたむ）
+    bodies = [];
     let cur = null;
+    let body = null;
     for (const it of d.items) {
       const key = `${it.source}:${it.shop_id}`;
       if (key !== cur) {
         cur = key;
-        rows.push(el("tr", { class: "debug-grouprow" }, el("th", { colspan: String(head.length) },
+        const tb = el("tbody", { class: "debug-shopbody" });
+        const toggle = el("button", { type: "button", class: "debug-fold", "aria-expanded": "true",
+          onclick: () => { const open = tb.classList.toggle("is-folded") === false; toggle.setAttribute("aria-expanded", String(open)); } }, "");
+        tb.append(el("tr", { class: "debug-grouprow" }, el("th", { colspan: String(head.length) }, toggle,
           el("a", { href: link({ shop: key, group: null }) }, it.shop_name || it.shop_id || "?"),
           el("span", { class: "debug-mute" }, ` ${SOURCE_LABEL[it.source] || it.source} ／ ${it.shop_id}${shopTotal[key] ? ` ／ 全${num(shopTotal[key])}件` : ""}`))));
+        bodies.push(tb);
+        body = tb;
       }
-      rows.push(row(it));
+      body.append(row(it));
     }
-  } else rows = d.items.map(row);
+  } else bodies = [el("tbody", {}, ...d.items.map(row))];
+  const foldAll = (fold) => { for (const tb of bodies) { tb.classList.toggle("is-folded", fold); tb.querySelector(".debug-fold")?.setAttribute("aria-expanded", String(!fold)); } };
+  // ショップ別の集計（絞り込みをすべてかけた後の件数。ページをまたいだ全体）
+  const summary = grouped && d.shop_groups.length ? el("details", { class: "debug-details", open: true },
+    el("summary", {}, `ショップ別の集計（${num(d.shop_groups.length)}店）`),
+    el("div", { class: "debug-scroll debug-summary" }, el("table", { class: "debug-table" },
+      el("thead", {}, el("tr", {}, ...["ショップ", "取得元", "件数", "読めなかった", "判定できない", "在庫あり"].map((h, k) => el("th", { class: k >= 2 ? "num" : null }, h)))),
+      el("tbody", {}, ...d.shop_groups.map((g) => el("tr", {},
+        el("td", {}, el("a", { href: link({ shop: g.value, group: null }) }, g.name || g.shop_id || "?"), el("span", { class: "debug-mute" }, ` ${g.shop_id || ""}`)),
+        el("td", {}, SOURCE_LABEL[g.source] || g.source),
+        el("td", { class: "num" }, num(g.count)), el("td", { class: "num" }, num(g.not_found)),
+        el("td", { class: "num" }, num(g.unknown)), el("td", { class: "num" }, num(g.in_stock)))))))) : null;
+  const foldBar = grouped ? el("p", { class: "debug-nav" },
+    el("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => foldAll(true) }, "すべて畳む"), " ",
+    el("button", { type: "button", class: "btn btn-outline btn-sm", onclick: () => foldAll(false) }, "すべて開く")) : null;
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["デバッグ", "/debug"], ["採寸がない商品"]),
     el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "採寸がない商品")),
@@ -625,10 +645,10 @@ async function renderDebugNoMeasure() {
     d.categories.length ? chips("category", d.categories.map((c) => [c.value, `${c.value} ${num(c.count)}`])) : null,
     d.shops.length ? el("details", { class: "debug-details" }, el("summary", {}, `ショップ別（上位${d.shops.length}）`),
       chips("shop", d.shops.map((s) => [s.value, `${s.name || s.value} ${num(s.count)}`]))) : null,
-    form, groupToggle, nav(),
+    form, groupToggle, summary, nav(), foldBar,
     el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
       el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { class: i === 6 ? "num" : null }, h)))),
-      el("tbody", {}, ...rows))),
+      ...bodies)),
     nav()));
 }
 
@@ -669,8 +689,8 @@ async function renderDebugShops() {
         el("td", { class: "num" }, s.checked_pages === null || s.checked_pages === undefined ? "" : num(s.checked_pages)),
         el("td", {}, s.fetched_at ? fmtDate(s.fetched_at) : "—"),
         el("td", {}, s.url && isHttps(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, "店") : null));
-      return el("section", { class: "debug-section" },
-        el("h2", { class: "debug-h" }, `${title}  ${list.length}店`),
+      return el("details", { class: "debug-section", open: true },
+        el("summary", { class: "debug-h" }, `${title}  ${list.length}店（画面に出る ${num(sum("shown"))}件）`),
         el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
           el("thead", {}, el("tr", {}, el("th", {}, "ショップ"), ...cols.map(([t]) => el("th", { class: "num" }, t)),
             el("th", { class: "num" }, "見たページ"), el("th", {}, "最終取得"), el("th", {}, ""))),

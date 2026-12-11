@@ -130,5 +130,21 @@ def test_debug_no_measurements_source_and_shop_order(client, db):  # noqa: F811
     assert {i["product_id"] for i in d["items"]} == {"y1", "y2"}
     assert {s["value"]: s["count"] for s in d["sources"]} == {"yahoo": 2, "colorme": 1}
     d = client.get("/api/debug/no-measurements?group=shop").json()
+    # 件数の多いショップから（同数なら取得元・ショップID順）
     assert [(i["source"], i["shop_id"]) for i in d["items"]] == [
         ("colorme", "a"), ("yahoo", "a"), ("yahoo", "b")]  # fmt: skip
+
+
+def test_debug_no_measurements_shop_groups(client, db):  # noqa: F811
+    for sid, shop, st in [
+        ("a1", "a", "not_found"),
+        ("a2", "a", "unknown"),
+        ("b1", "b", "not_found"),
+    ]:
+        _insert(db, sid, shop=shop, measurements_status=st)
+    assert client.get("/api/debug/no-measurements").json()["shop_groups"] == []
+    g = client.get("/api/debug/no-measurements?group=shop").json()["shop_groups"]
+    assert [(x["shop_id"], x["count"], x["not_found"], x["unknown"]) for x in g] == [
+        ("a", 2, 1, 1), ("b", 1, 1, 0)]  # fmt: skip
+    g = client.get("/api/debug/no-measurements?group=shop&status=unknown").json()["shop_groups"]
+    assert [(x["shop_id"], x["count"]) for x in g] == [("a", 1)]
