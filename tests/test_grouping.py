@@ -99,8 +99,9 @@ def test_candidates_model_prefix_and_similar_name():
         [
             item("y:1", model="FW123456"),
             item("y:2", model="FW123456BK"),  # 色コード付き → 候補
-            item("y:3", name="【送料無料】FICTION WORKS ベイカーパンツ リップストップ オリーブ"),
-            item("y:4", name="フィクションワークス ベイカーパンツ リップストップ オリーブ メンズ"),
+            # 色の語がない（色違いの規則には当たらない）ので候補
+            item("y:3", name="【送料無料】FICTION WORKS ベイカーパンツ リップストップ"),
+            item("y:4", name="FICTION WORKS ベイカーパンツ リップストップ メンズ"),
             item(
                 "y:5", name="FICTION WORKS ベイカーパンツ リップストップ", price=3000
             ),  # 価格が離れすぎ
@@ -403,3 +404,105 @@ def test_color_variants_not_grouped_when_unsure():
         decisions={("y:1", "y:2"): "different"},
     )
     assert len(r.groups) == 2 and not r.candidates
+
+
+def test_color_variants_across_shops_ignore_brand_prefix_and_gender_word():
+    """別の店で「FICTION WORKS | Men | 」が付く・付かないだけの色違いもまとめる。"""
+    r = build_groups(
+        [
+            item("y:1", name="Sample Easy Pants(BLACK)", shop="s1"),
+            item("y:2", name="FICTION WORKS | Men | Sample Easy Pants | Navy", shop="s2"),
+            item("y:3", name="FICTION WORKS / SAMPLE EASY PANTS (BLACK)", shop="s3"),
+        ],
+        R,
+    )
+    assert groups_of(r)[("y:1", "y:2", "y:3")] == "color_variant"
+
+
+def test_color_variants_keep_men_and_women_apart():
+    r = build_groups(
+        [
+            item("y:1", name="FICTION WORKS - MEN / SAMPLE TEE [BLACK]", shop="s1"),
+            item("y:2", name="FICTION WORKS - WOMEN / SAMPLE TEE [NAVY]", shop="s1"),
+        ],
+        R,
+    )
+    assert len(r.groups) == 2
+
+
+def test_same_shop_same_model_color_variants():
+    """同じ店・同じ型番（商品名から補った型番も）で、名前の違いが色だけの出品をまとめる。"""
+
+    def run(a, b, model="FW-1234", **kw):
+        return build_groups(
+            [
+                item("y:1", name=a, model=model, model_source="name", shop="s1", **kw),
+                item("y:2", name=b, model=model, model_source="name", shop="s1"),
+            ],
+            R,
+        )
+
+    # 辞書の色＋辞書にない色名（Oatmeal / Steel Gray）、店の飾り【P10倍】
+    for a, b in (
+        (
+            "【P10倍】SAMPLE HOODIE - BLACK (FW-1234) FICTION WORKS",
+            "SAMPLE HOODIE - OATMEAL (FW-1234)",
+        ),
+        ("Sample Sweater Steel Gray【FW-1234】", "Sample Sweater Black【FW-1234】"),
+        ("FICTION WORKS FW1234 BLK", "FICTION WORKS FW1234 N.GRY NAVY"),
+    ):
+        assert groups_of(run(a, b))[("y:1", "y:2")] == "color_variant", a
+    # まとめない: 色以外の語の違い（袖丈・柄・プリント名）、型番が品名の語、メンズとレディース
+    for a, b, model in (
+        ("SAMPLE TEE L/S FW-1234 [BLACK]", "SAMPLE TEE S/S FW-1234 [WHITE]", "FW-1234"),
+        ("SAMPLE SLACKS FW-1234 グレー 千鳥柄", "SAMPLE SLACKS FW-1234 ブラック", "FW-1234"),
+        ("SAMPLE TEE FW-1234 Preppie Alligator", "SAMPLE TEE FW-1234 East Coast Guild", "FW-1234"),
+        ('"GEORGE" 2-PLEATS TROUSERS (NAVY)', '"AARON" 2-PLEATS TROUSERS (BLACK)', "2PLEATS"),
+        ("W's SAMPLE PARKA - BLACK (FW-1234)", "SAMPLE PARKA - NAVY (FW-1234)", "FW-1234"),
+    ):
+        assert len(run(a, b, model=model).groups) == 2, a
+    # 別の店どうしはこの規則では結ばない（型番一致・候補の規則に任せる）
+    r = build_groups(
+        [
+            item(
+                "y:1",
+                name="Sample Sweater Steel Gray【FW-1234】",
+                model="FW-1234",
+                model_source="name",
+                shop="s1",
+            ),  # fmt: skip
+            item(
+                "y:2",
+                name="Sample Sweater Desert【FW-1234】",
+                model="FW-1234",
+                model_source="name",
+                shop="s2",
+            ),  # fmt: skip
+        ],
+        R,
+    )
+    assert "color_variant" not in groups_of(r).values()
+
+
+def test_color_variants_respect_name_derived_model_numbers():
+    """商品名から補った型番が明確に違う（年度違いの品番）なら、名前が同じ色違いでもまとめない。"""
+    r = build_groups(
+        [
+            item(
+                "y:1",
+                name="SAMPLE HOODIE - BLACK (FW-51023)",
+                model="FW-51023",
+                model_source="name",
+                shop="s1",
+            ),  # fmt: skip
+            item(
+                "y:2",
+                name="SAMPLE HOODIE - NAVY (FW-52024)",
+                model="FW-52024",
+                model_source="name",
+                shop="s1",
+            ),  # fmt: skip
+        ],
+        R,
+    )
+    assert len(r.groups) == 2

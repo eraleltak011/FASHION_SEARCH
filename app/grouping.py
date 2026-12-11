@@ -19,6 +19,9 @@
 - 色違い: 商品名から色の語（config/color_families.yaml）を除くと同じで、同じブランド・
   新品どうし・同じカテゴリ・価格の比が PRICE_RATIO 以上 → 自動（method=color_variant。
   価格だけ違う色違いもまとめる: ユーザー決定）。色が違う組（別の店なら同じ色でも）だけを結ぶ。
+  ブランド名（「Graphpaper / 」「AURALEE men's / 」）は除いて比べる。メンズとレディースは結ばない
+- 同じ店・同じ型番（商品名から補った型番も。数字3つ以上）で、商品名の違いが色だけ（辞書の色＋
+  辞書にない色名1語まで。袖丈・柄・数字・別注・W's などの違いは除く）→ 自動（method=color_variant）
   色の位置（「BLACK COMOLI SHIRTS (BLACK)」と「COMOLI SHIRTS (NAVY)」）や色以外の語
   （丈・別注・生地の略号）が違うもの、型番の欄が両方あって明確に違うものはまとめない
 - 型番らしき語のうち、一般語（TYPE1・6PANEL・9THIRTY・SALE30 等）や、3ブランド以上の
@@ -58,6 +61,8 @@ PRICE_RATIO = 0.6
 # 色違いとしてまとめるときの、色の語とブランド名を除いた商品名の最低の長さ
 # （「KOREMO | BLACK」のようなブランド名と色だけの商品名を除く）
 MIN_COLOR_VARIANT_LEN = 5
+# 同じ店・同じ型番の出品がこれより多いときは、型番がシリーズ名など（色違いの判定に使わない）
+MAX_SHOP_MODEL_VARIANTS = 12
 MAX_PAIRS_PER_BRAND = (
     3_000_000  # 1ブランドの比較回数の上限（極端に大きいブランドで止まらないように）
 )
@@ -154,7 +159,8 @@ class BrandResolver:
 
 _NOISE_RE = re.compile(
     r"送料無料|正規取扱店?|正規品|国内正規|ポイント\d*倍|\d+%off|セール|sale|新作|再入荷|"
-    r"メンズ|レディース|ユニセックス|men'?s|women'?s|unisex|20\d\d|[0-9]{2}(?:ss|aw|fw)",
+    r"メンズ|レディース|ユニセックス|men'?s|women'?s|(?<![a-z])(?:wo)?men(?![a-z])|unisex|20\d\d|"
+    r"[0-9]{2}(?:ss|aw|fw)",
     flags=re.IGNORECASE,
 )
 
@@ -264,6 +270,78 @@ def color_variant_key(name: str | None) -> tuple[str, frozenset[str]] | None:
     t = _NOISE_RE.sub(" ", t)
     t = re.sub(r"[^0-9A-Z぀-ヿ一-鿿" + _MARK + "]", "", t)
     return re.sub(_MARK + "+", _MARK, t), frozenset(found)
+
+
+# 型番の欄に入っているが型番ではない値（「Cotton100％」→ COTTON100）
+_MATERIAL_MODEL_RE = re.compile(r"^(?:COTTON|WOOL|LINEN|NYLON|POLYESTER|SILK|HEMP|CASHMERE)\d+$")
+_WORD_SPLIT_RE = re.compile(r"[^0-9A-Z぀-ヿ一-鿿.']+")
+
+
+def _variant_words(name: str | None, model: str, brand_words: Iterable[str]) -> frozenset[str]:
+    """同じ型番の出品の商品名を、型番・ブランド名・店の飾り（【P10倍】等）を除いた語の集まりにする。"""
+    t = unicodedata.normalize("NFKC", name or "").upper()
+    t = re.sub(r"【[^】]*】|＼[^／]*／|\\[^/]*/|★|☆|◆|■", " ", t)
+    t = _NOISE_RE.sub(" ", t)
+    # L/S・S/S・N/S は1語にする（袖丈の違いを見落とさない）
+    t = re.sub(r"\b([LSN])/S\b", r" \1SLEEVE ", t)
+    for raw in _TOKEN_RE.findall(t):
+        if re.sub(r"[^0-9A-Z]", "", raw) == model:
+            t = t.replace(raw, " ")
+    # ブランド名は登録上スペースを詰めた形（FICTIONWORKS）なので、間の空白・記号を許して除く
+    for w in sorted(brand_words, key=len, reverse=True):
+        if core := re.sub(r"[^0-9A-Z぀-ヿ一-鿿]", "", w):
+            t = re.sub(r"[\s\-.'’]*".join(map(re.escape, core)), " ", t)
+    return frozenset(w.strip(".'") for w in _WORD_SPLIT_RE.split(t) if w.strip(".'"))
+
+
+_WOMEN_RE = re.compile(r"WOMEN|WOMAN|W'S|W’S|WMNS|レディース|ウィメンズ", flags=re.IGNORECASE)
+_MEN_RE = re.compile(r"(?<![A-Z])MEN(?:'S)?(?![A-Z])|メンズ", flags=re.IGNORECASE)
+
+
+def gender_mark(name: str | None) -> str | None:
+    """商品名のメンズ／レディースの印（両方・どちらもなければ None）。"""
+    t = unicodedata.normalize("NFKC", name or "")
+    w, m = bool(_WOMEN_RE.search(t)), bool(_MEN_RE.search(t))
+    return "w" if w and not m else "m" if m and not w else None
+
+
+def _models_conflict(x: Item, y: Item) -> bool:
+    """型番が両方あって明確に違う（色コード等の4文字以内の付け足しは同じとみなす）。商品名から補った型番も使う。"""
+    mx = norm_model(x.model_number) if x.model_number else None
+    my = norm_model(y.model_number) if y.model_number else None
+    if not (mx and my) or mx == my:
+        return False
+    short, long_ = sorted((mx, my), key=len)
+    return not (long_.startswith(short) and len(long_) - len(short) <= 4)
+
+
+# 違えば色違いではない語: 柄・袖丈・丈
+_PATTERN_RE = re.compile(
+    r"柄|ストライプ|STRIPE|CHECK|チェック|PRINT|プリント|BORDER|ボーダー|PLAID|"
+    r"SLEEVE|半袖|長袖|丈|LONG|SHORT|ロング|ショート"
+)
+
+
+def _differs_only_by_color(a: frozenset[str], b: frozenset[str]) -> bool:
+    """商品名の違いが色だけか。違う語に辞書の色があり、色以外に残る語は片側1語まで
+    （「Steel Gray」の STEEL、「Oatmeal」のような辞書にない色名を1語だけ許す）。
+    数字・別注・柄の語が違うもの（L/S と S/S、千鳥柄）は色違いとみなさない。"""
+    da, db = a - b, b - a
+    if not (da or db):  # 共通の語がなくてもよい（「UNDERCOVER UP2F9901 BLK」: 型番が共通）
+        return False
+    diff = da | db
+    if any(re.search(r"\d", w) or _SPECIAL_RE.search(w) or _PATTERN_RE.search(w) for w in diff):
+        return False
+    if any(len(w) == 1 for w in diff):  # 「グレー K」と「グレー Q」のような仕様の記号
+        return False
+    if any(_WOMEN_RE.search(w) or _MEN_RE.search(w) for w in diff):  # 片方だけ W's 等
+        return False
+    found: list[str] = []
+    rest = []
+    for side in (da, db):
+        left = _strip_colors(" ".join(sorted(side)), name_only=False, found=found)
+        rest.append([w for w in _COLOR_REST_RE.split(left.replace(_MARK, " ")) if w.strip()])
+    return bool(found) and all(len(r) <= 1 for r in rest)
 
 
 def field_model(item: Item) -> str | None:
@@ -447,11 +525,13 @@ def build_groups(
             continue  # 中古は「スウェット/XS/コットン/ブラック」のような一般的な商品名が多い
         if (cv := color_variant_key(it.product_name)) is None:
             continue
-        core = cv[0].replace(_MARK, "")
+        # ブランド名は除いて比べる（別の店で「Graphpaper / 」「AURALEE men's / 」が付く・付かない）
+        key = cv[0]
         for w in sorted(brand_words_of[b], key=len, reverse=True):
-            core = core.replace(w, "")
-        if len(core) >= MIN_COLOR_VARIANT_LEN:
-            by_color[(b, it.condition or "", cv[0])].append((it, cv[1]))
+            key = key.replace(re.sub(r"[^0-9A-Z぀-ヿ一-鿿]", "", w), "")
+        key = re.sub(_MARK + "+", _MARK, key).strip(_MARK)
+        if len(key.replace(_MARK, "")) >= MIN_COLOR_VARIANT_LEN:
+            by_color[(b, it.condition or "", key)].append((it, cv[1]))
     for vs in by_color.values():
         for i, (x, cx) in enumerate(vs):
             for y, cy in vs[i + 1 :]:
@@ -464,11 +544,11 @@ def build_groups(
                     and not {x.category, y.category} & WILDCARD_CATEGORIES
                 ):
                     continue
-                mx, my = fmodel[x.key], fmodel[y.key]
-                if mx and my and mx != my:
-                    short, long_ = sorted((mx, my), key=len)
-                    if not (long_.startswith(short) and len(long_) - len(short) <= 4):
-                        continue  # 型番が明確に違う
+                if _models_conflict(x, y):
+                    continue  # 型番が明確に違う（商品名から補った型番も見る: 年度違いの品番）
+                gx, gy = gender_mark(x.product_name), gender_mark(y.product_name)
+                if gx and gy and gx != gy:
+                    continue  # メンズとレディース
                 if decisions.get(_pair(x.key, y.key)) == "different":
                     continue
                 if not (x.price and y.price):
@@ -476,6 +556,44 @@ def build_groups(
                 # 価格が少し違う色違いもまとめる（2026-12-11 ユーザー決定: セール等の差は
                 # 1ページで価格を並べて見せる）。差が大きすぎるもの（PRICE_RATIO 未満）は結ばない
                 if min(x.price, y.price) / max(x.price, y.price) >= PRICE_RATIO:
+                    link([x.key, y.key], "color_variant", f"item:{min(x.key, y.key)}")
+
+    # 3c. 同じ店・同じ型番（商品名から補った型番も使う）で、商品名の違いが色の語だけ
+    # （「… Steel Gray【ZZ-0802】」と「… Black【ZZ-0802】」、「UP2F9901 BLK」と「… N.GRY」）。
+    # 店が色ごとに出品を分けているもの。違う語に辞書の色が1つもない組（プリント名違い等）は結ばない
+    by_shop_model: dict[tuple[str, str, str, str], list[Item]] = defaultdict(list)
+    for it in items:
+        b = brand_of[it.key]
+        if not b or b.startswith("other:") or it.condition == "used" or not it.shop:
+            continue
+        m = (norm_model(it.model_number) if it.model_number else None) or ""
+        # 数字3つ以上の型番だけ（「2PLEATS」「FLP26」のような品名・シリーズの語は使わない）
+        if len(m) < 5 or len(re.findall(r"\d", m)) < 3 or _MATERIAL_MODEL_RE.match(m):
+            continue
+        by_shop_model[(b, it.shop, m, it.condition or "")].append(it)
+    for (b, _shop, m, _c), vs in by_shop_model.items():
+        if len(vs) < 2 or len(vs) > MAX_SHOP_MODEL_VARIANTS:
+            continue
+        words = {it.key: _variant_words(it.product_name, m, brand_words_of[b]) for it in vs}
+        for i, x in enumerate(vs):
+            for y in vs[i + 1 :]:
+                if uf.find(x.key) == uf.find(y.key):
+                    continue
+                if not (x.price and y.price) or (
+                    min(x.price, y.price) / max(x.price, y.price) < PRICE_RATIO
+                ):
+                    continue
+                if (
+                    x.category
+                    and y.category
+                    and x.category != y.category
+                    and not {x.category, y.category} & WILDCARD_CATEGORIES
+                ):
+                    continue
+                gx, gy = gender_mark(x.product_name), gender_mark(y.product_name)
+                if (gx and gy and gx != gy) or decisions.get(_pair(x.key, y.key)) == "different":
+                    continue
+                if _differs_only_by_color(words[x.key], words[y.key]):
                     link([x.key, y.key], "color_variant", f"item:{min(x.key, y.key)}")
 
     by_brand: dict[tuple[str, str], list[Item]] = defaultdict(list)
