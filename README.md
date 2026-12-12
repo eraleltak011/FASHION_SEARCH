@@ -114,7 +114,7 @@ API（すべて保存データのみ。Yahoo! API は呼ばない）:
 
 - 収集した API のレスポンスは、生JSONを `data/raw/yahoo/<日付>/` に書き出し、商品ごとに `raw_products`（RAW）へ保存する。画面は加工済みの `products` だけを読む
 - RAW・加工済みの商品と生JSONは自動では削除しない（2026-12-11 ユーザー判断。`RETENTION_DAYS=0`。1以上にするとその日数で削除）。同じ商品の判定記録（`group_decisions`）だけはユーザー判断で180日
-- 設定: `.env` の `POSTGRES_PASSWORD`（必須）、`CACHE_TTL_HOURS`（既定24）、`RETENTION_DAYS`（既定7）
+- 設定: `.env` の `POSTGRES_PASSWORD`（必須）、`CACHE_TTL_HOURS`（既定24）、`RETENTION_DAYS`（既定0＝自動で削除しない）
 - 一時的に外部へ共有するときは `.env` に `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` を入れると Basic 認証がかかる（`/health` は除く）
 
 ```bash

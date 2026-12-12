@@ -1,6 +1,6 @@
 # Shopify の店舗（python -m collection shopify）。Yahoo!（config/shops.yaml）・カラーミーとは別。
 # 取り方: robots.txt に従い、公開の /products.json?limit=250&page=N だけを取る（HTML は読まない）。
-#   同じ店舗へは1秒以上（robots.txt の Crawl-delay があればそちら）、店舗ごとに並列（カラーミーと同じ考え方）
+#   同じ店舗へは1秒以上（robots.txt の Crawl-delay があればそちら。今は下の min_interval_sec で3秒）、店舗ごとに並列（カラーミーと同じ考え方）
 #   429 は Retry-After（なければ rate_wait_sec）待って続け、rate_retries 回を超えたらその店を止める（終了コード 2）
 #   401/403 はやり直さない（終了コード 4）。User-Agent はカラーミーと同じ（config/colorme_shops.yaml）
 # 店を足す前に: python -m collection shopify-probe --url https://xxx/（robots・JSON・vendor・tags を見る）

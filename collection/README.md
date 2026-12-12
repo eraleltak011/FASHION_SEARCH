@@ -204,8 +204,9 @@ docker compose run --rm app python -m collection migrate clear-raw-hit --apply
   - 24 時間以内のバックアップがある
 
 ### 保持期限
-- RAW・加工状態の最終取得日時は旧データのまま。7日の起点は変わらない
-- 旧 raw_hit は、移行の途中でも、取得から7日を過ぎたら通常の保持期限の削除（Web の定期削除・
+- 2026-12-11 から商品データは自動で削除しない（`RETENTION_DAYS=0`）。以下は `RETENTION_DAYS` を1以上にしたときの話
+- RAW・加工状態の最終取得日時は旧データのまま。保持期限の起点は変わらない
+- 旧 raw_hit は、移行の途中でも、取得から保持期限を過ぎたら通常の保持期限の削除（Web の定期削除・
   `maintenance --apply`）で空になる（新しい収集で products の行が新しくなっても、古い raw_hit は残さない）
 - `migration_snapshots` は項目のハッシュだけ（価格・商品名などの値は持たない）。作成から7日で削除
 - バックアップ（`data/backups/*.dump`）は API 由来のデータを含むので、作成から7日で削除

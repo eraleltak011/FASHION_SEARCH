@@ -55,7 +55,7 @@ docker compose run --rm app python -m collection shopify --shop sp-maiden --limi
 ```
 - 店舗: `config/shopify_shops.yaml`。取るのは公開の `/products.json?limit=250&page=N` だけ（HTML は読まない）。
   空のページで終わり。robots.txt（ワイルドカード・Crawl-delay・ClaudeBot 向けの規則）に従う
-- 頻度: 同じ店へ1秒以上、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、
+- 頻度: 同じ店へ1秒以上（今の設定は3秒。MAIDEN で 429 が続いたため）、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、
   続いたらその店を止める（終了コード 2。15分以上あけて再実行）。401/403 は終了コード 4（再実行しない）
 - 在庫: variants[].available（どれか1つ true で在庫あり。個数は分からないので product_sizes の quantity は空）。
   まだ保存していない在庫切れの商品は保存しない。一覧を最後まで取れた店で、一覧に出なくなった在庫ありの商品は
@@ -78,7 +78,7 @@ docker compose run --rm app python -m collection details             # 取得 �
 - 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`
   に出る（実寸 measurements は 2026-12-10 のユーザー判断で本文を渡す）。
 - 終了コード は collect と同じ（2 は 15分以上あけて再実行、4 は再実行しない）。
-- 定期実行: `docker compose --profile details up -d details`（6時間ごと）。登録・起動はユーザーの許可を得てから。
+- 定期実行: しない（2026-12-11 ユーザー判断: 収集は依頼されたときに回す。`--profile details` の常駐は起動しない）。
 
 ## LLM の判断（機械で決められなかった項目だけ）
 ```bash
