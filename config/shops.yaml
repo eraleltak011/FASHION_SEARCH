@@ -3,9 +3,8 @@
 # - yahoo_seller_id: ユーザー指定の店舗ID
 # - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
 # - brand_only_sellers: 旧設定（現在は全店舗でマスタのブランドの商品だけを保存する）
-# - add_brands: true の店は、マスタにないブランドをマスタ（brand_additions）に足して表示する
-#   （2026-12-11 ユーザー判断。これから足す店にも付ける。同じ店で2件以上ある名前だけ）
-#   既存の店に付けるときはユーザーに確認する（MIDLAND SHIP は 2026-12-11 に確認済み）
+# - マスタにないブランドは、全店でマスタ（brand_additions）に足して表示する（2026-12-13 ユーザー判断。
+#   同じ店で2件以上ある名前だけ）。足さない店だけ add_brands: false を書く
 brand_only_sellers:
 - zozo
 shops:
@@ -174,7 +173,6 @@ shops:
   yahoo_seller_id: midlandship
   verified: "2026-12-10 APIで確認（seller.name: MIDLAND SHIP、対象カテゴリの商品 1630件）"
   focus: アウトドア・上質な日常着（OLDMAN'S TAILOR）
-  add_brands: true  # 2026-12-11 ユーザー判断で既存店にも付けた
 - name: インポートセレクトmusee
   yahoo_seller_id: s-musee
   verified: null
@@ -182,65 +180,52 @@ shops:
 - name: Here.
   yahoo_seller_id: here
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: VIARESTA
   yahoo_seller_id: viaresta
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: BLUE MARKET
   yahoo_seller_id: aoshi
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: EnoughFashions
   yahoo_seller_id: enoughfashions
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "ODDBALL SKATE&SNOW"
   yahoo_seller_id: oddball-skate-snow
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "CALIFORNIA STREET"
   yahoo_seller_id: cs-skate
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "SNB-SHOP"
   yahoo_seller_id: snb-shop
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "BATTLELINE"
   yahoo_seller_id: battleline-web
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "STiTCH"
   yahoo_seller_id: stitch-standard
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "FREEWAY"
   yahoo_seller_id: freeway
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "OSS"
   yahoo_seller_id: oss
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "PAJABOO"
   yahoo_seller_id: pajaboo
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加
 - name: "CRASS"
   yahoo_seller_id: crass
   verified: null
-  add_brands: true
   focus: 2026-12-11 ユーザー追加

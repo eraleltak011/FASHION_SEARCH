@@ -622,6 +622,7 @@ brands:
 - name: Sanca
   aliases:
   - Sanca
+  - Sanca（ファッション）
   group: work_military_denim
   priority: normal
   yahoo_brand_ids: []
@@ -928,8 +929,9 @@ brands:
   - cleverwebshop
   - organweb
   - barnstormer2
-- name: WEST RIDE
+- name: WESTRIDE
   aliases:
+  - WESTRIDE
   - WEST RIDE
   group: work_military_denim
   priority: normal
@@ -1117,6 +1119,7 @@ brands:
 - name: EEL Products
   aliases:
   - EEL Products
+  - EEL
   group: everyday_domestic
   priority: top
   yahoo_brand_ids: []
@@ -1443,6 +1446,7 @@ brands:
 - name: WELLDER
   aliases:
   - WELLDER
+  - WELDER
   group: everyday_domestic
   priority: normal
   yahoo_brand_ids:
@@ -1812,17 +1816,10 @@ brands:
   - kldclothing
   - motto-motto
   - kiitti
-- name: stein
-  aliases:
-  - stein
-  group: everyday_domestic
-  priority: normal
-  yahoo_brand_ids: []
-  verified: null
-  api_check: '2026-12-10 一致するbrand.idなし（総件数 3559、主なbrand: ブランド登録なし）'
 - name: ssstein
   aliases:
   - ssstein
+  - stein
   group: everyday_domestic
   priority: normal
   yahoo_brand_ids: []
@@ -2114,6 +2111,7 @@ brands:
 - name: TIEASY
   aliases:
   - TIEASY
+  - TIEASY AUTHENTIC CLASSIC
   group: sweat_knit_fabric
   priority: normal
   yahoo_brand_ids:
@@ -2452,7 +2450,7 @@ brands:
   verified: "2026-12-10 APIで確認（brand.name: OLD PARK、検索総件数 233）"
   seen_sellers: ["zozo","cliff-wht-hitachi"]
 - name: "yoused"
-  aliases: ["yoused"]
+  aliases: ["yoused", "yoused play vintage"]
   group: work_military_denim
   priority: normal
   yahoo_brand_ids: []
@@ -2529,14 +2527,14 @@ brands:
   verified: "2026-12-10 APIで確認（brand.name: WEIRDO、検索総件数 1519）"
   seen_sellers: ["rezar","artif","flashcadillackustom","rogues","wolfpack-ss"]
 - name: "FREEWHEELERS"
-  aliases: ["FREEWHEELERS"]
+  aliases: ["FREEWHEELERS", "フリーホイーラーズ"]
   group: work_military_denim
   priority: normal
   yahoo_brand_ids: []
   verified: null
   api_check: "2026-12-10 一致するbrand.idなし（総件数 1793、主なbrand: なし）"
 - name: "COLIMBO"
-  aliases: ["COLIMBO"]
+  aliases: ["COLIMBO", "コリンボ"]
   group: work_military_denim
   priority: normal
   yahoo_brand_ids: []
@@ -3005,7 +3003,7 @@ brands:
   verified: null
   api_check: "2026-12-10 一致するbrand.idなし（総件数 0、主なbrand: なし）"
 - name: "TIGHTBOOTH"
-  aliases: ["TIGHTBOOTH"]
+  aliases: ["TIGHTBOOTH", "TIGHTBOOTH PRODUCTION"]
   group: everyday_domestic
   priority: normal
   yahoo_brand_ids: []
@@ -3019,7 +3017,7 @@ brands:
   verified: "2026-12-10 APIで確認（brand.name: Evisen Skateboards、検索総件数 412）"
   seen_sellers: ["oddball-skate-snow","tamaya-group","zozo","arknets","ecoandstyle"]
 - name: "C.E"
-  aliases: ["C.E"]
+  aliases: ["C.E", "CAV EMPT", "CAVEMPT"]
   group: everyday_domestic
   priority: normal
   yahoo_brand_ids: [14997]

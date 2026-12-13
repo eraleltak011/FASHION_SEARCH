@@ -75,9 +75,9 @@ class ShopPolicy:
     name: str
     seller_id: str
     enabled: bool = True
-    # マスタにないブランドをマスタ（brand_additions）に足して表示する（2026-12-11 ユーザー判断。
-    # 店ごとに shops.yaml の add_brands: true。カラーミー・Shopify と同じ足し方）
-    add_brands: bool = False
+    # マスタにないブランドを brand_additions に足して表示する（カラーミー・Shopify と同じ）。
+    # 2026-12-13 ユーザー判断で全店が既定（止める店だけ shops.yaml に add_brands: false）
+    add_brands: bool = True
     verified: bool = False
     strategy: str = "shop_category"
     interval_hours: float = 24.0
@@ -226,7 +226,7 @@ def parse_shop(
     if hours <= 0:
         raise ConfigError(f"{name}: interval_hours は正の数")
     enabled = s.get("enabled", True)
-    add_brands = s.get("add_brands", False)
+    add_brands = s.get("add_brands", True)
     if not isinstance(add_brands, bool):
         raise ConfigError(f"{name}: add_brands は true / false")
     if not isinstance(enabled, bool):

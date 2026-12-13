@@ -117,7 +117,9 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
   | failed | 例外の名前 | 技術的な失敗（次の process で再試行） |
 
   `review summary` で、種類・状態・理由ごとと、店舗ごとの判断待ちを数えられる
-- 掲載（`products` に載せる）: マスタのブランド（`app/masters.py` の `keep_hit`）だけ。未知ブランドも載せるかは
+- 掲載（`products` に載せる）: マスタのブランド（`app/masters.py` の `keep_hit`）だけ。マスタは
+  `config/brands.yaml` ＋ 自動で足したブランド（`brand_additions`。2026-12-13 から Yahoo! も全店で足す）。
+  ブランドの登録がない商品は、商品名にマスタのブランド名があるときだけ載せる。未知ブランドを一律に載せるかは
   `config/collection.yaml` の `publish.unknown_brands`（既定 false、現行の方針）
 
 ### 店舗固有の加工

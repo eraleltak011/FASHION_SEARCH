@@ -417,8 +417,10 @@ def do_shopify(
 
 
 def add_shop_brands(ctx: Context) -> list[str]:
-    """shops.yaml で add_brands: true の Yahoo! の店の、マスタにないブランドをマスタ
-    （brand_additions）に足す（2026-12-11 ユーザー判断）。加工の前に呼ぶ。API は呼ばない。"""
+    """Yahoo! の店の、マスタにないブランドをマスタ（brand_additions）に足す。
+
+    2026-12-11 ユーザー判断、2026-12-13 から全店（shops.yaml で add_brands: false の店は除く）。
+    加工の前に呼ぶ。API は呼ばない。"""
     from app import brand_master
     from app.masters import load_masters
     from collection.colorme.brands import register_brands

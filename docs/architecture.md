@@ -258,9 +258,12 @@ collection/
 - 詳細の文章が変わったときだけ `needs_process` を立てて加工し直す。保持は RAW と同じ。
 
 ## ブランドの自動追加（brand_additions。2026-12-10）
-- ショップ駆動で取った商品（カラーミーの店舗）は、マスタにないブランドを自動で追加して表示する（ユーザー判断）。
+- ショップ駆動で取った商品（カラーミー・Shopify の店舗、2026-12-13 から Yahoo! の全店）は、マスタにないブランドを
+  自動で追加して表示する（ユーザー判断。Yahoo! は `shops.yaml` の `add_brands: false` の店だけ除く）。
 - `config/brands.yaml` は人が管理するので、自動の追加は DB の `brand_additions` に入れ、`app/brand_master.py` で
   両方を合わせて読む（収集のマスタ判定・正式名への変換・画面のブランド一覧・重複まとめ）。
 - ブランド名の読み方は店ごと（`config/colorme_shops.yaml` の `brand_from`）。読み違いを避けるため、同じ店で
   2件以上の名前だけ追加し、ほかのブランド名で始まる名前（商品名・別注）と `brand_ignore` は足さない。
+  Yahoo! のブランド名は登録されたブランドなので、ほかのブランド名で始まっていても足す（THE NORTH FACE と
+  THE NORTH FACE PURPLE LABEL は別のブランド）。
 - 追加したブランドが増えると加工ルールのバージョンが変わり、全件を加工し直す（Yahoo! の商品にも効く）。

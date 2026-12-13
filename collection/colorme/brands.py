@@ -29,6 +29,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from app.brand_master import hidden_keys
 from app.masters import Masters, brand_key, is_wear_genre
 from collection.repository import CollectionRepository
 
@@ -53,7 +54,7 @@ STOP = {
 # ブランドではないのに Yahoo! のブランド項目に入っている名前（2026-12-11）。マスタに足さない
 # - ブランド登録なし: Yahoo! の「ブランドなし」の表示
 # - OLD SKOOL（VANS）・SUPERSTAR（adidas）: 品番・モデル名。MILITARY: 一般語
-NOT_BRANDS = {"ブランド登録なし", "OLD SKOOL", "SUPERSTAR", "MILITARY"}
+NOT_BRANDS = {"ブランド登録なし", "OLD SKOOL", "SUPERSTAR", "MILITARY", "VINTAGE", "ジーンズ"}
 READING_RE = re.compile(r"\s*[\[(（［][^\])）］]*[\])）］]\s*$")  # 末尾の［カナ］・(カナ)
 GENDER_RE = re.compile(r"(?:\s+[-–]\s*|\s+)(?:men'?s|women'?s|unisex|mens|womens|men|women)$", re.I)
 SEASON_RE = re.compile(r"\s+(?:SS|AW|FW|S/S|A/W|F/W)\s?\d{2,4}$", re.I)
@@ -187,13 +188,15 @@ def register_brands(
 
     - 大文字・小文字・記号の違いは1つにまとめ、いちばん多い書き方を表示名、ほかを別名にする
     - 同じ店で min_products 件以上あるものだけ（【USED】のような読み違いを避ける）
-    - ほかのブランド名で始まるもの（「Mossir Hive」「POLeR × FILTER017」）は足さない（商品名・別注）
+    - ほかのブランド名で始まるもの（「Mossir Hive」「POLeR × FILTER017」）は足さない
+      （商品名・別注）。Yahoo! は登録されたブランド名なので、この確認はしない
     - 店舗の設定の brand_ignore・NOT_BRANDS（ブランドではない名前）と、本・雑誌だけの名前は足さない
     provider: colorme / shopify（Shopify は vendor をブランドとして読む。shopify/brands.py）/
-      yahoo（Yahoo! に登録されたブランド名。shops.yaml の add_brands の店だけ）
+      yahoo（Yahoo! に登録されたブランド名。add_brands: false の店は除く）
     shops: この店の商品だけを見る（None は全部の店）
     """
     ignore = ignore or {}
+    hidden = hidden_keys()  # 非表示ブランド（config/hidden_brands.yaml）は足し直さない
     # 店のカテゴリ名（本・雑誌かを見る）。固定の3つだけ。Yahoo! はジャンル名
     genre = {
         "colorme": "coalesce(raw_json->'_colorme'->>'category_name', genre_name)",
@@ -215,7 +218,7 @@ def register_brands(
     for shop, brand, name, genre in rows:
         if brand_key(brand) in masters.brand_names:
             continue
-        skip = {brand_key(x) for x in ignore.get(shop, ())} | NOT_BRAND_KEYS
+        skip = {brand_key(x) for x in ignore.get(shop, ())} | NOT_BRAND_KEYS | hidden
         if brand_key(brand) in skip:
             continue
         k = brand_key(brand)  # 大文字・小文字・空白・記号の違いは同じブランド
@@ -232,7 +235,11 @@ def register_brands(
             if n < min_products:
                 continue
             words = _norm(spell[k].most_common(1)[0][0])
-            if any(_word_prefix(a, words) or _word_prefix(words, a) for a in accepted):
+            # Yahoo! のブランド名は登録されたブランドなので見ない（THE NORTH FACE と
+            # THE NORTH FACE PURPLE LABEL、adidas と adidas Originals は別のブランド。2026-12-13）
+            if provider != "yahoo" and any(
+                _word_prefix(a, words) or _word_prefix(words, a) for a in accepted
+            ):
                 continue
             if genres[k] and all(any(h in g for h in NON_WEAR_HINTS) for g in genres[k]):
                 continue

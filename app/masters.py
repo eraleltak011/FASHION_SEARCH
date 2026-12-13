@@ -33,10 +33,12 @@ def _norm_text(text: str | None) -> str:
     return unicodedata.normalize("NFKC", text or "").lower()
 
 
-def _alias_pattern(alias: str) -> re.Pattern[str] | None:
-    """短い別名用の正規表現（区切りつき）。長い別名は None（brand_key の部分一致で探す）。"""
+def _alias_pattern(alias: str, bounded: bool = False) -> re.Pattern[str] | None:
+    """短い別名用の正規表現（区切りつき）。長い別名は None（brand_key の部分一致で探す）。
+
+    bounded: 長さによらず区切りつきで探す（自動で足したブランド。「Lace Line」→ CELINE を避ける）"""
     key = brand_key(alias)
-    if len(key) > SHORT_NAME_LEN or len(key) < 2:
+    if len(key) < 2 or (len(key) > SHORT_NAME_LEN and not bounded):
         return None
     t = _norm_text(alias).strip()
     body = r"\s*".join(re.escape(ch) for ch in t if not ch.isspace())
@@ -56,25 +58,47 @@ def _alias_pattern(alias: str) -> re.Pattern[str] | None:
 
 # 自動で足したブランドのうち、ふつうの語・数字の名前（2026-12-11）。ブランド項目と同じときだけ当て、
 # 商品名からは探さない（「SLIP ON」→ On、「MONOCHROME」→ CHROME などの誤りがあった）
+# 2026-12-13 に Yahoo! の全店で足したときの分（「COACH JKT」→ COACH、「KEY NECK」→ KEY、
+# 壁掛けミラー → ミラー など）
 AUTO_NO_NAME_SEARCH = frozenset(
     {
         "color", "on", "47", "430", "detail", "pan", "baker", "chrome", "fat", "ace", "bless",
         "camp", "save", "theory", "mine", "rig", "dope", "breath", "electric", "hockey", "joker",
         "bring", "milestone", "スケーター",
+        "coach", "key", "sugar", "ミラー", "gold", "offwhite", "works", "sml", "layered", "another",
+        "hunter", "indian", "blanc", "wp", "moto", "logos", "packing", "porter", "si", "db",
+        "liberty", "slow", "source", "connect", "cheers", "pras", "patrick", "bigmac", "joseph",
+        "ponti", "denime", "plan c", "planc", "musictee", "something", "rag", "float", "grin",
+        "audience", "unlikely", "acoustic", "drifter", "opus", "harmonie", "curly", "mural",
+        "sublime", "supplier", "story", "noname", "666", "cece", "bie", "c17", "ccu", "htc",
+        "lee", "ichi", "cloche", "neutral", "mother", "dip", "craft", "woven", "munich",
+        "beyond", "onestar", "dragon", "fox", "own", "higher", "coal", "soil", "addict",
     }
 )  # fmt: skip
+
+
+def name_searchable(brand: dict[str, Any], alias: str) -> bool:
+    """商品名から探してよい別名か。自動で足したブランドのふつうの語は、読み（別名）も含めて
+    ブランドごと探さない（PRAS の「プラス」、BLANC.. の「ブラン」。2026-12-13）。"""
+    if not alias:
+        return False
+    if not brand.get("auto"):
+        return True
+    return not ({brand_key(alias), brand_key(brand["name"])} & AUTO_NO_NAME_SEARCH)
 
 
 class NameMatcher:
     """商品名に入っているブランド名（別名）を探す。長い名前を優先する。"""
 
-    def __init__(self, aliases: dict[str, str]):
-        """aliases: 別名の表記 → 返す値（正式名のキーなど）"""
+    def __init__(self, aliases: dict[str, str], bounded: frozenset[str] = frozenset()):
+        """aliases: 別名の表記 → 返す値（正式名のキーなど）
+        bounded: 区切りつきで探す別名（自動で足したブランド）"""
         self.items: list[tuple[str, re.Pattern[str] | None, str]] = []
         for alias, value in aliases.items():
             key = brand_key(alias)
-            if len(key) >= 2 and (len(key) >= 3 or _alias_pattern(alias)):
-                self.items.append((key, _alias_pattern(alias), value))
+            pat = _alias_pattern(alias, alias in bounded)
+            if len(key) >= 2 and (len(key) >= 3 or pat):
+                self.items.append((key, pat, value))
         self.items.sort(key=lambda x: len(x[0]), reverse=True)
 
     def find(self, product_name: str | None) -> str | None:
@@ -126,6 +150,9 @@ class Masters:
     brand_names: frozenset[str]  # brand_key 済み
     brand_only_sellers: frozenset[str]  # 旧設定（現在は全店舗でマスタのブランドだけ保存する）
     aliases: tuple[str, ...] = ()  # 別名の表記そのまま（商品名から探す用）
+    bounded: frozenset[str] = (
+        frozenset()
+    )  # 自動で足したブランドの別名（商品名からは区切りつきで探す）
 
     def is_master_brand(self, brand_id: int | None, brand_name: str | None) -> bool:
         return (brand_id is not None and brand_id in self.brand_ids) or (
@@ -158,9 +185,11 @@ class Masters:
         return self.matcher().find(product_name) is not None
 
     def matcher(self) -> NameMatcher:
-        m = _MATCHERS.get(self.aliases)
+        m = _MATCHERS.get((self.aliases, self.bounded))
         if m is None:
-            m = _MATCHERS[self.aliases] = NameMatcher({a: a for a in self.aliases})
+            m = _MATCHERS[(self.aliases, self.bounded)] = NameMatcher(
+                {a: a for a in self.aliases}, self.bounded
+            )
         return m
 
     def keep_hit(self, hit: dict[str, Any]) -> bool:
@@ -190,12 +219,23 @@ def load_masters(config_dir: Path = CONFIG) -> Masters:
         brand_only_sellers=frozenset(shops.get("brand_only_sellers") or []),
         # 商品名から探す名前。自動で足したブランドのふつうの語は除く（BrandResolver と同じ）
         aliases=tuple(
-            a
-            for b in brands
-            for a in [b["name"], *b.get("aliases", [])]
-            if a and not (b.get("auto") and brand_key(a) in AUTO_NO_NAME_SEARCH)
+            a for b in brands for a in [b["name"], *b.get("aliases", [])] if name_searchable(b, a)
         ),
+        bounded=auto_aliases(brands),
     )
 
 
-_MATCHERS: dict[tuple[str, ...], NameMatcher] = {}
+def auto_aliases(brands: list[dict[str, Any]]) -> frozenset[str]:
+    """自動で足したブランドの別名（商品名からは区切りつきで探す。2026-12-13）。
+    マスタ（brands.yaml）にも同じ表記があれば、マスタの探し方（部分一致）のまま。"""
+    manual = {a for b in brands if not b.get("auto") for a in [b["name"], *b.get("aliases", [])]}
+    return frozenset(
+        a
+        for b in brands
+        if b.get("auto")
+        for a in [b["name"], *b.get("aliases", [])]
+        if a and a not in manual
+    )
+
+
+_MATCHERS: dict[tuple[tuple[str, ...], frozenset[str]], NameMatcher] = {}

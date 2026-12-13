@@ -695,11 +695,13 @@ def test_processed_products_are_served_by_existing_api(db, cdb, monkeypatch):
 
 
 def test_add_brands_registers_only_flagged_yahoo_shops(db):
-    """add_brands: true の Yahoo! の店だけ、マスタにないブランドをマスタに足す（2026-12-11）。"""
+    """Yahoo! の店のマスタにないブランドをマスタに足す（2026-12-13 から全店が既定）。"""
     from collection.colorme.brands import register_brands
 
-    assert parse_shop({"name": "A", "yahoo_seller_id": "a", "add_brands": True}, {}, {}).add_brands
-    assert not parse_shop({"name": "B", "yahoo_seller_id": "b"}, {}, {}).add_brands
+    assert parse_shop({"name": "A", "yahoo_seller_id": "a"}, {}, {}).add_brands
+    assert not parse_shop(
+        {"name": "B", "yahoo_seller_id": "b", "add_brands": False}, {}, {}
+    ).add_brands
     with pytest.raises(ConfigError):
         parse_shop({"name": "C", "yahoo_seller_id": "c", "add_brands": "yes"}, {}, {})
 
@@ -717,6 +719,27 @@ def test_add_brands_registers_only_flagged_yahoo_shops(db):
     m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
     try:
         assert register_brands(cdb, m, provider="yahoo", shops=["shop-new"]) == ["NEWBRAND"]
+    finally:
+        with db.connect() as conn:
+            conn.execute("DELETE FROM brand_additions")
+
+
+def test_yahoo_brands_skip_prefix_rule(db):
+    """Yahoo! の登録ブランドは、ほかのブランド名で始まっていても足す（THE NORTH FACE と
+    THE NORTH FACE PURPLE LABEL は別。2026-12-13）。カラーミーは今までどおり足さない。"""
+    from collection.colorme.brands import register_brands
+
+    cdb = CollectionRepository(db)
+    rows = []
+    for i, brand in enumerate(["NORTH SIDE", "NORTH SIDE", "NORTH SIDE LAB", "NORTH SIDE LAB"]):
+        hit = {"code": f"z{i}", "name": f"{brand} JACKET", "brand": {"name": brand},
+               "genreCategory": {"id": 1, "name": "ジャケット"}, "seller": {"sellerId": "shop-z"}}  # fmt: skip
+        rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
+    cdb.upsert_raw("yahoo", rows)
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    try:
+        added = register_brands(cdb, m, provider="yahoo", shops=["shop-z"])
+        assert sorted(added) == ["NORTH SIDE", "NORTH SIDE LAB"]
     finally:
         with db.connect() as conn:
             conn.execute("DELETE FROM brand_additions")

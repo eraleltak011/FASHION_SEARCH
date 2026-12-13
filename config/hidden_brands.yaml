@@ -1,0 +1,144 @@
+# 非表示ブランドのマスタ（2026-12-13 ユーザー判断: スプレッドシートのブランド一覧で B列「要/不要」が「不要」のもの、
+# と C列でブランドではないと確かめた名前）。
+# - ここにある名前（別名を含む）のブランドの商品は検索に出さない（publish_reason = hidden_brand）。商品データは消さない
+# - ブランドマスタ（brands.yaml ＋ 自動追加）から外して読む。自動追加でも足し直さない
+# - 戻すときはこのファイルから消す（加工ルールのバージョンが変わり、全件を加工し直す）
+# reason: unneeded（ユーザーが不要と判断）/ not_brand（ブランドではない名前: 分類名・店名・コラボの併記・ライセンス元など）
+brands:
+- name: "山と道"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "GOOD ON"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "D.C.WHITE"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "41世紀"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "VOLCOM"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "X-girl"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "SANTA CRUZ"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "DOGTOWN"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "HARD LUCK"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "KAVU"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "HUF"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "MILKFED."
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "Diamond Supply Co."
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "MAGICAL MOSH MISFITS"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "Hanes"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "FIVEBROTHER"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "1 piu 1 uguale 3"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "CHROME"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "DOPE"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "GREGORY"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "Ally&Dia"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "RED KAP"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "BIG MIKE"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "NESTA BRAND"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "MLB"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "RAT FINK"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "XLARGE"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」
+- name: "SELECT"
+  reason: not_brand
+  note: "店のカテゴリ名（セレクト商品）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "IMPORT"
+  reason: not_brand
+  note: "輸入雑貨の分類名"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "SWELL VINTAGE × MAIDENS SHOP"
+  reason: not_brand
+  note: "コラボ名の併記"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "VINTAGE JEWELRY"
+  reason: not_brand
+  note: "ヴィンテージジュエリーの分類名"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "GEORGIA O'KEEFFE"
+  reason: not_brand
+  note: "画家名（ライセンス商品）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "Grateful Dead"
+  reason: not_brand
+  note: "バンド名（ライセンス商品）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "スタジオジブリ"
+  reason: not_brand
+  note: "ライセンス元"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "Bonzaipaint x 石川 顕さん"
+  reason: not_brand
+  note: "作家の併記"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "スケーター"
+  reason: not_brand
+  note: "雑貨メーカー（バッグ・レジャーシート）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "SPITFIRE & ANTIHERO"
+  reason: not_brand
+  note: "2ブランドの併記"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "sanrio"
+  reason: not_brand
+  note: "ライセンス元（キーホルダーなど雑貨）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "CAMP"
+  reason: not_brand
+  note: "キャンプ用品の分類名（テント・クーラー）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "ph.D."
+  reason: not_brand
+  note: "家具・食器（服ではない）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "BIKE"
+  reason: not_brand
+  note: "自転車（服ではない）"
+  decided: 2026-12-13 スプレッドシート C列の候補を確認

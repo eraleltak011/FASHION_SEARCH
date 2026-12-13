@@ -90,3 +90,37 @@ def test_auto_plain_words_do_not_publish_by_name(monkeypatch):
     assert m.keep_product(None, "", "COLOR COMMUNICATIONS CAP")
     assert not m.keep_product(None, "", "LIMITED COLOR ver. BLACK")
     assert m.keep_product(None, "", "CAMP SHIRT")
+
+
+def test_auto_brands_are_searched_with_word_edges():
+    """自動で足したブランドは、長い名前でも区切りがあるときだけ商品名から当てる（2026-12-13。
+    「Lace Line」→ CELINE、「BACKPACKING」→ PACKING の誤りがあった）。人が管理するマスタは今までどおり。"""
+    r = BrandResolver(
+        [
+            {"name": "CELINE", "auto": True},
+            {"name": "BRIEFING", "auto": True},
+            {"name": "SSSTEIN", "aliases": []},
+        ]
+    )
+    assert master_brand(r, None, "", "Tule Lace Line Sleeve Dress") is None
+    assert master_brand(r, None, "", "CELINE ロゴ Tシャツ") == "CELINE"
+    assert master_brand(r, None, "", "MOBILE POUCH M／BRIEFING（ブリーフィング）") == "BRIEFING"
+    assert master_brand(r, None, "", "SSSTEINコート") == "SSSTEIN"
+
+
+def test_auto_brand_edges_in_publish_check(monkeypatch):
+    import app.brand_master
+    from app.masters import load_masters
+
+    brands = [{"name": "CELINE", "aliases": [], "auto": True}]
+    monkeypatch.setattr(app.brand_master, "load_brands", lambda config_dir=None: brands)
+    m = load_masters()
+    assert not m.keep_product(None, "", "Tule Lace Line Sleeve Dress")
+    assert m.keep_product(None, "", "[CELINE] トリオンフ Tシャツ")
+
+
+def test_auto_plain_word_brand_readings_are_not_searched():
+    """ふつうの語の自動ブランドは、読み（別名）でも商品名から探さない（PRAS の「プラス」）。"""
+    r = BrandResolver([{"name": "PRAS", "aliases": ["プラス"], "auto": True}])
+    assert master_brand(r, None, "", "ハーフジップニット ニット プラス") is None
+    assert master_brand(r, None, "PRAS", None) == "PRAS"

@@ -40,7 +40,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from app.colors import load_colors
-from app.masters import AUTO_NO_NAME_SEARCH, NO_BRAND, NameMatcher, brand_key
+from app.masters import NO_BRAND, NameMatcher, auto_aliases, brand_key, name_searchable
 
 # 候補にする商品名の類似度（文字3-gram の Jaccard 係数）と、価格の比の下限
 NAME_SIMILARITY = 0.55
@@ -150,8 +150,9 @@ class BrandResolver:
                 a: brand_key(b["name"])
                 for b in brands
                 for a in [b["name"], *(b.get("aliases") or [])]
-                if a and not (b.get("auto") and brand_key(a) in AUTO_NO_NAME_SEARCH)
-            }
+                if name_searchable(b, a)
+            },
+            auto_aliases(brands),
         )
 
     def resolve(self, item: Item) -> str | None:

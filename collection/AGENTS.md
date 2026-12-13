@@ -24,6 +24,9 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
 - 一覧は在庫ありだけを取る（`in_stock_only`、2026-12-11 ユーザー判断）。完了した店で一覧に出なかった商品は
   在庫切れになる（`stock_out`）。`stock_out_skipped` の `too_many` は一覧の異常の疑い → 件数と例を確かめる
+- ブランド（2026-12-13 ユーザー判断）: Yahoo! の全店で、マスタにない登録ブランドを `brand_additions`
+  （source = yahoo）に自動で足して表示する（加工の前。同じ店で2件以上ある名前だけ）。足さない店は
+  `shops.yaml` に `add_brands: false`。「ブランド登録なし」・一般語（`NOT_BRANDS`）は足さない
 
 ## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
 ```bash
@@ -105,6 +108,32 @@ python -m collection reindex                            # 検索用の列・行�
   （2026-12-11 ユーザー判断。other でも読めた実寸は残す。`app/normalize.py` の `apply_measure_scope`）。
 - 迷うものは書かない（保留）。同じパターンが何十件も続くなら、判断を積むより機械のルール
   （`app/extraction.py`・`app/grouping.py`・`collection/processors/shops/`）を直す。
+
+## Google スプレッドシートへの書き出し（2026-12-13 ユーザー依頼）
+- 店・ブランドを足した作業（店の追加、`add_brands` の店・カラーミー・Shopify の収集）の最後に、増えた分を
+  スプレッドシートに書き足す。URL は `.env` の `GOOGLE_SHEETS_URL`（`grep '^GOOGLE_SHEETS_URL=' .env` で読む。
+  `.env` のほかの行は表示しない）。書き込みは Claude の Google Sheets の連携で行う。
+- 書くのは店とブランドの一覧だけ（商品ごとの価格・商品名などの商品データは書かない）。シートの書き方に合わせて、末尾に足す:
+  - 「ショップ一覧」: ショップ名・Yahoo!店舗ID・API確認状況（確認済み／未確認、カラーミー・Shopify は「〇〇（Yahoo!対象外）」）・
+    特徴（shops.yaml の focus）・確認記録・Yahoo!ショップURL・メモ
+  - 「ブランド一覧」の列（2026-12-13 時点）: A ブランド名・B 要/不要・C 正しいブランド名か・D タグ・E カテゴリ・
+    F Yahoo!ブランドID・G ID確認状況・H 優先度・I 別名・J 特徴・K 確認記録・L API調査メモ・M 取り扱っている店・N 商品数。
+    B と C は人が書く列。マスタ（config/brands.yaml）の行と、自動で足したブランド（brand_additions）の行がある。自動の行は
+    ブランド名・（空）×5・「自動追加」・（空）・別名（名前と同じなら空）・（空）・「<日付> <取得元>から自動追加」・（空）・取り扱っている店（4店まで＋「ほかN店」）・「商品 N点」
+  - 書いたら「Research_Log」に1行（日付・対象・結果・備考）
+- シートにある名前とは足さない（名前で突き合わせる）。ブランドでない名前（「Used Books」などの商品区分）と、
+  非表示のブランド（config/hidden_brands.yaml）は足さない。先頭が `'` `+` `=` の名前は `'` を付けて文字として書く
+- 既存の行は書き換えない（人が書いた列がある）。例外は人が B・C 列に書いた指示に従うとき（下）
+
+### シートの B・C 列の指示を反映する（2026-12-13 ユーザー依頼）
+- C 列（正しいブランド名か）に書かれた候補は、商品の実物（ブランド欄・商品名）と公式表記を見て確認し、
+  正しい名前への改名・別名の追加・同じブランドの行のまとめ（config/brands.yaml の aliases、brand_additions の改名）を行う。
+  結果は C 列に「対応: …」と書き、A 列の名前も直す。判断できないものは C 列に「要確認: …」と書いてユーザーに聞く。
+- B 列が「不要」のブランドと、ブランドでない名前（商品区分・店名など）は `config/hidden_brands.yaml`
+  （`brands:` に name・reason（`unneeded` / `not_brand`）・decided）に移し、シートの「非表示ブランド」タブにも同じ行を足す。非表示のブランドは
+  マスタの読み込み（`app/brand_master.load_brands`）で除かれ、`publish` で `hidden_brand` として検索に出ない。
+  自動追加（`add_brands`）でも足さない。消すのではなく非表示なので、戻すときは hidden_brands.yaml から外す。
+- 変えたら `process` → `group` をやり直す（ルールの版が変わるため）。
 
 ## 設定
 - 店舗: `config/shops.yaml`（`enabled`、`collection: {strategy, interval_hours, brand_policy, include_brands, exclude_brands, request_brands}`）

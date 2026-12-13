@@ -28,10 +28,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.brand_master import hidden_keys
 from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
-from app.masters import Masters, is_wear_genre, load_masters
+from app.masters import Masters, brand_key, is_wear_genre, load_masters
 from app.models.product import (
     CategoryAssignment,
     Evidence,
@@ -102,6 +103,7 @@ RULE_FILES = (
     "app/models/product.py",
     "collection/processors/common.py",
     "config/brands.yaml",
+    "config/hidden_brands.yaml",
     "config/category_master.yaml",
     "config/color_families.yaml",
     "app/silhouette.py",
@@ -444,6 +446,7 @@ class Processor:
         self.cfg = cfg
         self.master = master or get_master()
         self.masters = masters or load_masters(CONFIG_DIR)
+        self.hidden = hidden_keys(CONFIG_DIR)
         self.version = rules_version(cfg)
 
     # -- 1件 ---------------------------------------------------------------
@@ -462,6 +465,9 @@ class Processor:
         # 取得元にカテゴリがない商品（カラーミー）は、商品名で服以外と分かれば載せない
         if not any(genres) and self.master.is_non_wear_name(hit.get("name")):
             return False, "non_wear"
+        # 非表示ブランド（config/hidden_brands.yaml。2026-12-13 ユーザー判断）は載せない
+        if brand_key((hit.get("brand") or {}).get("name")) in self.hidden:
+            return False, "hidden_brand"
         if self.masters.keep_hit(hit):
             return True, None
         if is_wear_genre(genres) is False:

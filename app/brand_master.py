@@ -66,15 +66,39 @@ def additions() -> list[tuple[str, list[str], str | None]]:
     return _cache["rows"]
 
 
+def hidden_doc(config_dir: Path = CONFIG) -> dict[str, Any]:
+    p = config_dir / "hidden_brands.yaml"
+    if not p.exists():
+        return {"brands": []}
+    return _yaml_doc(str(p), p.stat().st_mtime) or {"brands": []}
+
+
+def hidden_keys(config_dir: Path = CONFIG) -> frozenset[str]:
+    """非表示ブランド（config/hidden_brands.yaml）の名前・別名（brand_key 済み）。2026-12-13"""
+    return frozenset(
+        k
+        for b in hidden_doc(config_dir).get("brands") or []
+        for a in [b["name"], *(b.get("aliases") or [])]
+        if (k := brand_key(a))
+    )
+
+
 def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
     """brands.yaml のブランド ＋ 自動追加（auto: True。グループ・ブランドIDなし）。
 
     gender（men / women / unisex / None）はブランドの対象。2026-12-11 追加、まだ判定には使わない。
+    非表示ブランド（hidden_brands.yaml。2026-12-13）は名前か別名が当たれば外す。
     """
-    brands = [{**b, "gender": b.get("gender")} for b in yaml_doc(config_dir)["brands"]]
+    hidden = hidden_keys(config_dir)
+
+    def shown(b: dict[str, Any]) -> bool:
+        return not ({brand_key(a) for a in [b["name"], *(b.get("aliases") or [])]} & hidden)
+
+    brands = [{**b, "gender": b.get("gender")} for b in yaml_doc(config_dir)["brands"] if shown(b)]
     if config_dir != CONFIG:  # テスト用の別ディレクトリには自動追加を混ぜない
         return brands
     known = {brand_key(a) for b in brands for a in [b["name"], *(b.get("aliases") or [])]}
+    known |= hidden  # 非表示の名前を別名に持つ自動追加も出さない
     for name, aliases, gender in additions():
         keys = {brand_key(a) for a in [name, *aliases]}
         if keys & known:
