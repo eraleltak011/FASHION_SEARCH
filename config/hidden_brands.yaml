@@ -142,3 +142,43 @@ brands:
   reason: not_brand
   note: "自転車（服ではない）"
   decided: 2026-12-13 スプレッドシート C列の候補を確認
+- name: "COOKMAN"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "Cal Top"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "HOUSTON"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "EMPORIO ARMANI"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "TORY BURCH"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "NO ID."
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "ARMANI EXCHANGE"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "LAUREN RALPH LAUREN"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "REPLAY"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "フェニックス（スポーツ）"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "BVLGARI"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "GALFY"
+  reason: unneeded
+  decided: 2026-12-13 スプレッドシート B列「不要」（2回目）
+- name: "HIGH! STANDARD・BLACK PANTHER"
+  reason: not_brand
+  note: "カラーミーの分類名の併記（商品 0点）"
+  decided: 2026-12-13 スプレッドシート C列の再チェック

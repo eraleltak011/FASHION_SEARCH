@@ -21,6 +21,7 @@ brands:
   - F/CE
   - FCE
   - エフシーイー
+  - ficouture
   group: tech_outdoor
   priority: normal
   phase0: true
@@ -684,6 +685,7 @@ brands:
 - name: H.UNIT
   aliases:
   - H.UNIT
+  - H.UNIT STORE LABEL
   group: work_military_denim
   priority: normal
   yahoo_brand_ids: []
@@ -1281,6 +1283,8 @@ brands:
 - name: CURLY&Co.
   aliases:
   - CURLY&Co.
+  - Curly
+  - CURLY&co
   group: everyday_domestic
   priority: pick
   yahoo_brand_ids: []
@@ -2179,6 +2183,8 @@ brands:
 - name: Yonetomi
   aliases:
   - Yonetomi
+  - Yonetomi NEW BASIC
+  - YONETOMI NEW BASIC
   group: sweat_knit_fabric
   priority: pick
   yahoo_brand_ids: []
