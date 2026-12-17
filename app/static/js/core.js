@@ -574,6 +574,19 @@ export function refreshFavButtons(root = document) {
   }
 }
 
+// 「さらに表示」ボタンが画面の近くまで来たら、押さなくても続きを読み込む（ボタンも押せるまま残す）。
+// 通信中（disabled）・隠れているときは押さない。失敗したら次にスクロールで近づいたときにもう一度
+export function autoLoadMore(button) {
+  if (!("IntersectionObserver" in window)) return;
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting && !button.hidden && !button.disabled && button.isConnected
+        && !button.closest("[hidden]")) button.click();
+    }
+  }, { rootMargin: "0px 0px 600px 0px" });
+  io.observe(button);
+}
+
 export function skeletonCards(n = 6) {
   return Array.from({ length: n }, () => el("div", { class: "card skeleton", "aria-hidden": "true" },
     el("div", { class: "sk-media" }), el("div", { class: "sk-line" }), el("div", { class: "sk-line short" })));
@@ -723,6 +736,7 @@ export function productList({ rail = false, basis = false, more = false, empty =
     }
   }
   moreBtn?.addEventListener("click", () => load(true));
+  if (moreBtn) autoLoadMore(moreBtn);
   return {
     el: root,
     /** 条件（API のクエリ文字列）を変えて最初から読み込む */

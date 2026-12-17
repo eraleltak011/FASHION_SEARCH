@@ -379,11 +379,14 @@ def options() -> Options:
         repo = get_service().repo
         repo.seed_brand_tags(brands_doc["brands"])
         tags = repo.brand_tags()
-        counts = repo.master_brand_counts()
+        counts = repo.master_brand_counts()  # 保存済みの商品がある（選択肢に出す）ブランド
+        # 表示する件数は、検索の既定（新品・在庫あり・同じ商品は1件）と同じ数え方
+        listed = {b.name: b.count for b in _brand_summaries()[0]}
         stock_sizes = stock_size_options()
         shop_rows = _shop_summaries()
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
+        listed = {}
         tags = {}
         stock_sizes = {}
         shop_rows = []
@@ -398,7 +401,7 @@ def options() -> Options:
                 group=b.get("group"),
                 tags=tags.get(b["name"], [b["group"]] if b.get("group") else []),
                 priority=b.get("priority", "normal"),
-                count=counts.get(b["name"], 0),
+                count=listed.get(b["name"], 0),
             )
             # ID のないブランドも、保存済みの商品があれば選べる（正式名 master_brand で絞り込む）
             for b in brands_doc["brands"]

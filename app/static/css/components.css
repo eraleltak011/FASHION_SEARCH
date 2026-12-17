@@ -41,6 +41,8 @@
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field > span { font-size: var(--fs-sm); color: var(--c-muted); }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+/* 検索条件のカテゴリ: 性別は短いので狭く、カテゴリ（件数つき）を広く */
+[aria-labelledby="fs-category"] > .field-grid { grid-template-columns: minmax(7.5em, 2fr) 3fr; }
 .field-wide { grid-column: 1 / -1; }
 .check { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); cursor: pointer; font-size: var(--fs-md); }
 .check input { width: 20px; height: 20px; accent-color: var(--c-accent); flex: none; }

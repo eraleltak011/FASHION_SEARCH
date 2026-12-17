@@ -177,10 +177,12 @@ def test_listed_counts_match_the_default_search(client, db):
     brand = {b["name"]: b for b in client.get("/api/brands").json()}["nanamica"]
     shop = {s["seller_id"]: s for s in client.get("/api/shops").json()}["rococo"]
     cats = {c["id"]: c for c in client.get("/api/categories").json()}
+    option = {b["name"]: b for b in client.get("/api/options").json()["brands"]}["nanamica"]
     search = client.get("/api/search", params={"brand": "nanamica", "condition": "new",
                                                "in_stock": "true", "grouped": "true"}).json()  # fmt: skip
     assert search["total"] == 2  # n1+n2 は同じ商品、n3。中古・在庫なしは除く
     assert brand["count"] == shop["count"] == cats["pants"]["count"] == search["total"]
+    assert option["count"] == search["total"]  # ブランドを選ぶ画面の件数も同じ
 
 
 def test_category_counts_follow_the_gender_filter(client, db):

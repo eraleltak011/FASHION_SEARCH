@@ -5,6 +5,7 @@
 import {
   $, $$, el, debounce, norm, store, fav, getJSON, hiddenBrands, hideBrandButton, showToast, yen, ageText, productCard, refreshFavButtons,
   skeletonCards, favStar, initChrome, productKey, savedSearches, MATERIALS, FABRICS, FEATURES, FEATURE_AXES, hitSizeSet,
+  autoLoadMore,
 } from "./core.js";
 
 // 検索パラメータ名 → [Measurement の項目, 表示名]（API の <名前>_min / <名前>_max）
@@ -902,7 +903,7 @@ async function unhideBrand(name) {
   const b = S.brandByName.get(name);
   if (b && b.hidden) {
     b.hidden = false;
-    S.brands = [...S.brands, b].sort((x, y) => S.order.get(x.name) - S.order.get(y.name));
+    if (b.count > 0) S.brands = [...S.brands, b].sort((x, y) => S.order.get(x.name) - S.order.get(y.name));
     b.tags.forEach((t) => { const names = S.tagBrands.get(t); if (names && !names.includes(name)) names.push(name); });
   }
   showToast(`${name} を表示に戻しました`);
@@ -1035,7 +1036,8 @@ async function loadOptions() {
     const all = data.brands.map((b) => ({ ...b, hidden: hiddenNames.has(b.name), tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));
     S.order = new Map(all.map((b, i) => [b.name, i]));
     S.brandByName = new Map(all.map((b) => [b.name, b]));
-    S.brands = all.filter((b) => !b.hidden);
+    // 掲載中の商品がないブランドは選んでも0件なので、選択肢に出さない（URL で来たものは条件に残す）
+    S.brands = all.filter((b) => !b.hidden && b.count > 0);
     const tagSet = new Set(Object.keys(S.tagNames));
     S.brands.forEach((b) => b.tags.forEach((t) => tagSet.add(t)));
     S.tags = [...tagSet];
@@ -1148,6 +1150,8 @@ function bindEvents() {
   window.addEventListener("storage", (e) => { if (e.key === "fs:saved-searches") renderSaved(); });
   $("#more-button").addEventListener("click", () => runSearch("match", { append: true }));
   $("#unknown-more").addEventListener("click", () => runSearch("unknown", { append: true }));
+  autoLoadMore($("#more-button"));
+  autoLoadMore($("#unknown-more"));
   $("#unknown-toggle").addEventListener("click", () => toggleUnknown());
 
   $("#brand-open").addEventListener("click", openBrandDialog);
