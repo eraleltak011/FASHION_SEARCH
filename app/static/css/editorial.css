@@ -575,3 +575,11 @@ button.pal-swatch[aria-pressed="true"] { outline: 2px solid var(--c-ink); outlin
 .narrow-facet.is-child .narrow-facet-name { font-weight: 500; font-size: var(--fs-sm); }
 .narrow-facet.is-child .narrow-facet-bar { height: 2px; }
 .narrow-facet-note { margin: var(--sp-2) 0 0; }
+
+/* スマホの「取扱ショップと価格」: 横にはみ出さないよう、販売元・カラー・取得日の列を省く（商品ページで見られる） */
+@media (max-width: 599px) {
+  .offer-table th:nth-child(2), .offer-table td:nth-child(2),
+  .offer-table th:nth-child(5), .offer-table td:nth-child(5),
+  .offer-table th:nth-child(7), .offer-table td:nth-child(7) { display: none; }
+  .offer-table th[scope="row"] .flag { display: block; width: fit-content; margin: 2px 0 0; }
+}

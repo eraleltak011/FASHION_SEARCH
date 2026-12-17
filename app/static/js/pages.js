@@ -906,7 +906,8 @@ async function renderProduct(source, id) {
   if ((p.own_category_ids || []).includes("pants") && !(p.own_category_ids || []).some((c) => c === "shorts" || c === "skirt")) {
     addAttr("シルエット", silhouetteText(p.silhouette), "判定できませんでした");
   }
-  const mats = (p.materials || []).map(formatMaterial).join("、");
+  // 説明文に同じ混率が2回書かれていると同じ行が重なるので、同じ表記は1回だけ出す
+  const mats = [...new Set((p.materials || []).map(formatMaterial))].join("、");
   addAttr("素材・混率", mats, "商品ページから読み取れませんでした");
   // 特徴（綿100・TC など素材の組み合わせ）。素材とは別に（2026-12-11 ユーザー決定）
   // 生地の名前（GORE-TEX など）は商品名・説明文に書いてあったものだけ
