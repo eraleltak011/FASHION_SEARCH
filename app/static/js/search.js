@@ -167,6 +167,27 @@ function topCategory(id) {
 
 function measureKeys(category) { return MEASURE_SETS[topCategory(category)] || []; }
 
+// カテゴリの選択肢の件数は、選んでいる性別で数える（検索結果の件数とそろえる）
+const categoriesUrl = (gender) => (gender ? `/api/categories?gender=${encodeURIComponent(gender)}` : "/api/categories");
+let countsGender = null;
+let countsCtrl = null;
+async function refreshCategoryCounts(gender) {
+  if (gender === countsGender || !S.categories.length) return;
+  countsGender = gender;
+  countsCtrl?.abort();
+  const ctrl = new AbortController();
+  countsCtrl = ctrl;
+  let tree;
+  try { tree = await getJSON(categoriesUrl(gender), ctrl.signal); } catch { countsGender = null; return; }
+  if (ctrl !== countsCtrl) return;
+  for (const g of tree) for (const n of [g, ...g.children]) { const x = S.categoryById.get(n.id); if (x) x.count = n.count; }
+  for (const o of $("#category-group").options) { const g = S.categoryById.get(o.value); if (g) o.textContent = categoryLabel(g); }
+  for (const span of $$("#category-detail .check-item")) {
+    const c = S.categoryById.get($("input", span).value);
+    if (c) $("span", span).textContent = categoryLabel(c);
+  }
+}
+
 function categoryLabel(n) { return n.count ? `${n.name}（${n.count.toLocaleString()}）` : n.name; }
 
 // 詳細カテゴリ（チェックボックス。複数選べる。何も選ばなければ最上位カテゴリのすべて）
@@ -425,6 +446,7 @@ function freshBucket() { return { items: [], seen: new Set(), groups: {}, sizes:
 
 function applyQuery(q, { push = true } = {}) {
   S.query = q;
+  refreshCategoryCounts(q.gender);
   writeForm(q);
   renderActiveChips();
   if (push) {
@@ -994,6 +1016,7 @@ function route({ restore = null } = {}) {
   const q = paramsToQuery(params);
   if (S.query && queryKey(q) === queryKey(S.query)) return;
   S.query = q;
+  refreshCategoryCounts(q.gender);
   writeForm(q);
   renderActiveChips();
   if (!restore) { runSearch("match"); return; }
@@ -1034,7 +1057,9 @@ async function loadOptions() {
     showNotice(`ブランド・ショップの選択肢を読み込めませんでした（${e.message}）`, () => location.reload());
   }
   try {
-    S.categories = await getJSON("/api/categories");
+    const g = new URLSearchParams(location.search).get("gender");
+    countsGender = g === "all" ? "" : (g === "women" ? "women" : "men");
+    S.categories = await getJSON(categoriesUrl(countsGender));
   } catch { S.categories = []; }
   for (const g of S.categories) {
     S.categoryById.set(g.id, g);
@@ -1098,6 +1123,7 @@ function bindEvents() {
     if (e.target.matches("input[type=number], input[type=text]")) onFormChange(false);
   });
   form.addEventListener("change", (e) => {
+    if (e.target.name === "gender") refreshCategoryCounts(e.target.value);
     if (e.target.id === "category-group") {
       fillCategoryDetail(e.target.value);
       syncLengthField(e.target.value, $("#filter-form").elements.pants_length.value);

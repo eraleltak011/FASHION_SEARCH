@@ -181,3 +181,32 @@ def test_listed_counts_match_the_default_search(client, db):
                                                "in_stock": "true", "grouped": "true"}).json()  # fmt: skip
     assert search["total"] == 2  # n1+n2 は同じ商品、n3。中古・在庫なしは除く
     assert brand["count"] == shop["count"] == cats["pants"]["count"] == search["total"]
+
+
+def test_category_counts_follow_the_gender_filter(client, db):
+    """検索画面の性別（既定はメンズ）と、カテゴリの選択肢の件数をそろえる。"""
+    for sid, gender in (("m", "men"), ("w", "women"), ("u", "unisex"), ("x", None)):
+        _insert(db, sid)
+        _set(db, sid, gender=gender, condition="new", in_stock=True)
+
+    def pants(**params):
+        cats = {c["id"]: c for c in client.get("/api/categories", params=params).json()}
+        return cats["pants"]["count"]
+
+    assert pants() == 4
+    assert pants(gender="men") == 3  # ユニセックス・性別不明はどちらにも入る
+    assert pants(gender="women") == 3
+    search = client.get("/api/search", params={"category": "pants", "gender": "men"}).json()
+    assert search["counts"]["match"] == pants(gender="men")
+    assert client.get("/api/categories", params={"gender": "kids"}).status_code == 422
+
+
+def test_home_rows_do_not_fill_with_one_brand():
+    """HOME の新着・セールは、同じブランドを2件までにして並べる（足りなければ残りで埋める）。"""
+    from app.main import _varied
+    from app.models.product import Product
+
+    items = [Product(source="t", source_product_id=str(i), master_brand=b)
+             for i, b in enumerate(["A", "A", "A", "B", "A", "C"])]  # fmt: skip
+    assert [p.source_product_id for p in _varied(items, limit=4)] == ["0", "1", "3", "5"]
+    assert [p.source_product_id for p in _varied(items[:3], limit=4)] == ["0", "1", "2"]

@@ -34,6 +34,15 @@ def test_shops_are_user_specified_list():
     assert all(re.fullmatch(r"[a-z0-9\-]+", i) for i in ids)
 
 
+def test_shop_focus_has_no_work_notes():
+    """focus は画面のショップ紹介に出る。足した日などの作業メモは added に書く。"""
+    import re
+
+    for s in load("shops.yaml")["shops"]:
+        focus = s.get("focus") or ""
+        assert not re.search(r"\d{4}-\d{2}-\d{2}|ユーザー追加", focus), s["name"]
+
+
 def test_options_endpoint_lists_only_verified():
     from fastapi.testclient import TestClient
 

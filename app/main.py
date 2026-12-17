@@ -422,10 +422,20 @@ class CategoryOption(BaseModel):
 
 
 @app.get("/api/categories", response_model=list[CategoryOption])
-def categories() -> list[CategoryOption]:
-    """独自カテゴリマスタの階層（config/category_master.yaml）。API は呼ばない。"""
+def categories(
+    gender: Annotated[
+        Literal["men", "women"] | None,
+        Query(description="件数を数える性別（検索と同じ。ユニセックス・性別不明は両方に入る）"),
+    ] = None,
+) -> list[CategoryOption]:
+    """独自カテゴリマスタの階層（config/category_master.yaml）。API は呼ばない。
+
+    件数は検索画面の既定（新品・在庫あり・同じ商品をまとめる）と同じ数え方。性別を選んでいる
+    検索画面では gender を付けて、選択肢の件数と検索結果の件数をそろえる。
+    """
     try:
-        counts = get_service().repo.category_counts()
+        repo = get_service().repo
+        counts = _cached(f"category_counts:{gender or ''}", lambda: repo.category_counts(gender))
     except Exception:  # noqa: BLE001  DB が無くてもカテゴリ一覧は返す
         counts = {}
 
@@ -1152,6 +1162,7 @@ class CategoryTile(BaseModel):
     name: str
     count: int
     cover: str | None = None
+    covers: list[str] = []  # 代表画像の候補（cover が読めなかったときに順に使う）
 
 
 class HomeData(BaseModel):
@@ -1159,11 +1170,40 @@ class HomeData(BaseModel):
     sale_items: list[Product]
     categories: list[CategoryTile]
     tags: dict[str, str]  # タグID → 表示名
-    brands: list[BrandSummary]  # 件数のあるブランド（優先度・件数順）
-    shops: list[ShopSummary]  # 件数のある店舗（件数順）
+    # 件数のあるブランド（優先度・件数順）。HOME に出すもの（画像のある上位とタグごとの上位）だけ
+    brands: list[BrandSummary]
+    shops: list[ShopSummary]  # 件数のある店舗（件数順）。HOME に出す上位だけ
+    brand_total: int = 0  # 件数のあるブランドの数
+    shop_total: int = 0  # 件数のある店舗の数
+    item_total: int = 0  # ブランドの件数の合計
     latest_fetched_at: datetime | None
     # 新着・セールの商品の同じ商品のまとめ（「取得元:ID」→ 出品数・在庫のカラーパレット）
     groups: dict[str, GroupSummary] = {}
+
+
+HOME_ITEMS = 12  # HOME の新着・セールに並べる数
+HOME_PER_BRAND = 2  # 1つのブランドから並べる数の上限（1店の入荷で埋まらないように）
+HOME_BRANDS = 12  # 注目のブランド（画像のあるブランドの上位）
+HOME_TAG_BRANDS = 8  # スタイル（タグ）ごとに並べるブランド
+HOME_SHOPS = 6  # ショップから探す
+
+
+def _varied(products: list[Product], limit: int = HOME_ITEMS) -> list[Product]:
+    """新しい順（セールは割引率順）を保ったまま、同じブランドは HOME_PER_BRAND 件までにして選ぶ。
+
+    足りないときは、上限で外したものを元の順で足す。
+    """
+    picked: list[Product] = []
+    rest: list[Product] = []
+    per: dict[str, int] = {}
+    for p in products:
+        key = p.master_brand or p.brand or ""
+        if len(picked) < limit and per.get(key, 0) < HOME_PER_BRAND:
+            per[key] = per.get(key, 0) + 1
+            picked.append(p)
+        else:
+            rest.append(p)
+    return picked + rest[: limit - len(picked)]
 
 
 @app.get("/api/home", response_model=HomeData)
@@ -1180,10 +1220,13 @@ def api_home(
     }  # fmt: skip
     # 新着・セール（人ごと）と、共通の集計（キャッシュ）を並べて読む
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_new = pool.submit(repo.search_products, **base, limit=12)
-        f_sale = pool.submit(repo.search_products, **base, sale="price", sort="-discount", limit=12)
-        f_counts = pool.submit(_cached, "category_counts", repo.category_counts)
-        f_covers = pool.submit(_cached, "category_covers", repo.category_covers)
+        # 多めに取り、同じブランドが続かないように選ぶ（_varied）
+        f_new = pool.submit(repo.search_products, **base, limit=HOME_ITEMS * 8)
+        f_sale = pool.submit(
+            repo.search_products, **base, sale="price", sort="-discount", limit=HOME_ITEMS * 8
+        )
+        f_counts = pool.submit(_cached, "category_counts:", repo.category_counts)
+        f_covers = pool.submit(_cached, "category_covers:list", repo.category_covers)
         f_brands = pool.submit(_brand_summaries)
         f_shops = pool.submit(_shop_summaries)
         new, sale = _db_call(f_new.result), _db_call(f_sale.result)
@@ -1194,21 +1237,39 @@ def api_home(
         (b for b in brand_list if b.count),
         key=lambda b: (rank.get(b.priority, 2), -b.count),
     )
+    shops = sorted((s for s in shop_list if s.count), key=lambda s: -s.count)
+    # HOME に出すブランドだけ送る（全ブランドを送ると 500KB 近くになる）:
+    # 画像のある上位（注目のブランド）と、タグごとの上位（スタイルから探す）
+    tags = brand_master()["groups"]
+    keep = {b.name for b in [b for b in brands if b.cover][:HOME_BRANDS]}
+    for tag in tags:
+        keep |= {b.name for b in [b for b in brands if tag in b.tags][:HOME_TAG_BRANDS]}
+    new_items, sale_items = _varied(new.products), _varied(sale.products)
+    shown = {product_key(p.source, p.source_product_id) for p in new_items + sale_items}
     return HomeData(
-        new_items=new.products,
-        sale_items=sale.products,
+        new_items=new_items,
+        sale_items=sale_items,
         categories=[
             CategoryTile(
-                id=g["id"], name=g["name"], count=counts.get(g["id"], 0), cover=covers.get(g["id"])
+                id=g["id"],
+                name=g["name"],
+                count=counts.get(g["id"], 0),
+                cover=(covers.get(g["id"]) or [None])[0],
+                covers=covers.get(g["id"], []),
             )
             for g in get_master().tree()
             if counts.get(g["id"])
         ],
-        tags=brand_master()["groups"],
-        brands=brands,
-        shops=sorted((s for s in shop_list if s.count), key=lambda s: -s.count),
+        tags=tags,
+        brands=[b for b in brands if b.name in keep],
+        shops=shops[:HOME_SHOPS],
+        brand_total=len(brands),
+        shop_total=len(shops),
+        item_total=sum(b.count for b in brands),
         latest_fetched_at=new.latest,
-        groups={k: GroupSummary(**v) for k, v in {**new.groups, **sale.groups}.items()},
+        groups={
+            k: GroupSummary(**v) for k, v in {**new.groups, **sale.groups}.items() if k in shown
+        },
     )
 
 

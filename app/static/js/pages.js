@@ -6,7 +6,7 @@ import {
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
   notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
-  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay, paletteNode,
+  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay, paletteNode, decodeEntities,
 } from "./core.js";
 
 const root = $("#main");
@@ -61,7 +61,7 @@ async function renderHome() {
     const ex = hiddenBrands.apply(new URLSearchParams()).toString();
     data = await getJSON(ex ? `/api/home?${ex}` : "/api/home");
   } catch (e) { loadingFailed(e, renderHome); return; }
-  const totalItems = data.brands.reduce((a, b) => a + b.count, 0);
+  const totalItems = data.item_total ?? data.brands.reduce((a, b) => a + b.count, 0);
   const hiddenCount = hiddenBrands.names().length;
 
   // ヒーロー: 見出し・検索・よく使う条件。イラストは装飾（文字を重ねない）
@@ -84,8 +84,8 @@ async function renderHome() {
       el("img", { src: "/static/img/klep/hero-night.webp", alt: "", width: "455", height: "238", decoding: "async", fetchpriority: "low" }),
       el("figcaption", { class: "hero-stats" },
         el("dl", {},
-          el("div", {}, el("dt", {}, "Brands"), el("dd", {}, data.brands.length.toLocaleString())),
-          el("div", {}, el("dt", {}, "Shops"), el("dd", {}, data.shops.length.toLocaleString())),
+          el("div", {}, el("dt", {}, "Brands"), el("dd", {}, (data.brand_total ?? data.brands.length).toLocaleString())),
+          el("div", {}, el("dt", {}, "Shops"), el("dd", {}, (data.shop_total ?? data.shops.length).toLocaleString())),
           el("div", {}, el("dt", {}, "Items"), el("dd", {}, totalItems.toLocaleString()))),
         el("p", {}, data.latest_fetched_at ? `最新の取得: ${ageText(data.latest_fetched_at)}` : "",
           hiddenCount ? el("a", { href: "/favorites#hidden" }, ` ・ 非表示 ${hiddenCount}ブランド`) : null))));
@@ -108,7 +108,7 @@ async function renderHome() {
     sections.push(el("section", { class: "home-section", id: "category" },
       sectionHead("Category", "カテゴリから探す", { href: "/search?gender=all", text: "すべての商品" }),
       el("div", { class: "category-grid" }, ...data.categories.map((c) => el("a", { class: "category-tile", href: `/search?category=${encodeURIComponent(c.id)}&gender=all` },
-        el("span", { class: "category-media" }, productImage(c.cover, "")),
+        el("span", { class: "category-media" }, productImage(c.cover, "", { alts: c.covers || [] })),
         el("span", { class: "category-name" }, c.name), el("span", { class: "category-count" }, `${c.count.toLocaleString()}点`))))));
   }
 
@@ -192,6 +192,7 @@ function shopCard(s) {
 }
 
 // ---------------------------------------------------------------- ブランド一覧
+const BRAND_PAGE = 150;  // ブランド一覧で一度に並べる数（「さらに表示」で増やす）
 function initialOf(name) {
   const c = (name || "").normalize("NFKC").toUpperCase().charAt(0);
   if (/[A-Z]/.test(c)) return c;
@@ -234,7 +235,7 @@ async function renderBrands() {
   };
 
   const params = new URLSearchParams(location.search);
-  const state = { q: params.get("q") || "", tag: params.get("tag") || "", letter: params.get("letter") || "", sort: params.get("sort") || "count", stock: params.get("all") !== "1" };
+  const state = { q: params.get("q") || "", tag: params.get("tag") || "", letter: params.get("letter") || "", sort: params.get("sort") || "count", stock: params.get("all") !== "1", limit: BRAND_PAGE };
   const letters = ["A", ..."BCDEFGHIJKLMNOPQRSTUVWXYZ", "0-9", "あ"];
   const present = new Set(brands.map((b) => initialOf(b.name)));
   const listBox = el("div", { class: "directory" });
@@ -261,11 +262,11 @@ async function renderBrands() {
     const tagEntries = [["", "すべて"], ["_fav", "お気に入り"], ...Object.entries(tagNames)];
     if (hidden.length) tagEntries.push(["_hidden", `非表示中（${hidden.length}）`]);
     tagBar.replaceChildren(...tagEntries.map(([v, label]) => el("button", {
-      type: "button", class: "chip", "aria-pressed": String(state.tag === v), onclick: () => { state.tag = v; draw(); },
+      type: "button", class: "chip", "aria-pressed": String(state.tag === v), onclick: () => { state.tag = v; redraw(); },
     }, label)));
     letterBar.replaceChildren(...["", ...letters].map((l) => el("button", {
       type: "button", class: "letter", "aria-pressed": String(state.letter === l), disabled: l && !present.has(l) ? true : null,
-      onclick: () => { state.letter = l; draw(); },
+      onclick: () => { state.letter = l; redraw(); },
     }, l || "ALL")));
     if (state.tag === "_hidden") {
       countLine.textContent = `非表示中 ${hidden.length}ブランド（検索・一覧に出しません）`;
@@ -283,6 +284,9 @@ async function renderBrands() {
     shown = shown.sort(state.sort === "name" ? (a, b) => a.name.localeCompare(b.name, "ja") : (a, b) => b.count - a.count || a.name.localeCompare(b.name, "ja"));
     countLine.textContent = `${shown.length}ブランド`;
     if (!shown.length) { listBox.replaceChildren(emptyState("該当するブランドがありません", "条件を変えてお試しください。")); sync(); return; }
+    // 多いときは先頭から少しずつ出す（全ブランドを一度に並べると重い）
+    const total = shown.length;
+    shown = shown.slice(0, state.limit);
     // 名前順のときは頭文字ごとに見出しを付ける
     const groups = state.sort === "name" ? Object.entries(shown.reduce((acc, b) => { (acc[initialOf(b.name)] ||= []).push(b); return acc; }, {})) : [["", shown]];
     listBox.replaceChildren(...groups.map(([letter, items]) => el("section", { class: "directory-group" },
@@ -297,11 +301,19 @@ async function renderBrands() {
           favStar(b.name, () => { if (state.tag === "_fav") draw(); }),
           hideBrandButton(b.name, hide));
       })))));
+    if (total > shown.length) {
+      listBox.append(el("div", { class: "more" }, el("button", {
+        type: "button", class: "btn btn-outline",
+        onclick: (e) => { state.limit += BRAND_PAGE * 2; e.currentTarget.disabled = true; draw(); },
+      }, `さらに表示（残り${(total - shown.length).toLocaleString()}ブランド）`)));
+    }
     sync();
   };
-  search.addEventListener("input", debounce(() => { state.q = search.value.trim(); draw(); }, 120));
-  sortSel.addEventListener("change", () => { state.sort = sortSel.value; draw(); });
-  stockChk.addEventListener("change", () => { state.stock = stockChk.checked; draw(); });
+  // 条件を変えたら先頭から出し直す
+  const redraw = () => { state.limit = BRAND_PAGE; draw(); };
+  search.addEventListener("input", debounce(() => { state.q = search.value.trim(); redraw(); }, 120));
+  sortSel.addEventListener("change", () => { state.sort = sortSel.value; redraw(); });
+  stockChk.addEventListener("change", () => { state.stock = stockChk.checked; redraw(); });
 
   root.replaceChildren(el("div", { class: "page-wrap" },
     breadcrumb(["ホーム", "/"], ["ブランド"]),
@@ -872,7 +884,9 @@ async function renderProduct(source, id) {
   }
   const p = data.product;
   const name = brandName(p);
-  setTitle(`${name ? `${name} ` : ""}${p.product_name || "商品"}`);
+  // 商品名にブランド名が入っていれば、タブの名前に重ねて付けない
+  const title = decodeEntities(p.product_name) || "商品";
+  setTitle(name && !norm(title).includes(norm(name)) ? `${name} ${title}` : title);
   const highlight = (new URLSearchParams(location.search).get("fit") || "").split(",").filter(Boolean);
   const s = activeSale(p);
   const stock = p.availability?.item_in_stock;
@@ -958,18 +972,20 @@ async function renderProduct(source, id) {
     el("div", { class: "product-nav" }, back,
       breadcrumb(["ホーム", "/"], ...(p.master_brand ? [[p.master_brand, `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`]] : []), ["商品"])),
     el("article", { class: "product" },
-      el("div", { class: "product-media" }, productImage(p.image_url, p.product_name || "", { eager: true })),
+      el("div", { class: "product-media" }, productImage(p.image_url, decodeEntities(p.product_name), { eager: true })),
       el("div", { class: "product-info" },
         el("p", { class: "product-brand" }, p.master_brand ? el("a", { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}` }, p.master_brand) : (name || "ブランド不明"),
           p.master_brand ? productHideBrand(p.master_brand) : null),
-        el("h1", { class: "product-name" }, p.product_name || "（商品名なし）"),
+        el("h1", { class: "product-name" }, decodeEntities(p.product_name) || "（商品名なし）"),
         el("p", { class: "product-price" }, priceNodes(p, { basis: true })),
         priceRange ? el("p", { class: "hint" }, `色・出品によって ${priceRange}（下の「取扱ショップと価格」）`) : null,
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,
         s && s.kind === "label_only" ? el("p", { class: "hint" }, "商品名に SALE 等の表記がありますが、値引き前の価格は分かりません。") : null,
         el("p", { class: "product-shop" }, `${(p.shop && p.shop.name) || "ショップ不明"}（${platformOf(p.source)}）`),
         palette ? el("div", { class: "product-palette" },
-          el("p", { class: "product-palette-label" }, offers.length ? "在庫のある色（押すと出品を絞り込み）" : "在庫のある色"),
+          el("p", { class: "product-palette-label" }, (data.palette || []).some((c) => c.in_stock)
+            ? (offers.length ? "在庫のある色（押すと出品を絞り込み）" : "在庫のある色")
+            : (offers.length ? "カラー（押すと出品を絞り込み）" : "カラー")),
           palette, pickNote,
           (data.palette || []).some((c) => !c.in_stock)
             ? el("p", { class: "hint" }, "枠線だけの色は、色ごとの在庫が分からない出品の色です。") : null) : null,
@@ -1014,7 +1030,11 @@ async function renderProduct(source, id) {
   if (p.master_brand) {
     related.append(sectionHead("More from", `${p.master_brand} のほかの商品`, { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}`, text: "ブランドページへ" }));
     if (hiddenBrands.has(p.master_brand)) related.append(el("p", { class: "hint" }, "このブランドは非表示中のため、ほかの商品は表示しません。"));
-    else productSection(related, `brand=${encodeURIComponent(p.master_brand)}&gender=all&in_stock=true&condition=new&grouped=true&results=6`, { rail: true });
+    else {
+      // 表示中の商品（同じ商品のほかの出品も）は出さない
+      const exclude = new Set([productKey(p), ...data.offers.map((o) => productKey(o.product))]);
+      productSection(related, `brand=${encodeURIComponent(p.master_brand)}&gender=all&in_stock=true&condition=new&grouped=true&results=${6 + Math.min(exclude.size, 6)}`, { rail: true, exclude, limit: 6, empty: "このブランドのほかの商品はまだありません。" });
+    }
   }
 }
 
@@ -1049,7 +1069,20 @@ async function renderSale() {
   const count = el("p", { class: "results-count", "aria-live": "polite" });
   const minField = select("割引率", [["", "指定なし"], ["10", "10%以上"], ["20", "20%以上"], ["30", "30%以上"], ["40", "40%以上"], ["50", "50%以上"]], st.min, (v) => { st.min = v; reload(); });
 
+  // スマホでは選択肢を畳んで、選んでいる条件だけを1行で見せる（商品を先に見せる）
+  const narrow = window.matchMedia("(max-width: 599px)").matches;
+  const selectsSummary = el("span", { class: "sale-more-summary" });
+  const pickedText = () => {
+    const parts = [];
+    if (st.min && st.kind !== "label_only") parts.push(`${st.min}%以上`);
+    if (st.brand) parts.push(st.brand);
+    if (st.category) parts.push(cats.flatMap((g) => [g, ...g.children]).find((c) => c.id === st.category)?.name || st.category);
+    parts.push({ men: "メンズ", women: "レディース" }[st.gender] || "性別すべて");
+    parts.push({ "-discount": "割引率順", "+price": "安い順", "-price": "高い順", new: "新着順" }[st.sort] || "");
+    return parts.filter(Boolean).join("・");
+  };
   const reload = () => {
+    selectsSummary.textContent = pickedText();
     kindBar.replaceChildren(...kinds.map(([v, t]) => el("button", { type: "button", "aria-pressed": String(st.kind === v), onclick: () => { st.kind = v; reload(); } }, t)));
     minField.hidden = st.kind === "label_only";  // SALE表記だけの商品には割引率がない
     const url = new URLSearchParams();
@@ -1074,13 +1107,17 @@ async function renderSale() {
         el("dt", {}, SALE_BASIS.sale), el("dd", {}, "ショップが設定したセール価格が、通常価格より安いもの（期間つきのことが多い）"),
         el("dt", {}, SALE_BASIS.below_list), el("dd", {}, "価格が定価（メーカー希望小売価格）より安いもの"),
         el("dt", {}, SALE_BASIS.label_only), el("dd", {}, "商品名に SALE 等の表記があるが、値引き前の価格が分からないもの")))),
-    el("div", { class: "sale-filters" }, kindBar,
-      el("div", { class: "sale-selects" },
+    el("div", { class: "sale-filters" }, kindBar, (() => {
+      const selects = el("div", { class: "sale-selects" },
         minField,
         select("ブランド", brandOptions, st.brand, (v) => { st.brand = v; reload(); }),
         select("カテゴリ", catOptions, st.category, (v) => { st.category = v; reload(); }),
         select("性別", [["men", "メンズ"], ["women", "レディース"], ["", "すべて"]], st.gender === "all" ? "" : st.gender, (v) => { st.gender = v; reload(); }),
-        select("並び順", [["-discount", "割引率が高い順"], ["+price", "価格が安い順"], ["-price", "価格が高い順"], ["new", "新着順"]], st.sort, (v) => { st.sort = v; reload(); }))),
+        select("並び順", [["-discount", "割引率が高い順"], ["+price", "価格が安い順"], ["-price", "価格が高い順"], ["new", "新着順"]], st.sort, (v) => { st.sort = v; reload(); }));
+      return narrow
+        ? el("details", { class: "sale-more" }, el("summary", {}, el("span", { class: "sale-more-label" }, "条件"), selectsSummary), selects)
+        : selects;
+    })()),
     count, results));
   if (st.gender === "all") st.gender = "";
   reload();

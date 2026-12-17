@@ -81,6 +81,43 @@ export function ageText(iso) {
     : minutes < 2880 ? `${Math.round(minutes / 60)}時間前` : `${Math.round(minutes / 1440)}日前`;
 }
 
+// ショップの商品名に残っている HTML の文字参照（&amp; &#39; など）を文字に戻す
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+export function decodeEntities(s) {
+  if (!s || !s.includes("&")) return s || "";
+  return s.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e) => {
+    if (e[0] !== "#") return ENTITIES[e.toLowerCase()] ?? m;
+    const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+  });
+}
+
+// 一覧のカードでは、商品名の先頭の販促の文言（「SALE」「[TIME SALE]」「ポイント10倍」「30%OFF」など）を
+// 省いて商品そのものの名前を先に見せる（全文は title と商品ページで出す）
+const PROMO = /sale|セール|off|ｏｆｆ|ポイント|\d+倍|送料|クーポン|タイム|time|[%％]|新価格|値下|特価/i;
+const LEAD_PATTERNS = [
+  /^[(（\[【《≪〔]\s*([^)）\]】》≫〕]{0,30})\s*[)）\]】》≫〕]\s*/,  // 括弧（中身が販促のときだけ）
+  /^(?:sale|セール|ファミリーセール)(?=[\s!！/／・]|$)[\s!！/／・]*/i,
+  /^\d{1,2}\s*[%％]\s*off[!！]?(?:\s*(?:sale|セール)[!！]?)?\s*/i,
+  /^ポイント\d+倍\s*/,
+  /^[☆★◆◇■□●]+\s*/,
+];
+export function displayName(name) {
+  const full = decodeEntities(name).trim();
+  let s = full;
+  for (let guard = 0; guard < 6; guard += 1) {
+    const before = s;
+    for (const re of LEAD_PATTERNS) {
+      const m = s.match(re);
+      if (!m) continue;
+      if (re === LEAD_PATTERNS[0] && !PROMO.test(m[1])) continue;
+      s = s.slice(m[0].length).trimStart();
+    }
+    if (s === before) break;
+  }
+  return s.length >= 4 ? s : full;
+}
+
 // 検索用の正規化（全角半角・大小・ひらがな/カタカナ・記号の違いを無視）
 export function norm(s) {
   return (s || "").normalize("NFKC").toLowerCase()
@@ -277,16 +314,21 @@ export function largeImageUrl(url) {
   } catch { return url; }
 }
 
-export function productImage(url, alt = "", { large = true, eager = false } = {}) {
+// alts: 読めなかったときに順に試す別の画像（カテゴリの代表画像など）
+export function productImage(url, alt = "", { large = true, eager = false, alts = [] } = {}) {
   const placeholder = () => el("span", { class: "img-placeholder" }, "NO IMAGE");
-  if (!url || !isHttps(url)) return placeholder();
+  // 試す順: 大きい画像 → 元のURL → 別の画像（同じURLは1回だけ）
+  const tries = [...new Set([url, ...alts].filter((u) => u && isHttps(u))
+    .flatMap((u) => (large ? [largeImageUrl(u), u] : [u])))];
+  if (!tries.length) return placeholder();
   const img = el("img", {
-    src: large ? largeImageUrl(url) : url, alt, loading: eager ? "eager" : "lazy",
+    src: tries[0], alt, loading: eager ? "eager" : "lazy",
     decoding: "async", referrerpolicy: "no-referrer",
   });
-  let fallback = large;  // 大きい画像がなければ1回だけ元のURLに戻し、それも失敗したら代わりの表示
+  let i = 0;
   img.addEventListener("error", () => {
-    if (fallback) { fallback = false; img.src = url; } else img.replaceWith(placeholder());
+    i += 1;
+    if (i < tries.length) img.src = tries[i]; else img.replaceWith(placeholder());
   });
   return img;
 }
@@ -467,7 +509,7 @@ export function productCard(p, opts = {}) {
   const href = productHref(p, opts.fitSizes);
   const card = el("article", { class: "card", "data-key": id, "data-brand": p.master_brand || null });
   const media = el("div", { class: "card-media" },
-    el("a", { class: "card-image", href, "aria-label": `${p.product_name || "商品"}の詳細` }, productImage(p.image_url, p.product_name || "")));
+    el("a", { class: "card-image", href, "aria-label": `${decodeEntities(p.product_name) || "商品"}の詳細` }, productImage(p.image_url, decodeEntities(p.product_name))));
   const flags = [...(opts.flags || [])];
   if (p.condition === "used") flags.push("中古");
   if (p.availability && p.availability.item_in_stock === false) flags.push("在庫なし");
@@ -510,7 +552,7 @@ export function productCard(p, opts = {}) {
     el("p", { class: "card-brand" }, brandNode, p.master_brand && opts.hideBrand !== false
       ? hideBrandButton(p.master_brand, opts.onHideBrand || hideBrandOnPage, "card-hide-btn")
       : null),
-    el("h3", { class: "card-name" }, el("a", { href }, p.product_name || "（商品名なし）")),
+    el("h3", { class: "card-name" }, el("a", { href, title: decodeEntities(p.product_name) || null }, displayName(p.product_name) || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
     el("p", { class: "card-shop" }, shopText),
     paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
@@ -570,6 +612,9 @@ export function initChrome() {
   }
   updateFavCount();
   window.addEventListener("storage", updateFavCount);
+  // スマホのヘッダーは検索欄が狭いので、途中で切れない短い案内にする
+  const q = $("#q");
+  if (q && window.matchMedia("(max-width: 599px)").matches) q.placeholder = "ブランド・アイテム";
   initThemeToggle();
   initDebugNav();
 }
@@ -610,7 +655,8 @@ function initThemeToggle() {
  * - 「さらに表示」は通信中は押せない。同じ商品が重なって届いても1つだけ表示する
  * - 追加読み込みに失敗しても表示済みの商品は残し、その下に再試行を出す
  */
-export function productList({ rail = false, basis = false, more = false, empty = "該当する商品はまだありません。", onCount = null } = {}) {
+// exclude: 出さない商品（「取得元:ID」の集合。商品ページの「ほかの商品」で表示中の商品を除く）/ limit: 並べる上限
+export function productList({ rail = false, basis = false, more = false, empty = "該当する商品はまだありません。", onCount = null, exclude = null, limit = 0 } = {}) {
   const grid = el("div", { class: `grid ${rail ? "rail" : ""}`, "aria-busy": "false" });
   const emptyBox = el("div", { hidden: true });
   const errorBox = el("div");
@@ -646,14 +692,15 @@ export function productList({ rail = false, basis = false, more = false, empty =
       if (!append) grid.replaceChildren();
       for (const x of data.products) {
         const k = productKey(x);
-        if (seen.has(k)) continue;
+        if (seen.has(k) || exclude?.has(k)) continue;
+        if (limit && seen.size >= limit) break;
         seen.add(k);
         grid.append(productCard(x, { group: data.groups[k], basis }));
       }
       next += data.returned;
       total = data.total;
       onCount?.(data.total, data);
-      if (!data.total) {
+      if (!data.total || (!append && !seen.size)) {
         grid.hidden = true;
         emptyBox.hidden = false;
         emptyBox.replaceChildren(emptyState(empty, ""));

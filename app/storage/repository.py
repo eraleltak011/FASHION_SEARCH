@@ -989,16 +989,23 @@ class Repository:
                 (brand,),
             ).fetchall()
 
-    def category_covers(self) -> dict[str, str]:
-        """独自カテゴリ（最上位）ごとの代表画像（新品・在庫ありの最新）。"""
+    def category_covers(self, per: int = 4) -> dict[str, list[str]]:
+        """独自カテゴリ（最上位）ごとの代表画像の候補（新品・在庫ありの新しい順に per 件）。
+
+        画像がショップ側で消えていることがあるので、画面は読めなかったら次の候補を使う。
+        """
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT DISTINCT ON (c) c, product->>'image_url' FROM products, "  # noqa: S608
-                "unnest(own_category_ids) c WHERE product->>'image_url' LIKE 'https://%' "
-                "ORDER BY c, in_stock IS TRUE DESC, condition = 'new' DESC, "
-                "fetched_at DESC"
+                "SELECT c, url FROM (SELECT c, product->>'image_url' url, row_number() OVER ("  # noqa: S608
+                "PARTITION BY c ORDER BY in_stock IS TRUE DESC, condition = 'new' DESC, "
+                "fetched_at DESC) n FROM products, unnest(own_category_ids) c "
+                "WHERE product->>'image_url' LIKE 'https://%%') x WHERE n <= %s ORDER BY c, n",
+                (per,),
             ).fetchall()
-        return dict(rows)
+        out: dict[str, list[str]] = {}
+        for c, url in rows:
+            out.setdefault(c, []).append(url)
+        return out
 
     def stock_size_counts(self, tops: list[str]) -> dict[str, list[tuple[str, int]]]:
         """在庫のあるサイズの件数（掲載中の商品）。
@@ -1033,11 +1040,18 @@ class Repository:
             ).fetchall()
         return {b: n for b, n in rows}
 
-    def category_counts(self) -> dict[str, int]:
+    def category_counts(self, gender: str | None = None) -> dict[str, int]:
+        """独自カテゴリごとの掲載件数（同じ商品は1件）。gender は検索と同じ条件
+        （ユニセックスと性別が分からない商品はどちらにも数える）。"""
+        where, args = LISTED, []
+        if gender:
+            where += " AND (gender IN (%s, 'unisex') OR gender IS NULL)"
+            args.append(gender)
         with self.connect() as conn, conn.transaction():
             rows = conn.execute(
                 f"SELECT c, count(DISTINCT {GROUP_KEY}) FROM products, "  # noqa: S608
-                f"unnest(own_category_ids) c WHERE {LISTED} GROUP BY c"
+                f"unnest(own_category_ids) c WHERE {where} GROUP BY c",
+                args,
             ).fetchall()
         return {c: n for c, n in rows}
 
