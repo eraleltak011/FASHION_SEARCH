@@ -39,6 +39,25 @@ def term_vocab(term: str) -> tuple[list[str], list[str], list[str]]:
     return mats, fabs, cats
 
 
+def term_brands(term: str) -> list[str]:
+    """キーワード1語がブランドの名前か別名そのもの（表記揺れは無視）なら、その正式名を返す。
+
+    例: 「ナナミカ」→ nanamica。商品名に日本語の読みが書かれていない商品も、ブランドで当たる。
+    部分一致にはしない（2文字以下の語も当てない。広がりすぎを避ける）。
+    """
+    from app.brand_master import name_index
+    from app.masters import brand_key
+
+    key = brand_key(term)
+    if len(key) < 3:
+        return []
+    try:
+        name = name_index().get(key)
+    except Exception:  # noqa: BLE001  マスタが読めなくてもキーワード検索は続ける
+        return []
+    return [name] if name else []
+
+
 MEASURE_FIELDS = (
     "waist_cm", "rise_cm", "inseam_cm", "thigh_width_cm", "hem_width_cm",
     "length_cm", "chest_width_cm", "shoulder_cm", "sleeve_cm",
@@ -531,7 +550,9 @@ class Repository:
         for t in terms or []:
             # 素材・生地・カテゴリの名前そのものなら、読み取った情報でも当たる（OR）
             mats, fabs, cats = term_vocab(t)
-            extra = ""
+            # ブランドの日本語名・別表記なら、そのブランドの商品にも当たる
+            brands_t = term_brands(t)
+            extra = " OR master_brand = ANY(%s)" if brands_t else ""
             if mats:
                 extra += " OR s_materials && %s::text[]"
             if fabs:
@@ -548,6 +569,8 @@ class Repository:
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             args += [like, like, like, like, like]
+            if brands_t:
+                args.append(brands_t)
             args += [x for x in (mats, fabs, cats) if x]
         # ブランド: Yahoo! のID・マスタの正式名・ブランドタグのどれかに当たれば対象
         brand_or = []

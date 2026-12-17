@@ -361,6 +361,21 @@ def test_keyword_matches_extracted_material_fabric_and_category(db):
     assert ids(db.search_products(terms=["ウール", "PANTS"])) == {"w"}
 
 
+def test_keyword_matches_brand_aliases(db):
+    """キーワードがブランドの日本語名・別表記そのものなら、商品名に書かれていなくても当たる。"""
+    from app.storage.repository import term_brands
+
+    assert term_brands("ナナミカ") == ["nanamica"]
+    assert term_brands("NANAMICA") == ["nanamica"]
+    assert term_brands("ナナ") == []  # 部分一致・短い語は当てない
+    _insert(db, "n1", product_name="Wide Denim Pants")
+    _insert(db, "x1", product_name="Wide Denim Pants")
+    with db.connect() as conn:
+        conn.execute("UPDATE products SET master_brand = 'nanamica' WHERE source_product_id = 'n1'")
+    r = db.search_products(terms=["ナナミカ"])
+    assert [p.source_product_id for p in r.products] == ["n1"]
+
+
 def test_group_price_range_uses_in_stock_offers(db):
     """グループの価格の幅は買える（在庫ありの）出品で。全部売り切れなら全出品で。"""
     from collection.grouping import refresh_prices

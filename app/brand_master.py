@@ -118,6 +118,26 @@ def load_brands(config_dir: Path = CONFIG) -> list[dict[str, Any]]:
     return brands
 
 
+_alias_cache: dict[str, Any] = {"sig": None, "index": {}}
+
+
+def name_index() -> dict[str, str]:
+    """比較用キー（brand_key）→ ブランドの正式名。正式名と別名のどちらからでも引ける。
+
+    キーワード検索で、ブランドの日本語名・別表記（「ナナミカ」→ nanamica）を当てるのに使う。
+    """
+    doc = yaml_doc()
+    sig = (id(doc), id(additions()), str(hidden_keys()))
+    if _alias_cache["sig"] != sig:
+        index: dict[str, str] = {}
+        for b in load_brands():
+            for a in [b["name"], *(b.get("aliases") or [])]:
+                index.setdefault(brand_key(a), b["name"])
+        index.pop("", None)
+        _alias_cache.update(sig=sig, index=index)
+    return _alias_cache["index"]
+
+
 def signature() -> str:
     """自動追加の中身（加工ルールのバージョンに入れる。増えたら加工し直す）。"""
     # gender は判定に使っていないので入れない（変えても加工し直さない）

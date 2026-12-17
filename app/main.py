@@ -859,8 +859,16 @@ def api_narrow_facets(
     for c in categories:
         if not re.fullmatch(r"[a-z0-9_]{1,40}", c) or c not in get_master().nodes:
             raise HTTPException(400, f"不明なカテゴリです: {c}")
-    result = _db_call(
-        lambda: get_service().repo.search_facets(
+    # 最初に開いたとき（性別・状態だけ）の集計は重い（全商品を数える。約1秒）ので、ほかの集計と
+    # 同じ時間だけ覚えておく。条件を付けたあとの集計は対象が少なく速いので、毎回数える
+    first_view = not any(
+        (q, category, price_from, price_to, exclude_brand, exclude_material, exclude_blend,
+         exclude_fabric, exclude_category, exclude_shop, brand, blend, keep_material, keep_shop,
+         stock_size, color_family, exclude_color_family)
+    )  # fmt: skip
+
+    def run() -> Any:
+        return get_service().repo.search_facets(
             limit=limit,
             terms=[t for t in (q or "").split() if t][:5],
             category=categories,
@@ -884,6 +892,9 @@ def api_narrow_facets(
                 exclude_color_family, "exclude_color_family"
             ),
         )
+
+    result = _db_call(
+        (lambda: _cached(f"facets:{gender}:{condition}:{limit}", run)) if first_view else run
     )
     return FacetsResponse(total=result.total, facets=result.facets)
 
