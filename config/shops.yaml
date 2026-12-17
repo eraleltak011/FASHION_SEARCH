@@ -230,3 +230,23 @@ shops:
   yahoo_seller_id: crass
   verified: null
   added: 2026-12-11 ユーザー追加
+- name: "STORMY"
+  yahoo_seller_id: stormy-japan
+  verified: null
+  added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）
+- name: "American Street Style"
+  yahoo_seller_id: americanstreetstyle
+  verified: null
+  added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）
+- name: "LION SHARE"
+  yahoo_seller_id: lieon-share
+  verified: null
+  added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）
+- name: "DAYTRIPPER-STORE"
+  yahoo_seller_id: daytripper-store
+  verified: null
+  added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）
+- name: "ブラックアニー"
+  yahoo_seller_id: blackannyfujisawayh
+  verified: null
+  added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）

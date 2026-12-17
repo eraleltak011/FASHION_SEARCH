@@ -3354,3 +3354,10 @@ brands:
   yahoo_brand_ids: []
   verified: null
   added: "2026-12-10 ユーザー指示（W-VISION の取扱ブランド）"
+- name: "Riprap"
+  aliases: ["Riprap", "RIPRAP", "リップラップ"]
+  group: everyday_domestic
+  priority: normal
+  yahoo_brand_ids: []
+  verified: null
+  added: "2026-12-18 ユーザー指示（CASDAY-NET・AUGGIE の取扱ブランド。Yahoo! のブランド登録なし）"
