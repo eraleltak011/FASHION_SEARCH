@@ -15,6 +15,7 @@ from collection.collectors.planner import FETCHABLE, Partition, split, split_pri
 from collection.collectors.rate_limit import CollectionLock, LockedError
 from collection.collectors.yahoo import Collector, StopCollection
 from collection.config import BrandRef, CollectionConfig, ConfigError, ShopPolicy, parse_shop
+from collection.ingest import ingest_raw_files
 from collection.processors import shops as shop_parsers
 from collection.processors.common import Processor, raw_row_from_hit, unit_hash
 from collection.repository import CollectionRepository
@@ -183,6 +184,45 @@ def test_older_raw_does_not_overwrite_newer_price_or_stock(db, cdb):
     assert first == T0 and last == T0 + timedelta(days=1)
     processor(cdb).run()
     assert one(db, "SELECT price, in_stock FROM products")[0:2] == (9000, False)
+
+
+def test_ingest_raw_files_replay_keeps_latest_published_record(db, cdb, raw):
+    latest_at = T0 + timedelta(days=1)
+    latest = hit("p1", price=12000, stock=True, desc="綿100%")
+    old = hit("p1", price=9000, stock=False, desc="ナイロン100%")
+    raw.write("yahoo", "new", {}, {"hits": [latest]}, latest_at)
+    assert ingest_raw_files(raw, cdb) == {"files": 1, "hits": 1}
+    processor(cdb).run()
+
+    # 遅れて届いた古いファイルを含めて再実行する。
+    raw.write("yahoo", "old", {}, {"hits": [old]}, T0)
+    assert ingest_raw_files(raw, cdb) == {"files": 2, "hits": 2}
+    stats = processor(cdb).run()
+    assert stats.processed == stats.market_synced == 0
+    assert one(db, "SELECT price, in_stock, fetched_at, raw_json FROM raw_products") == (
+        12000,
+        True,
+        latest_at,
+        latest,
+    )
+    price, stock, fetched, product = one(
+        db, "SELECT price, in_stock, fetched_at, product FROM products"
+    )
+    assert (price, stock, fetched) == (12000, True, latest_at)
+    assert product["price"] == 12000
+    assert product["availability"]["item_in_stock"] is True
+    assert [m["material"] for m in product["materials"]] == ["cotton"]
+
+    # 最新の取得時刻と同じデータの訂正・再加工は引き続き可能。
+    corrected = {**latest, "description": "毛100%"}
+    raw.write("yahoo", "new", {}, {"hits": [corrected]}, latest_at)
+    ingest_raw_files(raw, cdb)
+    assert processor(cdb).run().processed == 1
+    price, stock, fetched, product = one(
+        db, "SELECT price, in_stock, fetched_at, product FROM products"
+    )
+    assert (price, stock, fetched) == (12000, True, latest_at)
+    assert [m["material"] for m in product["materials"]] == ["wool"]
 
 
 def test_price_only_change_syncs_without_reprocessing(db, cdb):
