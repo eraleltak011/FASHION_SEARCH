@@ -13,6 +13,10 @@ compose.yaml ── app（python:3.12-slim、非root uid 10001）
                          → 変わった商品だけ機械加工 → products（加工済み）＋ product_processing（加工状態）
 画面の流れ: ブラウザ → /api/*（DBだけを検索。Yahoo! API は呼ばない）
 app/
+├─ main.py            FastAPI のアプリ・認証・セキュリティヘッダ・get_service（テストが差し替える）
+├─ routes/            画面（pages）・検索（search）・商品（products）・ブランドとショップと HOME（catalog）のルート
+├─ web_common.py      ルートで共通の部品（DB エラー → 503・集計のキャッシュ・非表示ブランドの受け取り）
+├─ debug.py           デバッグ画面の API（DEBUG_PAGES=true のときだけ）
 ├─ config.py          環境変数 → Settings（Client ID は SecretStr）
 ├─ logging_setup.py   ログ設定と Client ID の伏せ字フィルタ
 ├─ providers/
@@ -24,7 +28,9 @@ app/
 ├─ storage/
 │   ├─ schema.sql     テーブル定義（起動時に毎回実行。冪等）
 │   ├─ raw_store.py   生JSONの書き出し・読み込み・期限切れ削除
-│   ├─ repository.py  PostgreSQL（psycopg 3、ORMなし）
+│   ├─ repository.py  PostgreSQL（psycopg 3、ORMなし）。接続・スキーマ・期限切れ削除と、下を合わせた Repository
+│   ├─ repo_search.py / repo_catalog.py / repo_brands.py / repo_groups.py  検索・集計・不要ブランド・重複まとめ
+│   ├─ queries.py     検索の SQL の部品と定数
 │   └─ service.py     DB → なければ API → 生JSON → DB
 ├─ grouping.py        同じ商品のまとめ（JAN・型番・商品名。純粋なロジック）
 ├─ masters.py / normalize_extra.py  ブランドマスタ・色の系統・型番補完・セール情報
