@@ -9,7 +9,7 @@
 # - 商品名からはブランド名を取り除いてから照合する（例: 「JAPAN BLUE JEANS」の JEANS でデニム扱いしない）
 #
 # 編集したら、API を呼ばずに保存済みデータを再変換できる:
-#   docker compose run --rm app python scripts/ingest_raw.py
+#   docker compose run --rm app python -m collection process   # 加工ルールの版が変わり全件を加工し直す
 version: 1
 
 categories:

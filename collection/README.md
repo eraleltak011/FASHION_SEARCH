@@ -27,22 +27,36 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 | `resume` | 中断した収集を、取得済みのページを飛ばして続ける | 呼ぶ |
 | `process [--all] [--limit N]` | 未加工・変更分の機械加工（`--all` は全件） | 呼ばない |
 | `group [--force]` | 重複まとめ（入力が同じなら価格帯の更新だけ） | 呼ばない |
-| `run [--shop ID…] [--force]` | collect → process → group | 呼ぶ |
+| `run [--shop ID…] [--force]` | collect → process → group（Yahoo! だけ） | 呼ぶ |
+| `colorme [--shop ID…] [--limit N] [--dry-run] [--refetch-days N]` | カラーミーの店舗の商品ページを取り、加工・重複まとめまで | 店舗ページ |
+| `shopify [--shop ID…] [--limit N] [--dry-run] [--start-page N] [--reconvert]` | Shopify の店舗の `/products.json` を取り、加工・重複まとめまで（`--reconvert` は残した JSON から作り直す） | 店舗ページ |
+| `details [--limit N] [--dry-run]` | 実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫） | 呼ぶ |
+| `reindex` | 検索用の列・行を products.product から書き直す（加工はしない） | 呼ばない |
 | `review list --type extraction\|category\|grouping\|brand` | 判断待ちの項目 | 呼ばない |
-| `review apply FILE [--by llm\|user]` | 判断を検証して反映（その商品はすぐ加工し直す） | 呼ばない |
+| `review apply FILE [--by llm\|user] [--no-group]` | 判断を検証して反映（その商品はすぐ加工し直し、受け付けたら重複まとめも作り直す） | 呼ばない |
 | `review status` | 判断待ち・判断済みの件数 | 呼ばない |
 | `review summary` | 加工単位の状態を理由・店舗ごとに集計 | 呼ばない |
 | `status` | 状況のまとめ（下記） | 呼ばない |
 | `maintenance [--apply] [--remove-unpublished]` | 保持期限のクリーンアップ（既定は dry-run） | 呼ばない |
 | `ingest-raw` | `data/raw` の生JSONを RAW に取り込み直す | 呼ばない |
+| `brands export\|list [--q 語]\|set NAME […]` | ブランドマスタ（DB の brands）の書き出し・検索・登録 | 呼ばない |
 | `probe-page-size --shop ID --sizes 50,100` | 1回の取得件数の検証（1サイズ1リクエスト） | 呼ぶ |
+| `colorme-probe --url URL [--pages N]` / `shopify-probe --url URL` | 店を足す前の下調べ（DB は使わない） | 店舗ページ |
 
-終了コード: 0 正常 / 1 設定・入力の誤り・移行の途中 / 2 中断（429・5xx。`resume`） / 3 別のプロセスが実行中 / 4 認証エラー
+終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。`resume`） / 3 別のプロセスが実行中 / 4 認証エラー /
+5 止まった店がある（`colorme`・`shopify`。robots.txt で止めた・失敗した。`failed_shops` に店と理由。ほかの店は取れている）
 
 `collect`・`run` の JSON: 対象店舗数・実リクエスト数（再試行を含む）・取得件数・新規・変更なし・価格在庫の変更・
 内容の変更・除外（理由別）・エラー・未収集範囲（`uncollected`）・一覧に出なかったので在庫切れにした件数
 （`stock_out`、店ごと）と、安全のため在庫切れにしなかった店（`stock_out_skipped`）。`run` はさらに加工の結果（加工した件数・
 掲載・判断待ち・未知ブランド）と DB・生JSONの使用量。
+
+`status` の `shop_warnings`（2026-12-19 から）: 気づくべき店を種類ごとに並べる（`collection/shop_health.py`）。
+`failed`（前回が完了しなかった）・`empty`（一覧が0件）・`listed_drop`（一覧の件数が前回の半分未満）・
+`rate_limited`（429 を受けた）・`stock_out_skipped`（Shopify で一覧から消えた商品が多すぎて在庫切れにしなかった）・
+`stale`（7日以上取れていない）・`never`（一度も取れていない）。カラーミー・Shopify は取得のたびに店ごとの結果を
+`collection_meta` の `shop_result:<取得元>:<店ID>` に残す。Shopify の在庫切れの上限は
+`config/shopify_shops.yaml` の `settings.stock_out_max_ratio`（既定 0.5。Yahoo! と同じ考え方）。
 
 ## 収集
 
@@ -156,7 +170,7 @@ collection/migration.py は 2026-12-19 のリファクタで削除した。手�
 4. `status` で `raw_products` を確認
 5. `process` で機械加工（`published`・`unpublished`・`units` を確認）
 6. `review list --type extraction|category|grouping` で判断待ちを確認
-7. `review apply` で判断を反映
+7. `review apply` で判断を反映（重複まとめも作り直す）
 8. 画面（`/shops/<ID>`）で商品を確認
 9. 同じ店舗をもう一度（`ingest-raw` または `collect --force`。実APIを短時間に繰り返さない）→
    `process` が `processed: 0` になることを確認

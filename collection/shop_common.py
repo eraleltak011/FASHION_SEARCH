@@ -5,6 +5,7 @@
   `_get` は各 fetcher に置く
 - save_sizes: オプション（バリエーション）別の在庫（product_sizes）を商品ごとに入れ直す
 - run_parallel: 店舗ごとに並列（店舗の中は直列）
+- shop_exit_code / failed_shops: 店舗の結果から終了コードと止まった店を出す
 """
 
 from __future__ import annotations
@@ -100,3 +101,24 @@ def run_parallel[S, R](shops: Iterable[S], max_parallel: int, one: Callable[[S],
     shops = list(shops)
     with ThreadPoolExecutor(max_workers=min(max_parallel, max(1, len(shops)))) as ex:
         return list(ex.map(one, shops))
+
+
+# 店舗の結果（ShopResult.status）→ 終了コード。強いものを先に見る
+_EXIT_BY_STATUS = (("forbidden", 4), ("rate_limited", 2), ("blocked", 5), ("failed", 5))
+
+
+def shop_exit_code(results: Iterable[Any]) -> int:
+    """4: 401/403 の店があった（再実行しない）/ 2: 429 で止まった店があった /
+    5: robots.txt で止めた・失敗した店があった（2026-12-19 から。以前は 0 で終わっていた）/
+    0: それ以外。"""
+    statuses = {r.status for r in results}
+    return next((code for status, code in _EXIT_BY_STATUS if status in statuses), 0)
+
+
+def failed_shops(results: Iterable[Any]) -> list[dict[str, Any]]:
+    """完了しなかった店（status が completed 以外）と理由。"""
+    return [
+        {"shop": r.shop, "status": r.status, "reason": r.reason}
+        for r in results
+        if r.status != "completed"
+    ]

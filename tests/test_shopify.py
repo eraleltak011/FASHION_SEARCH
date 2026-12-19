@@ -578,3 +578,40 @@ def test_goods_name_rule_and_new_color_words():
     assert color_families(["HAVANA/BRASS"]) == ["茶"]
     assert color_families(["LODEN"]) == ["カーキ・オリーブ"]
     assert color_families(["BLACKBERRY"]) == ["紫"]
+
+
+@respx.mock
+def test_too_many_unlisted_products_are_not_marked_sold_out(db):
+    """一覧から消えた在庫ありが多すぎる（上限の割合を超えた）ときは在庫切れにしない（2026-12-19）。"""
+    import dataclasses
+
+    _run(db, {1: httpx.Response(200, json=page1())})
+    respx.reset()
+    data = page1()
+    data["products"] = data["products"][:1]  # 在庫あり2件のうち 9003 が消えた（半分）
+    site({1: httpx.Response(200, json=data)})
+    store = ShopifyStore(CollectionRepository(db))
+    cfg = dataclasses.replace(CFG, stock_out_max_ratio=0.4)
+    res = ShopCollector(SHOP, cfg, store, None, fetcher=fetcher()).run()
+    assert res.stock_out_skipped and res.as_dict()["stock_out_skipped"] is True
+    with db.connect() as conn:
+        (in_stock,) = conn.execute(
+            "SELECT in_stock FROM raw_products WHERE product_id = 'sp-test_9003'"
+        ).fetchone()
+    assert in_stock is True
+
+
+def test_shop_exit_code_and_failed_shops():
+    from types import SimpleNamespace as R
+
+    from collection.shop_common import failed_shops, shop_exit_code
+
+    ok = R(shop="a", status="completed", reason=None)
+    blocked = R(shop="b", status="blocked", reason="robots.txt")
+    assert shop_exit_code([ok]) == 0
+    assert shop_exit_code([ok, blocked]) == 5  # 以前は 0 で終わっていた
+    assert shop_exit_code([blocked, R(shop="c", status="rate_limited", reason=None)]) == 2
+    assert shop_exit_code([R(shop="d", status="forbidden", reason=None), blocked]) == 4
+    assert failed_shops([ok, blocked]) == [
+        {"shop": "b", "status": "blocked", "reason": "robots.txt"}
+    ]

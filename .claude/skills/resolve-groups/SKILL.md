@@ -6,7 +6,7 @@ description: 重複まとめ（同じ商品の複数店舗の出品）の未確�
 # 重複まとめの未確定候補を判断する
 
 自動でまとめられるもの（JAN一致・型番一致・商品名の型番＋名前がほぼ同じ・色の語だけ違う名前＋同じ価格）は
-`scripts/group_products.py` が済ませている。ここでは残った「未確定の候補」だけを判断する。
+`python -m collection group` が済ませている。ここでは残った「未確定の候補」だけを判断する。
 
 ## 手順
 
@@ -31,7 +31,7 @@ description: 重複まとめ（同じ商品の複数店舗の出品）の未確�
    `rejected` / `duplicate` として返る。
 
 4. **反映する**
-   `docker compose run --rm app python -m collection group`
+   `review apply` が受け付けたら重複まとめも作り直す（2026-12-19 から。`--no-group` で止められる）。
    判断記録は再実行しても残る（group_decisions、180日で削除）。一度判断した組は二度と候補に出ない。
    「別」と判断した組は、ほかの商品を介した連鎖でも同じグループにならない。
 

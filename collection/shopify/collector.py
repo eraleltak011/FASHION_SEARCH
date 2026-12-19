@@ -31,7 +31,7 @@ from collection.colorme.collector import load_colorme_config
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
-from collection.shop_common import run_parallel, save_sizes
+from collection.shop_common import run_parallel, save_sizes, shop_exit_code
 from collection.shopify import parser
 from collection.shopify.convert import size_rows, to_hit
 from collection.shopify.fetcher import (
@@ -68,6 +68,10 @@ class ShopifyConfig:
     max_list_pages: int = 100  # 1店舗で見る products.json のページ数の上限（250件 × 100）
     rate_wait_sec: float = 180.0  # 429 で Retry-After がないときに待つ秒数
     rate_retries: int = 2  # 429 のあと待って続ける回数（超えたらその店を止める）
+    # 一覧から消えた在庫ありの商品が、保存済みの在庫ありのこの割合を超えたら在庫切れにしない
+    # （一覧の取り違え・店の一時的な非公開で、まとめて在庫切れにしないため。
+    #   Yahoo! と同じ。2026-12-19）
+    stock_out_max_ratio: float = 0.5
 
     def select(self, ids: list[str] | None) -> list[ShopifyShop]:
         if not ids:
@@ -113,6 +117,7 @@ def load_shopify_config(config_dir: Path = CONFIG_DIR) -> ShopifyConfig:
         max_list_pages=max(1, int(st.get("max_list_pages", 100))),
         rate_wait_sec=max(1.0, float(st.get("rate_wait_sec", 180))),
         rate_retries=max(0, int(st.get("rate_retries", 2))),
+        stock_out_max_ratio=float(st.get("stock_out_max_ratio", 0.5)),
     )
 
 
@@ -164,6 +169,7 @@ class ShopResult:
     skipped_sold_out: int = 0  # まだ保存していない在庫切れの商品（保存しない）
     unwanted: int = 0  # 不要ブランド（DB の brands.unwanted）の商品（保存しない）
     unlisted: int = 0  # 保存済みで在庫ありだが一覧に出なかった → 在庫切れにした（dry-run は対象数）
+    stock_out_skipped: bool = False  # 一覧から消えた商品が多すぎたので在庫切れにしなかった
     truncated: bool = False  # 一覧を最後まで取れなかった（--limit・上限・エラー）
     stored: int = 0
     requests: int = 0
@@ -185,6 +191,7 @@ class ShopResult:
             "skipped_sold_out": self.skipped_sold_out,
             "unwanted": self.unwanted,
             "unlisted": self.unlisted,
+            "stock_out_skipped": self.stock_out_skipped,
             "truncated": self.truncated,
             "stored": self.stored,
             "requests": self.requests,
@@ -294,7 +301,16 @@ class ShopCollector:
             if not res.truncated and items:
                 gone = [c for c, s in stored.items() if s and c not in listed]
                 res.unlisted = len(gone)
-                if not dry_run:
+                if len(gone) > sum(stored.values()) * self.cfg.stock_out_max_ratio:
+                    res.stock_out_skipped = True  # 多すぎる → 異常とみなして在庫を変えない
+                    logger.warning(
+                        "Shopify %s: 一覧から消えた在庫ありが %d 件（保存済みの在庫あり %d 件）。"
+                        "在庫切れにしない",
+                        self.shop.id,
+                        len(gone),
+                        sum(stored.values()),
+                    )
+                elif not dry_run:
                     res.unlisted = self.store.mark_unlisted(self.shop.id, gone, started)
             if not dry_run:
                 self._keep_json(items, fetched_at)
@@ -479,10 +495,5 @@ def collect(
 
 
 def exit_code(results: list[ShopResult]) -> int:
-    """4: 401/403 の店があった（再実行しない）/ 2: 429 で止まった店があった / 0: それ以外。"""
-    statuses = {r.status for r in results}
-    if "forbidden" in statuses:
-        return 4
-    if "rate_limited" in statuses:
-        return 2
-    return 0
+    """終了コード（collection.shop_common.shop_exit_code。カラーミーと同じ）。"""
+    return shop_exit_code(results)

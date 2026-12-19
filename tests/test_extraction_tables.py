@@ -532,3 +532,20 @@ def test_lining_label_variants():
         m.material
         for m in extract_all("x", None, "裏地:なし、透け感:あり ■ 素材 麻:100%").materials
     ] == ["linen"]
+
+
+def test_same_composition_written_twice_is_kept_once():
+    """説明文と仕様欄に同じ組成がある商品は、同じ部位・素材・混率を1つにする（2026-12-19）。"""
+    e = extract_all("ナイロンジャケット", None, "素材:ナイロン100% … ■素材:ナイロン100%（日本製）")
+    assert [(m.material, m.percent) for m in e.materials] == [("nylon", 100.0)]
+    e = extract_all("Tシャツ 綿97% ポリウレタン3%", None, "綿97% ポリウレタン3%")
+    assert [(m.material, m.percent) for m in e.materials] == [
+        ("cotton", 97.0),
+        ("polyurethane", 3.0),
+    ]
+    # 合計が 100% 以内なら、同じ素材・混率が2つあっても書いたとおりに残す
+    e = extract_all("x", None, "ポリエステル50% ポリエステル50%")
+    assert [m.percent for m in e.materials] == [50.0, 50.0]
+    # 違う組成が混ざっているものは残す（判断に回る）
+    e = extract_all("x", None, "綿100% ／ ポリエステル100%")
+    assert sorted(m.material for m in e.materials) == ["cotton", "polyester"]

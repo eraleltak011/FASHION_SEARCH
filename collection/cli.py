@@ -30,7 +30,9 @@
                             だけ。JSON が取れるか・vendor・tags・在庫。DB は使わない）
 
 終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。resume で再開） /
-           3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止）
+           3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止） /
+           5 止まった店がある（colorme・shopify。robots.txt で止めた・失敗した。
+             ほかの店は取れている）
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from typing import Any
 
 from app.logging_setup import setup_logging
 from app.providers.base import ProviderError
+from collection import shop_health
 from collection.collectors.details import DetailCollector
 from collection.collectors.planner import (
     Partition,
@@ -72,6 +75,9 @@ from collection.review import (
     review_status,
     unknown_brands,
 )
+from collection.shopify.collector import load_shopify_config
+
+STOPPED_SHOPS = "止まった店がある（failed_shops）。robots.txt・ページの作りの変更を確かめる"
 
 UNCOLLECTED_SHOWN = 10
 
@@ -132,6 +138,11 @@ def _parser() -> argparse.ArgumentParser:
     ra = rs.add_parser("apply")
     ra.add_argument("path", help="判断の JSON ファイル（- で標準入力）")
     ra.add_argument("--by", choices=("llm", "user"), default="llm")
+    ra.add_argument(
+        "--no-group",
+        action="store_true",
+        help="重複まとめを作り直さない（既定は受け付けたら作り直す）",
+    )
     rs.add_parser("status")
     rs.add_parser("summary")
     sub.add_parser("status")
@@ -270,8 +281,8 @@ def do_colorme(
     limit: int | None,
     dry_run: bool,
     refetch_days: float | None = None,
-) -> dict:
-    """カラーミーの店舗を取り、取れた商品だけ加工する（重複まとめは group で）。"""
+) -> tuple[int, dict]:
+    """カラーミーの店舗を取り、加工・重複まとめまで。終了コードは shop_exit_code。"""
     from app import brand_master
     from app.masters import load_masters
     from collection.colorme.brands import (
@@ -280,6 +291,7 @@ def do_colorme(
         shop_ignores,
         shop_rules,
     )
+    from collection.shop_common import failed_shops, shop_exit_code
 
     cfg = load_colorme_config()
     if refetch_days is not None:
@@ -288,8 +300,12 @@ def do_colorme(
     results = colorme_collect(
         ctx.db, cfg, shops, load_masters(CONFIG_DIR), limit=limit, dry_run=dry_run
     )
+    code = shop_exit_code(results)
     out_: dict[str, Any] = {"shops": [r.as_dict() for r in results]}
+    if failed := failed_shops(results):
+        out_["failed_shops"] = failed
     if not dry_run:
+        shop_health.record(ctx.db, "colorme", results)
         keys = [k for r in results for k in r.keys]
         out_["stored"] = len(keys)
         # ブランド: 読み方で付け直し、マスタにないブランドを追加する（2026-12-10 ユーザー判断）
@@ -306,7 +322,7 @@ def do_colorme(
         # 追加したブランドがあれば加工ルールのバージョンが変わり、全件を加工し直す
         out_["process"] = do_process(ctx)
         out_["group"] = run_grouping(ctx.repo, ctx.db)
-    return out_
+    return code, out_
 
 
 def do_shopify(
@@ -320,9 +336,10 @@ def do_shopify(
     """Shopify の店舗の products.json を取り、加工・重複まとめまで（カラーミーと同じ流れ）。"""
     from app import brand_master
     from app.masters import load_masters
+    from collection.shop_common import failed_shops
     from collection.shopify.brands import refresh_brands, register_brands, shop_ignores
     from collection.shopify.collector import collect as shopify_collect
-    from collection.shopify.collector import exit_code, load_shopify_config
+    from collection.shopify.collector import exit_code
     from collection.shopify.collector import reconvert as shopify_reconvert
 
     cfg = load_shopify_config()
@@ -346,11 +363,17 @@ def do_shopify(
         )
     code = exit_code(results)
     out_: dict[str, Any] = {"shops": [r.as_dict() for r in results]}
+    if failed := failed_shops(results):
+        out_["failed_shops"] = failed
     if code == 2:
         out_["next"] = "429 で止まった店がある。15分以上あけて再実行する"
     elif code == 4:
         out_["next"] = "401/403 の店がある。再実行しない（店の公開設定を確かめる）"
+    elif code == 5:
+        out_["next"] = STOPPED_SHOPS
     if not dry_run:
+        if not reconvert:  # 取り直しではない（一覧を見ていない）ときは記録しない
+            shop_health.record(ctx.db, "shopify", results)
         keys = [k for r in results for k in r.keys]
         out_["stored"] = len(keys)
         ignores = shop_ignores(list(cfg.shops))
@@ -419,6 +442,16 @@ def status(ctx: Context) -> dict[str, Any]:
             "error": last["error"],
             **collect_summary(last["stats"] or {}, last["request_count"]),
         },
+        # 気づくべき店（取れなかった・一覧が空・件数の急減・429・7日以上取れていない）
+        "shop_warnings": shop_health.warnings(
+            ctx.db,
+            {
+                "colorme": [s.id for s in load_colorme_config().shops if s.enabled],
+                "shopify": [s.id for s in load_shopify_config().shops if s.enabled],
+            },
+            [s.seller_id for s in shops],
+            now,
+        ),
         "to_process": ctx.db.count_to_process(proc.version),
         "review_pending": review["pending"],
         "unknown_brands": len(unknown_brands(ctx.db, top=100_000)),
@@ -648,8 +681,11 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             out(do_process(ctx, force=args.all, limit=args.limit))
             return 0
         if cmd == "colorme":
-            out(do_colorme(ctx, args.shop, args.limit, args.dry_run, args.refetch_days))
-            return 0
+            code, result = do_colorme(ctx, args.shop, args.limit, args.dry_run, args.refetch_days)
+            if code == 5:
+                result["next"] = STOPPED_SHOPS
+            out(result)
+            return code
         if cmd == "shopify":
             code, result = do_shopify(
                 ctx, args.shop, args.limit, args.dry_run, args.start_page, args.reconvert
@@ -676,6 +712,9 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             keys = res.pop("keys")
             if keys:
                 res["process"] = do_process(ctx, keys=keys)
+            # 判断を受け付けたら重複まとめも作り直す（以前は group を別に実行していた。2026-12-19）
+            if res["accepted"] and not args.no_group:
+                res["group"] = run_grouping(ctx.repo, ctx.db)
             out(res)
             return 0
         if cmd == "maintenance":

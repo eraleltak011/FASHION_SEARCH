@@ -71,7 +71,7 @@ docker compose run --rm app python -m collection shopify --shop sp-maiden --limi
 docker compose run --rm app python -m collection details --dry-run   # API を呼ばずに対象件数
 docker compose run --rm app python -m collection details             # 取得 → 変わった商品だけ加工し直す
 ```
-- 対象: 掲載中で実寸が取れていない、`details.categories`（既定 pants）の商品。取って
+- 対象: 掲載中で実寸が取れていない、`details.categories`（今の設定は outer・tops・pants・onepiece。書かなければ pants）の商品。取って
   一度取った詳細は取り直さない（`details.refetch_days: 0`。2026-12-11 ユーザー判断）。20件で1リクエスト・最低3秒間隔・直列。
 - 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit）と
   `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく自動では消さない。
@@ -85,8 +85,7 @@ docker compose run --rm app python -m collection details             # 取得 �
 python -m collection review status
 python -m collection review summary                     # 種類・理由・店舗ごとの件数
 python -m collection review list --type grouping --limit 20
-python -m collection review apply decisions.json        # --by user は人の判断
-python -m collection group                              # 重複まとめの判断を反映
+python -m collection review apply decisions.json        # --by user は人の判断。受け付けたら重複まとめも作り直す（--no-group で止める）
 python -m collection reindex                            # 検索用の列・行を products.product から書き直す（列を足したとき）
 ```
 - 検索用の列の作り方（`app/storage/search_index.py`・`app/variants.py` の `color_stock_known` など）を

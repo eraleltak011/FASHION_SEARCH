@@ -242,6 +242,32 @@ class Extraction:
     colors: list[str]
 
 
+def _over_100(items: list[MaterialComponent]) -> bool:
+    sums: dict[str, float] = {}
+    for c in items:
+        if c.percent is not None:
+            sums[c.part or ""] = sums.get(c.part or "", 0) + c.percent
+    return any(v > 102 for v in sums.values())
+
+
+def drop_repeated_materials(items: list[MaterialComponent]) -> list[MaterialComponent]:
+    """同じ組成を2回書いた商品（説明文と仕様欄・商品名と説明文など）は、同じ部位・素材・混率を1つにする。
+
+    混率の合計が 100% を超えるときだけ（2026-12-19。素材の「矛盾」の約8割がこれだった）。
+    合計が 100% 以内なら書いたとおりに残す（「ポリエステル50%・再生ポリエステル50%」を消さない）。
+    """
+    if not _over_100(items):
+        return items
+    seen: set[tuple[str, str, float | None]] = set()
+    out: list[MaterialComponent] = []
+    for c in items:
+        key = (c.part or "", c.material, c.percent)
+        if key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
+
+
 def extract_materials(text: str, field: SourceField) -> list[MaterialComponent]:
     found: list[tuple[int, MaterialComponent]] = []
     used: list[tuple[int, int]] = []
@@ -897,6 +923,8 @@ def extract_all(
         for c in colors_from_name(text):
             if c.upper() not in {x.upper() for x in colors}:
                 colors.append(c)
+
+    materials = drop_repeated_materials(materials)
 
     def status(items: list, available: bool) -> ExtractionStatus:
         return "found" if items else ("not_found" if available else "unknown")
