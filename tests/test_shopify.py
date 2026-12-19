@@ -400,9 +400,7 @@ def test_shopify_item_is_processed_and_published(db):
     hit = to_hit(page1()["products"][0], seller_id="sp-test", shop_name="T", base_url=BASE,
                  condition="new")  # fmt: skip
     cdb.upsert_raw("shopify", [raw_row_from_hit(hit, datetime.now(UTC))])
-    m = Masters(
-        brand_ids=frozenset(), brand_names=frozenset({"foobar"}), brand_only_sellers=frozenset()
-    )
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset({"foobar"}))
     Processor(cdb, load_config(), masters=m).run(force=True)
     with db.connect() as conn:
         product = conn.execute(
@@ -427,7 +425,7 @@ def test_register_brands_from_vendor(db):
         rows.append(raw_row_from_hit(to_hit(p, seller_id="sp-test", shop_name="T",
                                             base_url=BASE, condition="new"), now))  # fmt: skip
     cdb.upsert_raw("shopify", rows)
-    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset())
     ignore = {"sp-test": SHOP.brand_ignore}
     assert refresh_brands(cdb, ignore, m) == 2  # USED&VINTAGE を空欄に
     assert register_brands(cdb, m, ignore=ignore) == ["NEWBRAND"]

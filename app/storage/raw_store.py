@@ -51,10 +51,6 @@ class RawStore:
         os.replace(tmp, path)
         return path
 
-    def relative(self, path: Path) -> str:
-        return str(path.relative_to(self.root))
-
-    @staticmethod
     def read(path: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
 

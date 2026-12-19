@@ -379,7 +379,7 @@ def test_register_brands_merges_and_skips(db):
                "genreCategory": {"id": 1, "name": genre}, "seller": {"sellerId": "cm-test"}}  # fmt: skip
         rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
     cdb.upsert_raw("colorme", rows)
-    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset())
     added = register_brands(cdb, m, ignore={"cm-test": ("Original Coat",)})
     assert added == ["Mossir"]
     with db.connect() as conn:
@@ -394,9 +394,7 @@ def test_non_wear_colorme_item_is_not_published(db):
     from collection.config import load_config
     from collection.processors.common import Processor
 
-    m = Masters(
-        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
-    )
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset({"toy"}))
     proc = Processor(CollectionRepository(db), load_config(), masters=m)
     hit = {"code": "1", "name": "TOY / FLAT-BOTTOM FLASK (NATURAL)", "brand": {"name": "TOY"},
            "genreCategory": None, "seller": {"sellerId": "cm-test"}}  # fmt: skip
@@ -416,9 +414,7 @@ def test_unpublished_product_is_removed(db):
     hit = {"code": "1", "name": "TOY / ROUND TRAY", "brand": {"name": "TOY"},
            "genreCategory": None, "seller": {"sellerId": "cm-test"}}  # fmt: skip
     cdb.upsert_raw("colorme", [raw_row_from_hit(hit, datetime.now(UTC))])
-    m = Masters(
-        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
-    )
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset({"toy"}))
     proc = Processor(cdb, load_config(), masters=m)
     with db.connect() as conn:  # 以前のルールで載っていた状態を作る
         conn.execute(

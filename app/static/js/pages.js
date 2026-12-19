@@ -57,7 +57,6 @@ async function renderHome() {
   root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
   let data;
   try {
-    await hiddenBrands.ready();
     const ex = hiddenBrands.apply(new URLSearchParams()).toString();
     data = await getJSON(ex ? `/api/home?${ex}` : "/api/home");
   } catch (e) { loadingFailed(e, renderHome); return; }

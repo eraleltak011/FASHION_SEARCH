@@ -57,7 +57,7 @@ app/
 | Provider はロックで直列化する | 画面から同時にリクエストが来ても、Yahoo! への送信間隔を守るため |
 | PostgreSQL を入れ、ORM は使わず psycopg 3 で SQL を直接書く | 2026-12-10 のユーザー判断で保存することになったため。テーブルが3つしかなく ORM は過剰 |
 | 生JSONをまずファイルに書き出し、そのファイルからDBのレコードを作る | 抽出ルールを改良したときに、API を呼ばずに `scripts/ingest_raw.py` で作り直せるようにするため |
-| products には正規化結果（jsonb）と API の hit（jsonb）を両方保存する | 表示はそのまま使い、再抽出は raw_hit から行えるようにするため |
+| products には正規化結果（jsonb）を、API の hit は raw_products に保存する | 表示はそのまま使い、再抽出は RAW から行えるようにするため |
 | 商品データは自動で削除しない（`RETENTION_DAYS=0`）・再利用24時間 | 2026-12-11 ユーザー判断（ローカル用に残す）。以前は保持7日で、起動中に1時間ごとに削除していた |
 | DBのポートはホストに公開せず、テストは別のDB（fashion_search_test）を使う | 最小権限にするため、また本番データを壊さないため |
 | コンテナは `read_only` + `cap_drop: ALL` + `no-new-privileges`、ポートは127.0.0.1にだけバインド、Dockerソケットはマウントしない | 要件どおり最小権限にするため |
@@ -135,7 +135,7 @@ app/
   4. 性別は別項目（`gender`: men/women/unisex/null）
 - 保存: `products.own_category_id` / `own_category_ids`（GIN索引）/ `gender`。product JSON にも `own_category.matched_by`（根拠）を持つ
 - 検索: 独自カテゴリ → Yahoo! カテゴリID（配下がすべて該当する場合は親IDにまとめる。60件まで）で API を絞り、結果を `own_category_ids` で再度絞る
-- マスタ変更後は `scripts/reclassify.py`（DB の raw_hit から再変換。API は呼ばない）
+- マスタ変更後は `python -m collection process --all`（RAW から再変換。API は呼ばない）
 
 ## 検索（2026-12-10 リニューアル）
 
@@ -204,7 +204,7 @@ app/
 ```
 collection/
 ├─ cli.py / __main__.py   python -m collection（plan / collect / resume / process / group / run / review /
-│                          status / maintenance / migrate / ingest-raw / probe-page-size）
+│                          status / maintenance / ingest-raw / probe-page-size）
 ├─ config.py              config/collection.yaml と shops.yaml の collection（店舗ごとの方針）の読み込み・検証
 ├─ context.py             設定・DB・生JSON・Provider（app.main に依存しない）
 ├─ repository.py          RAW・加工状態・判断・収集の進捗の SQL
@@ -214,7 +214,6 @@ collection/
 ├─ review/                LLM・人の判断（一覧・検証・反映）
 ├─ grouping/              重複まとめの実行（入力が同じなら価格帯の更新だけ）
 ├─ maintenance/           保持期限（dry-run つき）
-├─ migration.py           旧データ（products.raw_hit）の移行（段階ごと。検証つき）
 └─ ingest.py              生JSONの再取り込み
 ```
 
@@ -229,7 +228,6 @@ collection/
 | `collection_runs` / `collection_tasks` | 収集の実行と条件ごとの進捗（次の開始位置） | 30日 |
 | `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
 | `search_requests` / `search_results` | 旧方式の検索キャッシュ（廃止。書き込みはない。残りは7日で消える） | 7日 |
-| `legacy_migration` | 旧データの移行の記録（コピー・照合・初期化の状態、raw_hit の md5、旧データの取得日時） | 商品と一緒 |
 | `migration_snapshots` | 移行前後の比較（商品ごとの項目のハッシュだけ） | 7日 |
 | `unwanted_brands` | 不要ブランド（デバッグ画面で登録・解除。収集の対象外・検索に出さない。hidden_brands.yaml から取り込み） | 消さない（解除は unwanted = false） |
 | `hidden_brands` | 旧・非表示ブランド（使っていない。表だけ残っている） | 2026-12-11 ユーザー判断でデータを削除（各ブラウザへの取り込み後） |
@@ -250,12 +248,10 @@ collection/
 | 条件の分割はカテゴリ → 価格帯 → ブランドID、分割は次回も使う | 少ないリクエストで上限を避けるため。商品が増えれば、使い回した条件をさらに分ける |
 | 重複まとめで「別」と判断された組は、ほかの商品を介しても同じグループにしない（`app/grouping.py`） | JAN 一致・型番一致の連鎖で、別と判断した商品がまとまってしまうのを防ぐため |
 | 色違い（商品名から `config/color_families.yaml` の色の語を除くと同じ・同じブランド・新品・同じカテゴリ・価格の比 0.6 以上）は自動でまとめる（`method=color_variant`）。価格だけ違うものもまとめ、商品ページで出品ごとの価格を並べる。別の店の「ブランド名 / 」の有無は無視し、メンズとレディースは分ける。同じ店・同じ型番（数字3つ以上）で名前の違いが色だけの出品もまとめる。同じ店・同じ商品名・同じ価格で色の系統だけが違う出品（色はバリエーションにだけある）もまとめる（同じ色が2つある・短い一般名・「SELECT」は除く） | 色違いは同じ商品グループにする。価格だけ違う色違いも1ページにまとめる（2026-12-11 ユーザー決定）。差が大きすぎるものは別の商品の可能性が高いので結ばない |
-| 旧方式の書き込み（`SearchService.search`・`ingest_file`・`Repository.save_search`・`reclassify`）は廃止し、呼ぶと例外 | 旧方式と新方式が別々に products を書き換えないため。商品の保存・加工は collection/ だけ |
-| 旧データの移行は段階ごとの別コマンド。raw_hit を空にするのは最後の `clear-raw-hit` だけ | コピー・照合・加工のどこで失敗しても、旧データから戻せるように |
 | 既存の加工結果は、今のルールで作り直した結果と同じときだけ「現行」として引き継ぐ | 古いルールの結果を最新とみなさず、全件の加工し直しもしないため。違う商品だけを要再加工にする |
 | 移行が baseline まで終わるまで collect・process を止める | 旧方式の加工結果と新しい加工結果が混ざらないため |
 | 実寸・素材が読めなかった理由を本文の手がかりで分け、情報がありそうなもの・矛盾だけを判断の候補にする | 情報がないものを LLM に何度も回さないため |
-| キーワード検索のキャッチコピーは RAW から読む | 移行後に raw_hit が空になっても検索結果を変えないため |
+| キーワード検索のキャッチコピーは RAW から読む | products に API の hit を持たないため |
 
 ## 商品詳細（item_details・product_sizes。2026-12-10）
 - itemSearch の説明文にサイズ表がない店舗があるため、実寸が取れなかった商品だけ商品コード検索 API

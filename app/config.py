@@ -21,8 +21,8 @@ class Settings(BaseSettings):
     # SecretStr にしておくと repr / ログに値が出ない
     yahoo_client_id: SecretStr | None = None
 
-    # 公式上限は 1クエリ/秒。初期検証では余裕を持たせる
-    yahoo_min_interval_sec: float = 1.5
+    # 公式上限は 1クエリ/秒。2026-12-10 に1.5秒で 429 が続いたため3秒（AGENTS.md）
+    yahoo_min_interval_sec: float = 3.0
     yahoo_timeout_sec: float = 10.0
     yahoo_max_retries: int = 2
 
@@ -37,7 +37,6 @@ class Settings(BaseSettings):
 
     # 取得データの扱い（ローカル保存。2026-12-11 ユーザー判断: 7日で消さず残す）
     # retention_days: 0 = 自動で削除しない。1以上にするとその日数で削除する
-    cache_ttl_hours: float = 24.0
     retention_days: int = 0
     raw_dir: str = "/app/data/raw"
 

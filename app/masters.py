@@ -1,4 +1,4 @@
-"""ブランド・店舗マスタ（config/brands.yaml, shops.yaml）の読み込みと、保存対象の判定。"""
+"""ブランドマスタの読み込みと、保存対象の判定。"""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 CONFIG = Path(__file__).resolve().parent.parent / "config"
 
@@ -148,7 +146,6 @@ NO_BRAND = {"", "ブランド登録なし"}
 class Masters:
     brand_ids: frozenset[int]
     brand_names: frozenset[str]  # brand_key 済み
-    brand_only_sellers: frozenset[str]  # 旧設定（現在は全店舗でマスタのブランドだけ保存する）
     aliases: tuple[str, ...] = ()  # 別名の表記そのまま（商品名から探す用）
     bounded: frozenset[str] = (
         frozenset()
@@ -210,13 +207,11 @@ def load_masters(config_dir: Path = CONFIG) -> Masters:
     from app.brand_master import load_brands  # brands.yaml ＋ 自動で追加したブランド
 
     brands = load_brands(config_dir)
-    shops = yaml.safe_load((config_dir / "shops.yaml").read_text(encoding="utf-8"))
     return Masters(
         brand_ids=frozenset(i for b in brands for i in b.get("yahoo_brand_ids") or []),
         brand_names=frozenset(
             k for b in brands for a in [b["name"], *b.get("aliases", [])] if (k := brand_key(a))
         ),
-        brand_only_sellers=frozenset(shops.get("brand_only_sellers") or []),
         # 商品名から探す名前。自動で足したブランドのふつうの語は除く（BrandResolver と同じ）
         aliases=tuple(
             a for b in brands for a in [b["name"], *b.get("aliases", [])] if name_searchable(b, a)

@@ -639,6 +639,5 @@ export async function renderNarrow(root, setTitle) {
   renderGender();
   renderTabs();
   renderFacets();
-  await hiddenBrands.ready();
   refresh(true);
 }

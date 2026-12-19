@@ -17,7 +17,6 @@ from app.category_master import get_master
 from app.grouping import BrandResolver, Item, build_groups, norm_model
 from app.storage.repository import Repository
 from collection.config import stable_hash
-from collection.migration import mark_write
 from collection.processors.common import _file_hashes
 from collection.repository import CollectionRepository
 
@@ -128,7 +127,6 @@ def run_grouping(
     repo.save_groups(groups, assignments, result.candidates)
     refresh_prices(repo)  # 価格の幅は在庫ありの出品で（上の min/max は全出品）
     db.set_meta(META_KEY, {"signature": sig, "at": datetime.now(UTC).isoformat()})
-    mark_write(db)
 
     multi = [g for g in result.groups if len(g.members) > 1]
     return {

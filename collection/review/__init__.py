@@ -1,6 +1,6 @@
 """LLM・人の判断の作業口: 機械では決められなかった項目だけを出し、判断を検証して反映する。
 
-  python -m collection review list --type extraction|category|grouping|brand --limit 20 --json
+  python -m collection review list --type extraction|category|grouping|brand --limit 20
   python -m collection review apply decisions.json [--by llm|user]
   python -m collection review status
 

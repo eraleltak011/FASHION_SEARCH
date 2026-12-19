@@ -1,12 +1,9 @@
 # 店舗マスタ（2026-12-10 ユーザー指定の35店舗＋追加分。ZOZOTOWN は対象外）
-# 収集（scripts/collect.py）はこの店舗 × マスタのブランドで行う
+# 収集（python -m collection collect）はこの店舗 × マスタのブランドで行う
 # - yahoo_seller_id: ユーザー指定の店舗ID
 # - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
-# - brand_only_sellers: 旧設定（現在は全店舗でマスタのブランドの商品だけを保存する）
 # - マスタにないブランドは、全店でマスタ（brand_additions）に足して表示する（2026-12-13 ユーザー判断。
 #   同じ店で2件以上ある名前だけ）。足さない店だけ add_brands: false を書く
-brand_only_sellers:
-- zozo
 shops:
 - name: ROCOCO
   yahoo_seller_id: rococo

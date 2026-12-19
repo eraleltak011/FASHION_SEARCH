@@ -244,8 +244,6 @@ const readHidden = () => {
   return Array.isArray(v) ? v.filter((h) => h && typeof h.name === "string" && h.name) : [];
 };
 export const hiddenBrands = {
-  /** 呼び出し側の互換のため（以前はサーバーの旧リストの取り込みを待っていた） */
-  ready: () => Promise.resolve(),
   names: () => readHidden().map((h) => h.name),
   has: (name) => readHidden().some((h) => h.name === name),
   async list() { return readHidden(); },
@@ -698,7 +696,6 @@ export function productList({ rail = false, basis = false, more = false, empty =
     if (p.get("gender") === "all") p.delete("gender");  // 「すべて」は画面の URL 用。API では指定しない
     p.set("start", String(next));
     try {
-      await hiddenBrands.ready();
       hiddenBrands.apply(p);
       const data = await getJSON(`/api/search?${p}`, c.signal);
       if (my !== gen) return;

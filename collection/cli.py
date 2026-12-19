@@ -18,9 +18,6 @@
   review list|apply|status|summary  LLM・人の判断（summary は判断待ちを種類・理由・店舗ごとに集計）
   status                    状況
   maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
-  migrate status|snapshot|copy|verify-copy|baseline|verify|clear-raw-hit
-                            旧データ（products.raw_hit）の移行
-                            （段階ごと。書き込みは --apply のときだけ）
   ingest-raw                data/raw の生JSONを RAW に取り込み直す
   probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
   colorme-probe --url URL [--pages N]  カラーミーの店を足す前の下調べ（robots・一覧の取り方・
@@ -46,8 +43,6 @@ from typing import Any
 
 from app.logging_setup import setup_logging
 from app.providers.base import ProviderError
-from app.storage.backups import backup_dir, latest_backup
-from collection import migration
 from collection.collectors.details import DetailCollector
 from collection.collectors.planner import (
     Partition,
@@ -65,7 +60,6 @@ from collection.context import Context, open_context
 from collection.grouping import run_grouping
 from collection.ingest import ingest_raw_files
 from collection.maintenance import run_maintenance
-from collection.migration import MigrationError
 from collection.processors.common import Processor
 from collection.review import (
     TYPES,
@@ -132,39 +126,17 @@ def _parser() -> argparse.ArgumentParser:
     rl.add_argument("--type", choices=TYPES, default="extraction")
     rl.add_argument("--limit", type=int, default=20)
     rl.add_argument("--offset", type=int, default=0)
-    rl.add_argument("--json", action="store_true", help="（互換用。出力は常に JSON）")
     ra = rs.add_parser("apply")
     ra.add_argument("path", help="判断の JSON ファイル（- で標準入力）")
     ra.add_argument("--by", choices=("llm", "user"), default="llm")
     rs.add_parser("status")
     rs.add_parser("summary")
-    st = sub.add_parser("status")
-    st.add_argument("--json", action="store_true", help="（互換用。出力は常に JSON）")
+    sub.add_parser("status")
     m = sub.add_parser("maintenance")
     mode = m.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="件数だけ（既定）")
     mode.add_argument("--apply", action="store_true")
     m.add_argument("--remove-unpublished", action="store_true")
-    mg = sub.add_parser("migrate")
-    ms = mg.add_subparsers(dest="stage")
-    ms.add_parser("status")
-    sn = ms.add_parser("snapshot")
-    sn.add_argument("--name", choices=("before", "after"), required=True)
-    for name in ("copy", "verify-copy", "baseline", "clear-raw-hit"):
-        x = ms.add_parser(name)
-        x.add_argument("--apply", action="store_true", help="書き込む（既定は件数の確認だけ）")
-        if name == "copy":
-            x.add_argument("--limit", type=int)
-        if name == "verify-copy":
-            x.add_argument("--recheck", action="store_true", help="照合済みも照合し直す")
-        if name in ("copy", "clear-raw-hit"):
-            x.add_argument(
-                "--backup-max-age-hours",
-                type=float,
-                default=24,
-                help="この時間以内のバックアップ（data/backups）がなければ実行しない",
-            )
-    ms.add_parser("verify")
     sub.add_parser("ingest-raw")
     cp = sub.add_parser("colorme-probe")
     cp.add_argument("--url", required=True)
@@ -175,46 +147,6 @@ def _parser() -> argparse.ArgumentParser:
     pp.add_argument("--shop", required=True)
     pp.add_argument("--sizes", default="50,100")
     return ap
-
-
-GATED = ("collect", "run", "resume", "details", "colorme", "shopify", "process", "ingest-raw")
-
-
-def require_backup(ctx: Context, max_age_hours: float) -> dict[str, Any]:
-    found = latest_backup(backup_dir(ctx.raw.root))
-    if found is None or found[1] > max_age_hours:
-        raise MigrationError(
-            f"{max_age_hours:g} 時間以内のバックアップがありません。"
-            "先に scripts/backup_db.sh を実行する"
-        )
-    return {"file": found[0].name, "age_hours": round(found[1], 2)}
-
-
-def do_migrate(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
-    stage = args.stage or "status"
-    if stage == "status":
-        return migration.status(ctx.repo, ctx.db)
-    if stage == "snapshot":
-        return migration.snapshot(ctx.repo, ctx.db, args.name)
-    if stage == "verify":
-        return migration.verify(ctx.repo, ctx.db, retention_days=ctx.settings.retention_days)
-    apply = args.apply
-    backup = None
-    if apply and stage in ("copy", "clear-raw-hit"):
-        backup = require_backup(ctx, args.backup_max_age_hours)
-    if stage == "copy":
-        res = migration.copy(ctx.repo, ctx.db, apply=apply, limit=args.limit)
-    elif stage == "verify-copy":
-        res = migration.verify_copy(ctx.repo, ctx.db, apply=apply, recheck=args.recheck)
-    elif stage == "baseline":
-        if migration.pending(ctx.repo)["uncopied"]:
-            raise MigrationError("コピーしていない商品があります。先に migrate copy --apply")
-        res = migration.baseline(ctx.repo, ctx.db, ctx.cfg, apply=apply)
-    else:
-        res = migration.clear_raw_hit(ctx.repo, ctx.db, apply=apply)
-    if backup:
-        res["backup"] = backup
-    return res
 
 
 def select_shops(ctx: Context, ids: list[str] | None) -> list[ShopPolicy]:
@@ -609,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
     except LockedError as e:
         out({"error": "locked", "message": str(e)})
         return 3
-    except (ConfigError, ReviewError, MigrationError) as e:
+    except (ConfigError, ReviewError) as e:
         out({"error": "input", "message": str(e)})
         return 1
     finally:
@@ -649,18 +581,6 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
     if cmd == "maintenance" and not args.apply:
         out(run_maintenance(ctx.repo, ctx.raw, ctx.settings.retention_days))
         return 0
-    if cmd == "migrate" and (
-        (args.stage or "status") == "status"
-        or (args.stage not in ("snapshot", "verify") and not args.apply)
-    ):
-        out(do_migrate(ctx, args))  # 読むだけ（dry-run）
-        return 0
-    if (cmd in GATED or (cmd == "review" and args.review_cmd == "apply")) and (
-        msg := migration.gate_message(ctx.repo)
-    ):
-        out({"error": "migration_pending", "message": msg})
-        return 1
-
     with ctx.lock():
         if cmd in ("collect", "run"):
             shops, skipped = due(ctx, select_shops(ctx, args.shop), args.force)
@@ -726,9 +646,6 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
                     remove_unpublished=args.remove_unpublished,
                 )
             )
-            return 0
-        if cmd == "migrate":
-            out(do_migrate(ctx, args))
             return 0
         if cmd == "ingest-raw":
             out(ingest_raw_files(ctx.raw, ctx.db))

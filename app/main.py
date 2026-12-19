@@ -16,7 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -37,13 +37,11 @@ from app.config import MissingCredentialsError, get_settings
 from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
 from app.fabric_features import feature_axes, feature_labels
 from app.logging_setup import setup_logging
-from app.masters import load_masters
 from app.material_label import blend_labels
 from app.models.product import Product
 from app.origin import OTHER as ORIGIN_OTHER
 from app.origin import load_origins
 from app.palette import PaletteColor, listing_family_ids, palette
-from app.providers.yahoo import YahooShoppingProvider
 from app.silhouette import SILHOUETTES
 from app.storage.raw_store import RawStore
 from app.storage.repository import Repository, product_key
@@ -55,7 +53,6 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 PURGE_INTERVAL_SEC = 3600
 
 logger = logging.getLogger(__name__)
-_provider: YahooShoppingProvider | None = None
 _service: SearchService | None = None
 
 
@@ -76,8 +73,6 @@ async def lifespan(_: FastAPI):
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task
-    if _provider is not None:
-        _provider.close()
 
 
 app = FastAPI(title="fashion-search (Phase 0)", lifespan=lifespan)
@@ -141,19 +136,6 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-def get_provider() -> YahooShoppingProvider:
-    global _provider
-    if _provider is None:
-        s = get_settings()
-        _provider = YahooShoppingProvider(
-            s.require_yahoo_client_id(),
-            timeout=s.yahoo_timeout_sec,
-            min_interval=s.yahoo_min_interval_sec,
-            max_retries=s.yahoo_max_retries,
-        )
-    return _provider
-
-
 def get_service() -> SearchService:
     global _service
     if _service is None:
@@ -165,13 +147,7 @@ def get_service() -> SearchService:
         ]
         repo = Repository(s.database_conninfo())
         repo.migrate()
-        _service = SearchService(
-            provider_factory=get_provider,
-            repo=repo,
-            raw=RawStore(s.raw_dir, secrets=secrets),
-            cache_ttl=timedelta(hours=s.cache_ttl_hours),
-            hit_filter=lambda hit: load_masters().keep_hit(hit),
-        )
+        _service = SearchService(repo=repo, raw=RawStore(s.raw_dir, secrets=secrets))
     return _service
 
 
@@ -290,7 +266,7 @@ def storage_stats() -> dict[str, object]:
         stats = get_service().repo.stats()
     except (psycopg.Error, MissingCredentialsError):
         raise HTTPException(503, "DBに接続できません") from None
-    return {**stats, "cache_ttl_hours": s.cache_ttl_hours, "retention_days": s.retention_days}
+    return {**stats, "retention_days": s.retention_days}
 
 
 class BrandOption(BaseModel):

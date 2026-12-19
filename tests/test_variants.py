@@ -260,9 +260,7 @@ def test_processor_uses_detail_inventories_and_colorme_stock_updates(db):
               "genreCategory": None, "seller": {"sellerId": "cm-test"}, "inStock": True,
               **_cm([_v("BLACK", "M", 1), _v("BLACK", "L", 0)])}  # fmt: skip
     cdb.upsert_raw("colorme", [raw_row_from_hit(cm_hit, T0)])
-    m = Masters(
-        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
-    )
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset({"toy"}))
     Processor(cdb, load_config(), masters=m).run()
     changed = {**cm_hit, **_cm([_v("BLACK", "M", 0), _v("BLACK", "L", 2)])}
     cdb.upsert_raw("colorme", [raw_row_from_hit(changed, T0 + timedelta(hours=1))])
@@ -348,7 +346,6 @@ def test_processor_reads_details_per_source_in_a_mixed_batch(db):
     m = Masters(
         brand_ids=MASTERS.brand_ids,
         brand_names=MASTERS.brand_names | {"toy"},
-        brand_only_sellers=MASTERS.brand_only_sellers,
     )
     Processor(cdb, make_cfg(), masters=m).run(batch=10)
     with db.connect() as conn:
@@ -589,9 +586,7 @@ def test_market_sync_keeps_goods_sizeless_and_stale_rows_are_not_marked_done(db)
     from collection.repository import CollectionRepository
 
     cdb = CollectionRepository(db)
-    m = Masters(
-        brand_ids=frozenset(), brand_names=frozenset({"toy"}), brand_only_sellers=frozenset()
-    )
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset({"toy"}))
     cm_hit = {"code": "7", "name": "TOY / LEATHER WALLET", "brand": {"name": "TOY"},
               "genreCategory": None, "seller": {"sellerId": "cm-test"}, "inStock": True,
               **_cm([_v("BLACK", "F", 1), _v("BROWN", "F", 0)])}  # fmt: skip

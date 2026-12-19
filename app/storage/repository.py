@@ -75,10 +75,6 @@ def _with_id(product: dict, source: str, sid: str) -> Product:
     return p
 
 
-class LegacyWriteDisabledError(RuntimeError):
-    """廃止した旧方式の書き込み（収集基盤 collection/ と二重に DB を書き換えないため）。"""
-
-
 @dataclass
 class SearchResult:
     total: int  # verdict で選んだ一覧の件数（grouped のときはグループ数）
@@ -390,14 +386,6 @@ def product_key(source: str, source_product_id: str) -> str:
     return f"{source}:{source_product_id}"
 
 
-def storage_id(p: Product) -> str | None:
-    if p.source_product_id:
-        return p.source_product_id
-    if p.product_url:
-        return "url_" + hashlib.sha256(p.product_url.encode("utf-8")).hexdigest()[:24]
-    return None  # 識別できない商品は保存しない
-
-
 # 件数の「特徴」の上限（素材の組み合わせ＋特徴の辞書の数より多く）
 FEATURE_FACET_LIMIT = 200
 
@@ -436,34 +424,10 @@ class Repository:
             tags.setdefault(name, []).append(tag)
         return tags
 
-    def ping(self) -> bool:
-        try:
-            with self.connect() as conn:
-                conn.execute("SELECT 1")
-            return True
-        except psycopg.Error:
-            return False
-
-    # ------------------------------------------------------------ 旧方式（廃止）
-    def save_search(self, **_: Any) -> None:
-        """廃止（2026-12-10）。products に raw_hit 付きで書く旧方式の保存。"""
-        raise LegacyWriteDisabledError(
-            "旧方式の保存は廃止しました。python -m collection collect（収集）/ ingest-raw を使う"
-        )
-
     def stats(self) -> dict[str, Any]:
         with self.connect() as conn:
-            req, oldest = conn.execute(
-                "SELECT count(*), min(fetched_at) FROM search_requests"
-            ).fetchone()
-            prod = conn.execute("SELECT count(*) FROM products").fetchone()[0]
-        return {"search_requests": req, "products": prod, "oldest_fetched_at": oldest}
-
-    def reclassify(self, *_: Any, **__: Any) -> int:
-        """廃止（2026-12-10）。raw_hit から作り直す旧方式の再加工。"""
-        raise LegacyWriteDisabledError(
-            "旧方式の再加工は廃止しました。python -m collection process --all を使う"
-        )
+            prod, oldest = conn.execute("SELECT count(*), min(fetched_at) FROM products").fetchone()
+        return {"products": prod, "oldest_fetched_at": oldest}
 
     # ------------------------------------------------------------ 期限切れ削除
 
@@ -561,14 +525,14 @@ class Repository:
                 extra += " OR own_category_ids && %s::text[]"
             where.append(
                 "(product->>'product_name' ILIKE %s OR brand ILIKE %s"  # noqa: S608  extra は固定の文字列
-                " OR master_brand ILIKE %s OR raw_hit->>'headLine' ILIKE %s"
-                # キャッチコピーは RAW から（移行後は raw_hit が空になる）
+                " OR master_brand ILIKE %s"
+                # キャッチコピーは RAW から
                 # （raw_products に source・source_product_id 列はないので、外側の商品を指す）
                 " OR EXISTS (SELECT 1 FROM raw_products r WHERE r.provider = source"
                 " AND r.product_id = source_product_id AND r.headline ILIKE %s)" + extra + ")"
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            args += [like, like, like, like, like]
+            args += [like, like, like, like]
             if brands_t:
                 args.append(brands_t)
             args += [x for x in (mats, fabs, cats) if x]
@@ -1166,13 +1130,6 @@ class Repository:
             ).fetchall()
         return dict(rows)
 
-    def brand_counts(self) -> dict[int, int]:
-        with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT brand_id, count(*) FROM products WHERE brand_id IS NOT NULL GROUP BY 1"
-            ).fetchall()
-        return {b: n for b, n in rows}
-
     def category_counts(self, gender: str | None = None) -> dict[str, int]:
         """独自カテゴリごとの掲載件数（同じ商品は1件）。gender は検索と同じ条件
         （ユニセックスと性別が分からない商品はどちらにも数える）。"""
@@ -1215,7 +1172,6 @@ class Repository:
             return conn.execute(sql, args).rowcount
 
         counts = {
-            "search_requests": run("DELETE FROM search_requests WHERE fetched_at < %s", cutoff),
             "raw_products": run("DELETE FROM raw_products WHERE last_seen_at < %s", cutoff),
             "products": run("DELETE FROM products WHERE fetched_at < %s", cutoff),
             "product_processing": run(
@@ -1230,21 +1186,6 @@ class Repository:
         counts["item_details"] = run(f"DELETE FROM item_details t WHERE {detail_gone}", cutoff)  # noqa: S608
         counts["product_sizes"] = run(f"DELETE FROM product_sizes t WHERE {detail_gone}", cutoff)  # noqa: S608
         counts["colorme_pages"] = run("DELETE FROM colorme_pages WHERE checked_at < %s", cutoff)
-        # 旧データ（raw_hit）: 取得から保持期限を過ぎたら空にする（加工済みの行が新しい取得で
-        # 残っていても、古い raw_hit を期限より長く持たない）。移行の clear-raw-hit とは別
-        counts["legacy_raw_hit"] = run(
-            "UPDATE products p SET raw_hit = NULL FROM legacy_migration m "
-            "WHERE m.source = p.source AND m.source_product_id = p.source_product_id "
-            "AND p.raw_hit IS NOT NULL AND m.legacy_fetched_at < %s",
-            cutoff,
-        )
-        run(
-            "DELETE FROM legacy_migration m WHERE NOT EXISTS (SELECT 1 FROM products p "
-            "WHERE p.source = m.source AND p.source_product_id = m.source_product_id)"
-        )
-        counts["migration_snapshots"] = run(
-            "DELETE FROM migration_snapshots WHERE created_at < %s", cutoff
-        )
         # 加工状態がなくなった商品の判断（人・LLM）も消す（商品に連動）
         counts["product_overrides"] = run(
             "DELETE FROM product_overrides o WHERE NOT EXISTS (SELECT 1 FROM product_processing s "

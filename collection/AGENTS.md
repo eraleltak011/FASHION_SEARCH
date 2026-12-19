@@ -9,9 +9,6 @@
 - 取れない情報は推測しない（unknown のまま）。サイズ別の在庫を推測しない。
 - 削除（`maintenance --apply --remove-unpublished`）は、件数と例をユーザーに見せて承認を得てから。
 - 保持（RAW・加工済みは自動で削除しない＝2026-12-11 ユーザー判断、判断記録180日）を変えるときはユーザーに確認する。
-- 旧データの移行（`migrate copy|verify-copy|baseline|clear-raw-hit --apply`）はユーザーの許可を得てから。
-  `clear-raw-hit --apply` は特に、`migrate verify` の結果と件数を見せてから。手順は README の「旧データからの移行」。
-  移行が途中のあいだ collect・process は終了コード 1（`migration_pending`）で止まる。
 - API の商品データを外部（クラウドの LLM を含む）に渡す範囲は `config/collection.yaml` の
   `review.share_input_types` だけ。広げるときはユーザーに確認する。
 

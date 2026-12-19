@@ -1030,7 +1030,7 @@ function route({ restore = null } = {}) {
 // ================================================================= 初期化
 async function loadOptions() {
   try {
-    const [data] = await Promise.all([getJSON("/api/options"), hiddenBrands.ready()]);
+    const data = await getJSON("/api/options");
     const hiddenNames = new Set(hiddenBrands.names());
     S.tagNames = data.groups || {};
     const all = data.brands.map((b) => ({ ...b, hidden: hiddenNames.has(b.name), tags: b.tags && b.tags.length ? b.tags : (b.group ? [b.group] : []) }));

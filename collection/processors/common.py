@@ -541,10 +541,6 @@ class Processor:
         limit: int | None = None,
         batch: int = 500,
     ) -> ProcessStats:
-        from collection.migration import MigrationError, gate_message, mark_write
-
-        if (msg := gate_message(self.db.repo)) is not None:
-            raise MigrationError(msg)
         stats = ProcessStats()
         after = ("", "")
         done = 0
@@ -560,8 +556,6 @@ class Processor:
             after = (rows[-1].provider, rows[-1].product_id)
         self._sync_market(stats)
         stats.touched = self.db.touch_seen()
-        if stats.processed or stats.failed or stats.market_synced or any(stats.touched.values()):
-            mark_write(self.db)
         return stats
 
     def _process_rows(self, rows: list[RawRow], stats: ProcessStats) -> None:

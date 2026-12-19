@@ -1,7 +1,6 @@
 """API を呼ばずに RAW を作る: 生JSONファイルの再取り込み。
 
 古い取得で新しい内容を上書きしない（raw_products は fetched_at の新しいほうを残す）。
-旧データ（products.raw_hit）の移行は collection/migration.py。
 """
 
 from __future__ import annotations

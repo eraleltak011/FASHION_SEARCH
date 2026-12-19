@@ -9,24 +9,16 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from app.providers.yahoo import ENDPOINT, YahooShoppingProvider
+from app.providers.yahoo import ENDPOINT
 from app.storage.raw_store import RawStore
-from app.storage.repository import LegacyWriteDisabledError, cache_key
+from app.storage.repository import cache_key
 from app.storage.service import SearchService
 from tests.conftest import DUMMY_CLIENT_ID
 
 
 @pytest.fixture
 def service(db, tmp_path):
-    provider = YahooShoppingProvider(DUMMY_CLIENT_ID, sleep=lambda s: None)
-    svc = SearchService(
-        provider_factory=lambda: provider,
-        repo=db,
-        raw=RawStore(tmp_path / "raw", secrets=[DUMMY_CLIENT_ID]),
-        cache_ttl=timedelta(hours=24),
-    )
-    yield svc
-    provider.close()
+    return SearchService(repo=db, raw=RawStore(tmp_path / "raw", secrets=[DUMMY_CLIENT_ID]))
 
 
 def seed(db, payload, at=None) -> int:
@@ -46,18 +38,6 @@ def test_cache_key_excludes_appid():
     with pytest.raises(ValueError):
         cache_key({"appid": "x", "query": "y"})
     assert cache_key({"a": "1", "b": "2"}) == cache_key({"b": "2", "a": "1"})
-
-
-def test_legacy_write_paths_are_disabled(service, tmp_path):
-    """旧方式（API → products に raw_hit 付きで保存・raw_hit から再加工）は呼べない。"""
-    with pytest.raises(LegacyWriteDisabledError, match="collection collect"):
-        service.search(object())
-    with pytest.raises(LegacyWriteDisabledError, match="ingest-raw"):
-        service.ingest_file(tmp_path / "x.json")
-    with pytest.raises(LegacyWriteDisabledError):
-        service.repo.save_search(provider="yahoo")
-    with pytest.raises(LegacyWriteDisabledError, match="process --all"):
-        service.repo.reclassify(lambda h: h)
 
 
 def test_purge_removes_expired_rows_and_files(service, ok_payload):
@@ -97,7 +77,7 @@ def test_purge_with_zero_retention_keeps_products(service, ok_payload):
 
 def test_purge_keeps_recent(service):
     counts = service.purge(retention_days=7)
-    assert {"search_requests", "products", "raw_products", "raw_files", "backups"} <= set(counts)
+    assert {"products", "raw_products", "raw_files", "backups"} <= set(counts)
     assert not any(counts.values())
 
 

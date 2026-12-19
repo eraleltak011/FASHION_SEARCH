@@ -123,7 +123,6 @@ def make_cfg(*shops: ShopPolicy, publish_unknown: bool = False) -> CollectionCon
 MASTERS = Masters(
     brand_ids=frozenset({9001}),
     brand_names=frozenset({"alpha"}),
-    brand_only_sellers=frozenset(),
     aliases=("ALPHA",),
 )
 
@@ -716,7 +715,7 @@ def test_add_brands_registers_only_flagged_yahoo_shops(db):
                "genreCategory": {"id": 1, "name": "ジャケット"}, "seller": {"sellerId": shop}}  # fmt: skip
         rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
     cdb.upsert_raw("yahoo", rows)
-    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset())
     try:
         assert register_brands(cdb, m, provider="yahoo", shops=["shop-new"]) == ["NEWBRAND"]
     finally:
@@ -736,7 +735,7 @@ def test_yahoo_brands_skip_prefix_rule(db):
                "genreCategory": {"id": 1, "name": "ジャケット"}, "seller": {"sellerId": "shop-z"}}  # fmt: skip
         rows.append(raw_row_from_hit(hit, datetime.now(UTC)))
     cdb.upsert_raw("yahoo", rows)
-    m = Masters(brand_ids=frozenset(), brand_names=frozenset(), brand_only_sellers=frozenset())
+    m = Masters(brand_ids=frozenset(), brand_names=frozenset())
     try:
         added = register_brands(cdb, m, provider="yahoo", shops=["shop-z"])
         assert sorted(added) == ["NORTH SIDE", "NORTH SIDE LAB"]
