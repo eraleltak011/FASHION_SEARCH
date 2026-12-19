@@ -17,13 +17,10 @@ from __future__ import annotations
 import gzip
 import logging
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-from psycopg.types.json import Jsonb
 
 from app.brand_master import hidden_keys
 from app.config_files import read_yaml
@@ -42,6 +39,7 @@ from collection.colorme.parser import (
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
+from collection.shop_common import run_parallel, save_sizes
 
 logger = logging.getLogger(__name__)
 PROVIDER = "colorme"
@@ -223,29 +221,7 @@ class ColormeStore:
                 )
                 if row is None:
                     continue
-                key = (PROVIDER, row["product_id"])
-                conn.execute(
-                    "DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key
-                )
-                for z in sizes:
-                    conn.execute(
-                        """
-                        INSERT INTO product_sizes (provider, product_id, sub_code, position,
-                            size_label, options, availability, quantity, fetched_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (provider, product_id, sub_code) DO NOTHING
-                        """,
-                        (
-                            *key,
-                            z["sub_code"],
-                            z["position"],
-                            z["size_label"],
-                            Jsonb(z["options"]),
-                            z["availability"],
-                            z["quantity"],
-                            row["fetched_at"],
-                        ),
-                    )
+                save_sizes(conn, PROVIDER, row["product_id"], sizes, row["fetched_at"])
 
 
 # ---------------------------------------------------------------------- 収集
@@ -516,5 +492,4 @@ def collect(
             limit, dry_run=dry_run
         )
 
-    with ThreadPoolExecutor(max_workers=min(cfg.max_parallel, max(1, len(shops)))) as ex:
-        return list(ex.map(one, shops))
+    return run_parallel(shops, cfg.max_parallel, one)

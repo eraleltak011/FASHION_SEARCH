@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import httpx
 
 from collection.colorme.parser import decode
-from collection.robots import STRICT_AGENTS, Robots
+from collection.shop_common import PoliteFetcher
 
 logger = logging.getLogger(__name__)
 RETRY_STATUS = (429, 500, 502, 503, 504)
@@ -33,7 +33,7 @@ class Response:
     text: str
 
 
-class ShopFetcher:
+class ShopFetcher(PoliteFetcher):
     def __init__(
         self,
         base_url: str,
@@ -46,28 +46,19 @@ class ShopFetcher:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.base = base_url.rstrip("/")
-        self.ua = user_agent
-        self.min_interval = max(1.0, min_interval)  # 1秒未満にはしない
+        super().__init__(
+            base_url,
+            user_agent=user_agent,
+            min_interval=min_interval,
+            client=client
+            or httpx.Client(
+                timeout=20.0, follow_redirects=True, headers={"User-Agent": user_agent}
+            ),
+            sleep=sleep,
+            clock=clock,
+        )
         self.retries = retries
         self.backoff = backoff
-        self._http = client or httpx.Client(
-            timeout=20.0, follow_redirects=True, headers={"User-Agent": user_agent}
-        )
-        self._sleep = sleep
-        self._clock = clock
-        self._last = -1e9
-        self._robots: Robots | None = None
-        self.requests = 0
-
-    def close(self) -> None:
-        self._http.close()
-
-    def _wait(self) -> None:
-        gap = self._clock() - self._last
-        if gap < self.min_interval:
-            self._sleep(self.min_interval - gap)
-        self._last = self._clock()
 
     def _get(self, url: str) -> httpx.Response:
         attempt = 0
@@ -93,18 +84,12 @@ class ShopFetcher:
         r = self._get(f"{self.base}/robots.txt")
         if r.status_code in (401, 403):
             raise BlockedError(f"robots.txt が {r.status_code}（全体を禁止とみなす）")
-        text = decode(r.content, r.headers.get("content-type")) if r.is_success else ""
-        self._robots = Robots(text)
-        delay = self._robots.max_delay((self.ua, *STRICT_AGENTS))
-        if delay:
-            self.min_interval = max(self.min_interval, delay)
+        self._use_robots(decode(r.content, r.headers.get("content-type")) if r.is_success else "")
 
     def allowed(self, url: str) -> bool:
         if "mode=srh" in url:
             return False
-        if self._robots is None:
-            return False
-        return self._robots.allows_all((self.ua, *STRICT_AGENTS), url)
+        return self._robots_allow(url)
 
     def get(self, path: str) -> Response:
         url = f"{self.base}{path}"

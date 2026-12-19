@@ -18,13 +18,10 @@ import gzip
 import json
 import logging
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
-from psycopg.types.json import Jsonb
 
 from app.brand_master import hidden_keys
 from app.category_master import CategoryMaster
@@ -34,6 +31,7 @@ from collection.colorme.collector import load_colorme_config
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
+from collection.shop_common import run_parallel, save_sizes
 from collection.shopify import parser
 from collection.shopify.convert import size_rows, to_hit
 from collection.shopify.fetcher import (
@@ -149,29 +147,7 @@ class ShopifyStore:
         self.db.upsert_raw(PROVIDER, [r for r, _ in rows])
         with self.db.connect() as conn, conn.transaction():
             for row, sizes in rows:
-                key = (PROVIDER, row["product_id"])
-                conn.execute(
-                    "DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key
-                )
-                for z in sizes:
-                    conn.execute(
-                        """
-                        INSERT INTO product_sizes (provider, product_id, sub_code, position,
-                            size_label, options, availability, quantity, fetched_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (provider, product_id, sub_code) DO NOTHING
-                        """,
-                        (
-                            *key,
-                            z["sub_code"],
-                            z["position"],
-                            z["size_label"],
-                            Jsonb(z["options"]),
-                            z["availability"],
-                            z["quantity"],
-                            row["fetched_at"],
-                        ),
-                    )
+                save_sizes(conn, PROVIDER, row["product_id"], sizes, row["fetched_at"])
 
 
 # ---------------------------------------------------------------------- 収集
@@ -499,8 +475,7 @@ def collect(
             limit, dry_run=dry_run, start_page=start_page
         )
 
-    with ThreadPoolExecutor(max_workers=min(cfg.max_parallel, max(1, len(shops)))) as ex:
-        return list(ex.map(one, shops))
+    return run_parallel(shops, cfg.max_parallel, one)
 
 
 def exit_code(results: list[ShopResult]) -> int:

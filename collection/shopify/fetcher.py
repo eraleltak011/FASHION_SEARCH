@@ -25,7 +25,8 @@ from typing import Any
 
 import httpx
 
-from collection.robots import STRICT_AGENTS, Robots
+from collection.robots import Robots
+from collection.shop_common import PoliteFetcher
 
 logger = logging.getLogger(__name__)
 SERVER_ERRORS = (500, 502, 503, 504)
@@ -68,7 +69,7 @@ def retry_after_sec(value: str | None, now: datetime | None = None) -> float | N
     return max(0.0, (when - (now or datetime.now(UTC))).total_seconds())
 
 
-class ShopifyFetcher:
+class ShopifyFetcher(PoliteFetcher):
     def __init__(
         self,
         base_url: str,
@@ -83,33 +84,24 @@ class ShopifyFetcher:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.base = base_url.rstrip("/")
-        self.ua = user_agent
-        self.min_interval = max(1.0, min_interval)  # 1秒未満にはしない
+        super().__init__(
+            base_url,
+            user_agent=user_agent,
+            min_interval=min_interval,
+            client=client
+            or httpx.Client(
+                timeout=30.0,
+                follow_redirects=True,
+                headers={"User-Agent": user_agent, "Accept": "application/json"},
+            ),
+            sleep=sleep,
+            clock=clock,
+        )
         self.retries = retries
         self.backoff = backoff
         self.rate_retries = rate_retries
         self.rate_wait = rate_wait
-        self._http = client or httpx.Client(
-            timeout=30.0,
-            follow_redirects=True,
-            headers={"User-Agent": user_agent, "Accept": "application/json"},
-        )
-        self._sleep = sleep
-        self._clock = clock
-        self._last = -1e9
-        self.robots: Robots | None = None
-        self.requests = 0
         self.rate_limited = 0  # 429 を受けた回数
-
-    def close(self) -> None:
-        self._http.close()
-
-    def _wait(self) -> None:
-        gap = self._clock() - self._last
-        if gap < self.min_interval:
-            self._sleep(self.min_interval - gap)
-        self._last = self._clock()
 
     def _get(self, url: str) -> httpx.Response:
         errors = 0
@@ -149,18 +141,10 @@ class ShopifyFetcher:
 
     def load_robots(self) -> Robots:
         r = self._get(f"{self.base}/robots.txt")
-        text = r.content.decode("utf-8", errors="replace") if r.is_success else ""
-        self.robots = Robots(text)
-        delay = self.robots.max_delay((self.ua, *STRICT_AGENTS))
-        if delay:
-            self.min_interval = max(self.min_interval, delay)
-        return self.robots
+        return self._use_robots(r.content.decode("utf-8", errors="replace") if r.is_success else "")
 
     def allowed(self, path: str) -> bool:
-        if self.robots is None:
-            return False
-        url = f"{self.base}{path}"
-        return self.robots.allows_all((self.ua, *STRICT_AGENTS), url)
+        return self._robots_allow(f"{self.base}{path}")
 
     def get_json(self, path: str) -> JsonResponse:
         if not self.allowed(path):
