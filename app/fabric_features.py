@@ -21,8 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from app.config_files import read_yaml
 from app.extraction import clean_text
 from app.models.product import Evidence, FabricFeature, SourceField
 
@@ -117,11 +116,11 @@ def _rule(r: dict[str, Any], **kw: Any) -> FeatureRule:
 def _load(
     fabric_path: Path = FEATURES_FILE, details_path: Path = DETAILS_FILE
 ) -> tuple[tuple[FeatureRule, ...], tuple[FeatureAxis, ...]]:
-    fabric = yaml.safe_load(Path(fabric_path).read_text(encoding="utf-8")) or {}
+    fabric = read_yaml(fabric_path)
     rules = [_rule(r) for r in fabric.get("features") or []]
     axes_doc: list[dict[str, Any]] = [FABRIC_AXIS]
     if Path(details_path).exists():
-        details = yaml.safe_load(Path(details_path).read_text(encoding="utf-8")) or {}
+        details = read_yaml(details_path)
         axes_doc += list(details.get("axes") or [])
         axis_cats = {a["id"]: a.get("categories") for a in axes_doc}
         for r in details.get("features") or []:

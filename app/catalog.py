@@ -12,7 +12,7 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
+from app.config_files import config_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 _SLUG_RE = re.compile(r"[^a-z0-9぀-ヿ一-鿿]+")
@@ -52,9 +52,9 @@ def _brand_master(sig: str) -> dict:
     return {"groups": groups(), "brands": brands}
 
 
-@lru_cache(maxsize=1)
 def shop_master() -> list[dict]:
-    doc = yaml.safe_load((ROOT / "config/shops.yaml").read_text(encoding="utf-8"))
+    """Yahoo! の店舗マスタ（config/shops.yaml の、ストアIDがある店）。"""
+    doc = config_yaml("shops.yaml")
     return [
         {
             "seller_id": s["yahoo_seller_id"],

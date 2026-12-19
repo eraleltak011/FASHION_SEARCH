@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
+from app.config_files import read_yaml
 
 COLOR_FILE = Path(__file__).resolve().parent.parent / "config" / "color_families.yaml"
 _KANA_OR_LETTER = r"゠-ヿA-Z"  # カタカナ（長音「ー」を含む）・英字
@@ -56,7 +56,7 @@ def _pattern(word: str, color_only: bool) -> re.Pattern[str]:
 
 @lru_cache(maxsize=4)
 def load_colors(path: Path = COLOR_FILE) -> ColorDict:
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    data = read_yaml(path)
     fams, entries = [], []
     for f in data["families"]:
         fams.append(Family(f["id"], f["name"], f["label"], f["swatch"]))

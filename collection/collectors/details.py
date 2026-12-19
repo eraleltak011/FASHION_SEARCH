@@ -25,6 +25,7 @@ from app.providers.base import (
     TransientError,
 )
 from app.providers.yahoo import ITEM_LOOKUP_MAX, YahooShoppingProvider
+from app.variants import to_int
 from collection.collectors.yahoo import StopCollection
 from collection.config import stable_hash
 from collection.repository import CollectionRepository
@@ -58,13 +59,6 @@ def _text(v: Any) -> str | None:
     return v.strip() if isinstance(v, str) and v.strip() else None
 
 
-def _int(v: Any) -> int | None:
-    try:
-        return int(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def inventory_rows(hit: dict[str, Any]) -> list[dict[str, Any]]:
     """Inventories → サイズ別の行。オプション名に「サイズ」を含むものを size_label にする。"""
     rows = []
@@ -84,7 +78,7 @@ def inventory_rows(hit: dict[str, Any]) -> list[dict[str, Any]]:
                 "size_label": size,
                 "options": options,
                 "availability": _text(inv.get("Availability")),
-                "quantity": _int(inv.get("Quantity")),
+                "quantity": to_int(inv.get("Quantity")),
             }
         )
     return rows

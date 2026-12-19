@@ -12,8 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from app.config_files import read_yaml
 from app.models.product import CategoryAssignment, Gender
 
 MASTER_FILE = Path(__file__).resolve().parent.parent / "config" / "category_master.yaml"
@@ -584,4 +583,4 @@ class CategoryMaster:
 
 @lru_cache
 def get_master(path: str = str(MASTER_FILE)) -> CategoryMaster:
-    return CategoryMaster(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    return CategoryMaster(read_yaml(path))

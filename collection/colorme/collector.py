@@ -23,10 +23,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
 from psycopg.types.json import Jsonb
 
 from app.brand_master import hidden_keys
+from app.config_files import read_yaml
 from app.masters import Masters, brand_key
 from collection.colorme.brands import RULES
 from collection.colorme.convert import size_rows, to_hit
@@ -86,7 +86,7 @@ class ColormeConfig:
 
 
 def load_colorme_config(config_dir: Path = CONFIG_DIR) -> ColormeConfig:
-    doc = yaml.safe_load((config_dir / "colorme_shops.yaml").read_text(encoding="utf-8")) or {}
+    doc = read_yaml(config_dir / "colorme_shops.yaml")
     st = doc.get("settings") or {}
     shops = []
     for s in doc.get("shops") or []:

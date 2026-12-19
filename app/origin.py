@@ -19,8 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from app.config_files import read_yaml
 from app.extraction import clean_text
 from app.models.product import Evidence, ExtractionStatus, Origin, SourceField
 
@@ -68,7 +67,7 @@ def _alt(words: list[str]) -> str:
 
 @lru_cache(maxsize=4)
 def load_origins(path: Path = ORIGIN_FILE) -> OriginDict:
-    d = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    d = read_yaml(path)
     countries, by_alias = [], {}
     for c in d["countries"]:
         countries.append(Country(id=c["id"], label=c["label"], facet=bool(c.get("facet"))))

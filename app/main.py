@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import psycopg
-import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.concurrency import run_in_threadpool
@@ -34,6 +33,7 @@ from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
 from app.colors import load_colors
 from app.config import MissingCredentialsError, get_settings
+from app.config_files import config_yaml
 from app.extraction import FABRIC_LABELS, MATERIAL_LABELS
 from app.fabric_features import feature_axes, feature_labels
 from app.logging_setup import setup_logging
@@ -351,7 +351,7 @@ def _shop_options(registered: list[dict], rows: list) -> list[ShopOption]:
 def options() -> Options:
     """画面の選択肢。APIで確認済みのブランドID・ストアIDだけを返す。"""
     brands_doc = {"brands": load_brands()}  # ブランドマスタ（DB。人の登録 ＋ 自動追加）
-    shops = yaml.safe_load((ROOT / "config/shops.yaml").read_text(encoding="utf-8"))["shops"]
+    shops = config_yaml("shops.yaml").get("shops") or []
     try:
         repo = get_service().repo
         counts = repo.master_brand_counts()  # 保存済みの商品がある（選択肢に出す）ブランド

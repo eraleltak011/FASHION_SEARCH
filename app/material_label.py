@@ -12,8 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from app.config_files import read_yaml
 from app.extraction import MATERIALS, part_kind
 from app.models.product import MaterialComponent, MaterialLabel
 
@@ -32,7 +31,7 @@ class LabelRule:
 
 @lru_cache(maxsize=4)
 def load_rules(path: Path = LABELS_FILE) -> tuple[LabelRule, ...]:
-    doc = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    doc = read_yaml(path)
     rules = []
     for r in doc.get("rules") or []:
         mats = frozenset(r["materials"])

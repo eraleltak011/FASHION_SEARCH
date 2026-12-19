@@ -233,7 +233,8 @@ def sort_sizes(sizes: Iterable[str]) -> list[str]:
     return sorted(dict.fromkeys(sizes), key=size_key)
 
 
-def _int(v: Any) -> int | None:
+def to_int(v: Any) -> int | None:
+    """数字にできなければ None（取得元の値は文字列・空・null が混ざる）。"""
     try:
         return int(v)
     except (TypeError, ValueError):
@@ -313,7 +314,7 @@ def colorme_variants(hit: dict[str, Any]) -> tuple[list[Variant], ExtractionStat
             size, colors = s, [m.group(1)]
         if size is None and not colors:
             continue  # 区切りの行（「-------」）・「NONE」など
-        stock = _int(v.get("stock_num"))
+        stock = to_int(v.get("stock_num"))
         in_stock = False if sold else (None if stock is None else stock > 0)
         rows.append(
             Variant(

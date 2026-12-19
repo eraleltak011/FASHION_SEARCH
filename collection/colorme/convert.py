@@ -18,17 +18,11 @@ import re
 from typing import Any
 
 from app.masters import Masters, is_wear_genre
+from app.variants import to_int
 from collection.colorme.brands import brand_for
 from collection.colorme.parser import ProductPage
 
 TAG_RE = re.compile(r"<[^>]+>")
-
-
-def _int(v: Any) -> int | None:
-    try:
-        return int(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def clean_name(name: Any) -> str | None:
@@ -41,13 +35,15 @@ def clean_name(name: Any) -> str | None:
 def in_stock(page: ProductPage) -> bool | None:
     d = page.data
     if page.inventory_control == "option":
-        stocks = [_int(v.get("stock_num")) for v in d.get("variants") or [] if isinstance(v, dict)]
+        stocks = [
+            to_int(v.get("stock_num")) for v in d.get("variants") or [] if isinstance(v, dict)
+        ]
         known = [s for s in stocks if s is not None]
         if not known:
             return None
         return any(s > 0 for s in known)
     if page.inventory_control == "product":
-        s = _int(d.get("stock_num"))
+        s = to_int(d.get("stock_num"))
         return None if s is None else s > 0
     return None
 
@@ -61,7 +57,7 @@ def size_rows(page: ProductPage) -> list[dict[str, Any]]:
         if not isinstance(v, dict) or v.get("id") is None:
             continue
         opts = {k: str(v[k]) for k in ("option1_value", "option2_value") if v.get(k)}
-        q = _int(v.get("stock_num"))
+        q = to_int(v.get("stock_num"))
         rows.append(
             {
                 "sub_code": str(v["id"]),
@@ -91,7 +87,7 @@ def to_hit(
     brand = brand_for(brand_rules, name, category_name, masters)
     genre = None
     if category_name and is_wear_genre([category_name]):
-        genre = {"id": _int((d.get("category") or {}).get("id_big")), "name": category_name}
+        genre = {"id": to_int((d.get("category") or {}).get("id_big")), "name": category_name}
     return {
         "code": page.pid,
         "name": name,
@@ -100,7 +96,7 @@ def to_hit(
         "url": f"{base_url.rstrip('/')}/?pid={page.pid}",
         "condition": condition,
         "inStock": in_stock(page),
-        "price": _int(d.get("sales_price_including_tax")),
+        "price": to_int(d.get("sales_price_including_tax")),
         "exImage": {"url": page.image_url} if page.image_url else None,
         "genreCategory": genre,
         "parentGenreCategories": [],

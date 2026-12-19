@@ -19,12 +19,12 @@ import hashlib
 import logging
 import time
 from datetime import UTC, date, datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from app.config_files import read_yaml
 from app.masters import brand_key
 
 logger = logging.getLogger(__name__)
@@ -57,13 +57,8 @@ _cache: dict[str, Any] = {"at": -1e9, "rows": None}
 
 
 # ------------------------------------------------------------ YAML（テスト・取り込み用）
-@lru_cache(maxsize=8)
-def _yaml(path: str, mtime: float) -> dict[str, Any]:
-    return yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
-
-
 def _read_yaml(path: Path) -> dict[str, Any]:
-    return _yaml(str(path), path.stat().st_mtime) if path.exists() else {}
+    return read_yaml(path, missing_ok=True)
 
 
 def groups(config_dir: Path = CONFIG) -> dict[str, str]:

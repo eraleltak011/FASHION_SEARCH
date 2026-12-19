@@ -18,10 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from app.brand_master import load_brands
 from app.categories import CategoryNode, load_categories
+from app.config_files import read_yaml
 from app.masters import NO_BRAND, NameMatcher, brand_key
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -255,8 +254,8 @@ def _walk(nodes: list[CategoryNode], children: dict[int, tuple[int, ...]], names
 
 
 def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
-    doc = yaml.safe_load((config_dir / "collection.yaml").read_text(encoding="utf-8")) or {}
-    shops_doc = yaml.safe_load((config_dir / "shops.yaml").read_text(encoding="utf-8")) or {}
+    doc = read_yaml(config_dir / "collection.yaml")
+    shops_doc = read_yaml(config_dir / "shops.yaml")
     # 店ごとのブランドの指定（include・exclude・request）があるときだけマスタ（DB）を読む
     named = any(
         (s.get("collection") or {}).keys() & {"include_brands", "exclude_brands", "request_brands"}

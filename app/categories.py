@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
+from app.config_files import read_yaml
 
 CATEGORIES_FILE = Path(__file__).resolve().parent.parent / "config" / "yahoo_categories.yaml"
 
@@ -56,7 +56,7 @@ def parse_category_json(data: dict[str, Any]) -> tuple[dict[str, Any], list[dict
 def load_categories(path: Path = CATEGORIES_FILE) -> list[CategoryNode]:
     if not path.exists():
         return []
-    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    doc = read_yaml(path)
 
     def build(d: dict[str, Any]) -> CategoryNode:
         return CategoryNode(

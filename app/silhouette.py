@@ -16,8 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from app.config_files import read_yaml
 from app.models.product import Measurement, Silhouette
 
 SILHOUETTE_FILE = Path(__file__).resolve().parent.parent / "config" / "silhouette.yaml"
@@ -44,7 +43,7 @@ def _norm(text: str | None) -> str:
 
 @lru_cache(maxsize=4)
 def load_rules(path: Path = SILHOUETTE_FILE) -> SilhouetteRules:
-    d = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    d = read_yaml(path)
     m, t = d["measured"], d["thigh"]
     words = d.get("name_keywords") or {}
     kws = tuple((k, tuple(_norm(str(w)) for w in v or ())) for k, v in words.items())

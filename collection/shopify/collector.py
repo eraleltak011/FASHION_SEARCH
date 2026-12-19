@@ -24,11 +24,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
 from psycopg.types.json import Jsonb
 
 from app.brand_master import hidden_keys
 from app.category_master import CategoryMaster
+from app.config_files import read_yaml
 from app.masters import Masters, brand_key
 from collection.colorme.collector import load_colorme_config
 from collection.config import CONFIG_DIR, ConfigError
@@ -85,7 +85,7 @@ class ShopifyConfig:
 
 
 def load_shopify_config(config_dir: Path = CONFIG_DIR) -> ShopifyConfig:
-    doc = yaml.safe_load((config_dir / "shopify_shops.yaml").read_text(encoding="utf-8")) or {}
+    doc = read_yaml(config_dir / "shopify_shops.yaml")
     st = doc.get("settings") or {}
     shops = []
     for s in doc.get("shops") or []:

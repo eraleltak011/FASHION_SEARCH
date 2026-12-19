@@ -96,12 +96,10 @@ ORDER BY r.provider, count(*) DESC
 
 def _config_shops() -> tuple[dict[str, dict], dict[str, dict]]:
     """設定の店: (カラーミー {id: 設定}, Yahoo! の店舗マスタ {seller_id: 設定})。"""
-    import yaml
+    from app.config_files import config_yaml
 
-    from app.brand_master import CONFIG
-
-    cm = yaml.safe_load((CONFIG / "colorme_shops.yaml").read_text(encoding="utf-8")) or {}
-    yh = yaml.safe_load((CONFIG / "shops.yaml").read_text(encoding="utf-8")) or {}
+    cm = config_yaml("colorme_shops.yaml")
+    yh = config_yaml("shops.yaml")
     return (
         {s["id"]: s for s in cm.get("shops") or [] if s.get("id")},
         {s["yahoo_seller_id"]: s for s in yh.get("shops") or [] if s.get("yahoo_seller_id")},
@@ -110,14 +108,9 @@ def _config_shops() -> tuple[dict[str, dict], dict[str, dict]]:
 
 def _shopify_shops() -> dict[str, dict]:
     """設定の Shopify の店 {id: 設定}（config/shopify_shops.yaml。なければ空）。"""
-    import yaml
+    from app.config_files import config_yaml
 
-    from app.brand_master import CONFIG
-
-    path = CONFIG / "shopify_shops.yaml"
-    if not path.exists():
-        return {}
-    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    doc = config_yaml("shopify_shops.yaml", missing_ok=True)
     return {s["id"]: s for s in doc.get("shops") or [] if s.get("id")}
 
 
