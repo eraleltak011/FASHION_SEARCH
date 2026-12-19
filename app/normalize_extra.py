@@ -19,9 +19,9 @@ CONFIG = Path(__file__).resolve().parent.parent / "config"
 
 def brand_resolver() -> BrandResolver:
     """brands.yaml ＋ 自動で追加したブランド。中身が変わったら作り直す。"""
-    from app.brand_master import signature
+    from app.brand_master import cache_key
 
-    return _brand_resolver(signature())
+    return _brand_resolver(cache_key())
 
 
 @lru_cache(maxsize=2)

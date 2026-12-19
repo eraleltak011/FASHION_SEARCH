@@ -208,6 +208,14 @@ def name_index() -> dict[str, str]:
     return _alias_cache["index"]
 
 
+def cache_key() -> str:
+    """ブランドマスタの中身が変わったか（画面の読み直し用。加工ルールの版には使わない）。
+
+    自動追加と不要ブランド（DB）の両方を見る。キャッシュ（catalog・normalize_extra）の鍵に使う。
+    """
+    return f"{signature()}:{hash(hidden_keys())}"
+
+
 def signature() -> str:
     """自動追加の中身（加工ルールのバージョンに入れる。増えたら加工し直す）。"""
     # gender は判定に使っていないので入れない（変えても加工し直さない）

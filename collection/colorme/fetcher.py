@@ -1,6 +1,7 @@
 """カラーミーの店舗ページの取得（1店舗 = 1つのクライアント。店舗の中は直列）。
 
-- robots.txt に従う。自分の User-Agent に加えて、ClaudeBot 向けの規則も守る（より厳しい方）
+- robots.txt に従う（collection/robots.py。`*`・`$` を解釈し、Crawl-delay があればその秒数あける）。
+  自分の User-Agent に加えて、ClaudeBot 向けの規則も守る（より厳しい方）
 - ショップ内検索（?mode=srh）は使わない（多くの店で AI 系クローラーに禁止されている）
 - 同じ店舗へは min_interval 秒以上あける（2026-12-10 ユーザー判断: 1秒。店舗ごとに並列）
 - 429・503 は待ってやり直し、続いたら店舗の収集を止める（BlockedError）
@@ -10,16 +11,15 @@ from __future__ import annotations
 
 import logging
 import time
-import urllib.robotparser
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx
 
 from collection.colorme.parser import decode
+from collection.robots import STRICT_AGENTS, Robots
 
 logger = logging.getLogger(__name__)
-STRICT_AGENTS = ("ClaudeBot",)
 RETRY_STATUS = (429, 500, 502, 503, 504)
 
 
@@ -57,7 +57,7 @@ class ShopFetcher:
         self._sleep = sleep
         self._clock = clock
         self._last = -1e9
-        self._robots: urllib.robotparser.RobotFileParser | None = None
+        self._robots: Robots | None = None
         self.requests = 0
 
     def close(self) -> None:
@@ -91,19 +91,20 @@ class ShopFetcher:
 
     def load_robots(self) -> None:
         r = self._get(f"{self.base}/robots.txt")
-        rp = urllib.robotparser.RobotFileParser()
         if r.status_code in (401, 403):
             raise BlockedError(f"robots.txt が {r.status_code}（全体を禁止とみなす）")
         text = decode(r.content, r.headers.get("content-type")) if r.is_success else ""
-        rp.parse(text.splitlines())
-        self._robots = rp
+        self._robots = Robots(text)
+        delay = self._robots.max_delay((self.ua, *STRICT_AGENTS))
+        if delay:
+            self.min_interval = max(self.min_interval, delay)
 
     def allowed(self, url: str) -> bool:
         if "mode=srh" in url:
             return False
         if self._robots is None:
             return False
-        return all(self._robots.can_fetch(a, url) for a in (self.ua, *STRICT_AGENTS))
+        return self._robots.allows_all((self.ua, *STRICT_AGENTS), url)
 
     def get(self, path: str) -> Response:
         url = f"{self.base}{path}"

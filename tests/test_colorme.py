@@ -134,6 +134,20 @@ def test_robots_blocks_srh_and_full_disallow():
 
 
 @respx.mock
+def test_robots_wildcards_and_crawl_delay():
+    """robots.txt の `*`・`$` と Crawl-delay（collection/robots.py。Shopify と同じ判定）。"""
+    text = "User-agent: *\nDisallow: /*?mode=cart\nDisallow: /*.php$\nCrawl-delay: 5\n"
+    respx.get(f"{BASE}/robots.txt").mock(return_value=httpx.Response(200, text=text))
+    f = fetcher()
+    f.load_robots()
+    assert not f.allowed(f"{BASE}/shop/?mode=cart&x=1")
+    assert not f.allowed(f"{BASE}/a/b.php")
+    assert f.allowed(f"{BASE}/a/b.php?x=1")  # $ は末尾だけ
+    assert f.allowed(f"{BASE}/?pid=1")
+    assert f.min_interval == 5.0
+
+
+@respx.mock
 def test_retry_then_block_on_429():
     respx.get(f"{BASE}/robots.txt").mock(return_value=httpx.Response(200, text=ROBOTS))
     route = respx.get(f"{BASE}/sitemap.xml").mock(return_value=httpx.Response(429))

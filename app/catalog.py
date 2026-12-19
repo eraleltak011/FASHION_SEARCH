@@ -25,10 +25,9 @@ def brand_slug(name: str) -> str:
 
 def brand_master() -> dict:
     """brands.yaml ＋ 自動で追加したブランド（auto: True）。"""
-    from app.brand_master import hidden_keys, signature
+    from app.brand_master import cache_key
 
-    # 不要ブランド（DB。デバッグ画面で登録・解除）が変わったら読み直す
-    return _brand_master(f"{signature()}:{hash(hidden_keys())}")
+    return _brand_master(cache_key())
 
 
 @lru_cache(maxsize=2)
