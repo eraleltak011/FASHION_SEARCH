@@ -56,6 +56,8 @@ services:
       POSTGRES_HOST: db
       YAHOO_MIN_INTERVAL_SEC: "3"
       COLLECT_AT_UTC: "19"
+    healthcheck:
+      disable: true   # イメージの healthcheck は Web 用（ここではサーバーを立てない）
     # ポートは公開しない
     volumes:
       - ./app:/app/app:ro
