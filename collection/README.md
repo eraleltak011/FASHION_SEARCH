@@ -43,6 +43,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 | `brands export\|list [--q 語]\|set NAME […]` | ブランドマスタ（DB の brands）の書き出し・検索・登録 | 呼ばない |
 | `probe-page-size --shop ID --sizes 50,100` | 1回の取得件数の検証（1サイズ1リクエスト） | 呼ぶ |
 | `colorme-probe --url URL [--pages N]` / `shopify-probe --url URL` | 店を足す前の下調べ（DB は使わない） | 店舗ページ |
+| `shop-probe --url URL [--pages N]` | カラーミーか Shopify かを見分けて下調べし、設定の1行の案を出す（DB は使わない） | 店舗ページ |
 
 終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。`resume`） / 3 別のプロセスが実行中 / 4 認証エラー /
 5 止まった店がある（`colorme`・`shopify`。robots.txt で止めた・失敗した。`failed_shops` に店と理由。ほかの店は取れている）

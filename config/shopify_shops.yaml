@@ -26,3 +26,9 @@ shops:
   - {id: sp-maiden, name: MAIDEN, url: "https://store-maiden.com/", condition: new,
      brand_ignore: ["USED&VINTAGE", "UNION MAGAZINE", "SPERRY TOPSIDER × COLBO"],
      used_vendors: ["USED&VINTAGE"], tax_excluded: true}
+  # C.E.L.STORE（2026-12-19 shop-probe）: カラーミー（celstore.shop-pro.jp）から移転。robots.txt は
+  #   /products.json を許可・Crawl-delay なし。vendor はブランド名（30種類。THRIFTY LOOK・TOWNCRAFT・
+  #   68&BROTHERS など）。product_type が服の種類（トップス・アウター・パンツ）。説明文に寸法・素材あり。
+  #   1ページ目で250件（2ページ目以降もある）。値引き（compare_at_price）28件
+  #   全件の収集はユーザーの許可を得てから（collection-policy.md）→ それまで enabled: false
+  - {id: sp-celstore, name: C.E.L.STORE, url: "https://www.celstore.jp/", condition: new, enabled: false}

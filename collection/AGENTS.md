@@ -27,11 +27,12 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 
 ## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
 ```bash
+docker compose run --rm app python -m collection shop-probe --url https://xxx/   # カラーミーか Shopify かを見分けて下調べ・設定の1行の案（DB なし）
 docker compose run --rm app python -m collection colorme-probe --url https://xxx/ --pages 3  # 店を足す前の下調べ（DB なし）
 docker compose run --rm app python -m collection colorme --dry-run --shop cm-troupe  # 一覧だけ見て件数
 docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fresno   # 取得 → 加工 → 重複まとめ
 ```
-- 店を足すとき: まず `colorme-probe` で一覧の取り方・在庫切れの印・説明文の枠・ブランドの読み方の候補を見る
+- 店を足すとき: まず `shop-probe`（または `colorme-probe`）で一覧の取り方・在庫切れの印・説明文の枠・ブランドの読み方の候補を見る
   （手順は `.claude/skills/add-colorme-shop/SKILL.md`）
 - 店舗: `config/colorme_shops.yaml`（`enabled: false` で止める。RADICAL は AI 系クローラーを拒否しているので取らない）
 - 流れ: robots.txt → トップの大カテゴリ → カテゴリ一覧（`sort=n`。在庫切れの表示を読む）＋ RSS →
@@ -56,6 +57,7 @@ docker compose run --rm app python -m collection shopify-probe --url https://xxx
 docker compose run --rm app python -m collection shopify --dry-run --shop sp-maiden   # 一覧だけ見て件数（DB に書かない）
 docker compose run --rm app python -m collection shopify --shop sp-maiden --limit 20  # 少しだけ取る → 加工 → 重複まとめ
 ```
+- 店を足すとき: `shop-probe` → `.claude/skills/add-shopify-shop/SKILL.md` の手順。
 - 店舗: `config/shopify_shops.yaml`。取るのは公開の `/products.json?limit=250&page=N` だけ（HTML は読まない）。
   空のページで終わり。robots.txt（ワイルドカード・Crawl-delay・ClaudeBot 向けの規則）に従う
 - 頻度: 同じ店へ1秒以上（今の設定は3秒。MAIDEN で 429 が続いたため）、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、

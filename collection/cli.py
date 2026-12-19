@@ -28,6 +28,8 @@
                             上限10。DB は使わず、収集中でも実行できる）
   shopify-probe --url URL   Shopify の店を足す前の下調べ（robots.txt と products.json の1ページ目
                             だけ。JSON が取れるか・vendor・tags・在庫。DB は使わない）
+  shop-probe --url URL [--pages N]  URL だけで、カラーミーか Shopify かを見分けて上の下調べをし、
+                            設定ファイルに足す1行の案を出す（設定は書き換えない。DB は使わない）
 
 終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。resume で再開） /
            3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止） /
@@ -177,6 +179,9 @@ def _parser() -> argparse.ArgumentParser:
     cp.add_argument("--pages", type=int, default=3)
     sp = sub.add_parser("shopify-probe")
     sp.add_argument("--url", required=True)
+    shp = sub.add_parser("shop-probe")
+    shp.add_argument("--url", required=True)
+    shp.add_argument("--pages", type=int, default=3)
     pp = sub.add_parser("probe-page-size")
     pp.add_argument("--shop", required=True)
     pp.add_argument("--sizes", default="50,100")
@@ -587,6 +592,24 @@ def shopify_probe(url: str) -> int:
     return {"rate_limited": 2, "forbidden": 4}.get(res.get("error") or res.get("robots"), 0)
 
 
+def shop_probe(url: str, pages: int) -> int:
+    """URL からカラーミーか Shopify かを見分けて下調べし、設定の1行の案を出す（DB なし）。"""
+    from collection.shop_probe import probe_url
+
+    if not url.startswith("https://"):
+        out({"error": "input", "message": "--url は https:// で始まる店のURL"})
+        return 1
+    try:
+        ua = load_colorme_config().user_agent
+    except ConfigError as e:
+        out({"error": "config", "message": str(e)})
+        return 1
+    res = probe_url(url, user_agent=ua, pages=pages)
+    out(res)
+    err = (res.get("probe") or {}).get("error") or res.get("robots")
+    return {"rate_limited": 2, "forbidden": 4, "error": 5}.get(err, 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
@@ -596,6 +619,8 @@ def main(argv: list[str] | None = None) -> int:
         return colorme_probe(args.url, args.pages)
     if args.cmd == "shopify-probe":  # DB を開かない
         return shopify_probe(args.url)
+    if args.cmd == "shop-probe":  # DB を開かない
+        return shop_probe(args.url, args.pages)
     try:
         ctx = open_context()
     except ConfigError as e:

@@ -30,7 +30,9 @@ shops:
   - {id: cm-imazine, name: "IMA:ZINE", url: "https://imazine.online/", condition: new}
   - {id: cm-violastella, name: VIOLA STELLA, url: "https://violastella.shop-pro.jp/", condition: new}
   - {id: cm-revolution, name: Revolution, url: "https://revolution02.shop-pro.jp/", condition: new}
-  - {id: cm-celstore, name: C.E.L.STORE, url: "https://celstore.shop-pro.jp/", condition: new}
+  # C.E.L.STORE: 2026-12-19 に見たら shop-pro.jp は移転の案内だけ（www.celstore.jp の Shopify に移った）。
+  #   一度も取れていなかった。Shopify の店として config/shopify_shops.yaml の sp-celstore に移す
+  - {id: cm-celstore, name: C.E.L.STORE, url: "https://celstore.shop-pro.jp/", condition: new, enabled: false}
   - {id: cm-indigo, name: INDIGO, url: "https://indigo1998.shop-pro.jp/", condition: new}
   - {id: cm-address, name: ADDRESS, url: "https://address-jp.shop-pro.jp/", condition: new}
   - {id: cm-encinitas, name: Encinitas, url: "https://encinitas.shop-pro.jp/", condition: new}

@@ -12,6 +12,8 @@ description: カラーミーショップの店舗を新しく収集対象に足�
 robots.txt に従う（ClaudeBot 向けの規則も）・`?mode=srh` は使わない。収集・加工は排他（同時に1つ）。
 
 ## 1. 店を特定する（外部アクセス少し）
+- まず `python -m collection shop-probe --url URL` で、カラーミーか Shopify かを見分ける（Shopify なら
+  `/add-shopify-shop`、どちらでもなければ `links` に移転先が出ることがある）。
 - ユーザーから URL がなければ、検索で「店名 + 公式 / オンラインストア」。shop-pro.jp のサブドメインを推測するときは、
   トップの `<title>` が「お探しのページは見つかりませんでした」なら存在しない。独自ドメインの店も多い
   （例: chantilly-2f.com、jimscity.com）。HTML に `shop-pro` / `Colorme` が出ればカラーミー。
