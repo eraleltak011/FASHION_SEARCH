@@ -109,7 +109,11 @@ app/
     登録すると掲載中の商品をすぐ外し（`publish_reason = hidden_brand`。商品データは消さない）、グループの件数を数え直す。
     これからの収集では、Yahoo!・Shopify は保存せず（Yahoo! の除外理由 `brand_unwanted`）、カラーミーは保存済みの商品を取り直さない（新しい商品はブランドが分からないので一度だけ取る）。
     解除すると非掲載（hidden_brand）の商品を再加工の対象に戻し、次の `python -m collection process` で画面に戻る。
-    書き込みはこのページの登録・解除だけ（`DEBUG_PAGES=true` のときだけ使える）
+    デバッグ画面の書き込みは、このページの登録・解除と、ブランドの候補からのマスタへの追加だけ（`DEBUG_PAGES=true` のときだけ使える）
+  - ブランドの候補（`/debug/brand-candidates`。2026-12-19）: ブランドの欄が空で載らない商品（not_master_brand）の
+    商品名の先頭から、ブランド名らしい書き方（【名前/読み】・名前(読み)・名前 読み・名前 / …）を拾って多い順に並べる
+    （`app/brand_candidates.py`。同じ名前が2点以上）。名前・別名を直して「マスタに足す」（origin = manual・source = screen）か、
+    「ブランドではない」（不要ブランドの not_brand）にする。CLI は `python -m collection brands candidates`（商品名は出さない）
   - 採寸がない商品（`/debug/no-measurements`）: 掲載中で実寸を扱う商品（not_applicable 以外）のうち実寸が読めていないもの。在庫・取得元（カラーミー／Yahoo!）・状態・カテゴリ・ショップで絞れる。「ショップごとにまとめて表示」で、一覧の上にショップ別の集計（件数・状態別・在庫あり）を出し、件数の多いショップから見出しをはさんで並べる（見出しで折りたたみ）
 - DB を読むだけ（外部のサイト・API は呼ばない）
 

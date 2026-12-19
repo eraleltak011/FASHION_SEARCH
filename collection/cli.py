@@ -22,7 +22,7 @@
   status                    状況
   maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
   ingest-raw                data/raw の生JSONを RAW に取り込み直す
-  brands export|set NAME [...]|list [--q 語]
+  brands export|set NAME [...]|list [--q 語]|candidates [--limit N]
                             ブランドマスタ（DB の brands）の書き出し・登録・検索
                             （collection/brand_admin.py）
   probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
@@ -174,6 +174,8 @@ def _parser() -> argparse.ArgumentParser:
     bs.add_parser("export")
     bl = bs.add_parser("list")
     bl.add_argument("--q")
+    bc = bs.add_parser("candidates")
+    bc.add_argument("--limit", type=int, default=50)
     bset = bs.add_parser("set")
     bset.add_argument("name")
     bset.add_argument("--aliases", help="カンマ区切り（正式名を含めてよい）")
@@ -727,6 +729,8 @@ def do_brands(ctx: Context, args: argparse.Namespace) -> Any:
         return brand_admin.export(ctx.repo)
     if args.brands_cmd == "list":
         return brand_admin.search(args.q)
+    if args.brands_cmd == "candidates":
+        return brand_admin.candidates(ctx.db, args.limit)
     return brand_admin.set_brand(
         ctx.repo,
         args.name,

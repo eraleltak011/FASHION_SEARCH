@@ -228,6 +228,7 @@ def api_site() -> SiteConfig:
 @app.get("/debug/no-measurements", include_in_schema=False, dependencies=[Depends(require_debug)])
 @app.get("/debug/groups", include_in_schema=False, dependencies=[Depends(require_debug)])
 @app.get("/debug/brands", include_in_schema=False, dependencies=[Depends(require_debug)])
+@app.get("/debug/brand-candidates", include_in_schema=False, dependencies=[Depends(require_debug)])
 def page_debug() -> FileResponse:
     return _page("page.html")
 

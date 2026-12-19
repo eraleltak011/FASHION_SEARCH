@@ -286,6 +286,7 @@ dialog::backdrop { background: var(--c-overlay); }
 .debug-table tbody tr:hover td { background: color-mix(in srgb, var(--c-accent) 10%, transparent); }
 .debug-thumb { width: 56px; height: 56px; object-fit: cover; background: #fff; }
 .debug-ok { color: #3fa36b; } .debug-ng { color: #e0603a; } .debug-mute { color: var(--c-muted); }
+.debug-done td { opacity: .55; }
 /* デバッグのトップ（管理用のページの一覧） */
 .debug-menu { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .debug-menu a { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--c-line); border-radius: 10px; text-decoration: none; color: var(--c-ink); background: var(--c-raise); }

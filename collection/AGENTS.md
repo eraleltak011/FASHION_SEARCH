@@ -144,6 +144,8 @@ python -m collection reindex                            # 検索用の列・行�
 ### ブランドマスタ（2026-12-19 ユーザー判断: DB の `brands` に一本化）
 - 人の登録（origin = manual。以前の `config/brands.yaml`）・自動追加（auto。以前の `brand_additions`）・
   不要の印だけの名前（name_only）を1つの表に持つ。不要は `unwanted` 列（以前の `unwanted_brands`・`config/hidden_brands.yaml`）
+- 載っていない商品の商品名から拾ったブランドの候補: `python -m collection brands candidates`（名前・読み・件数・店。
+  例の商品名はデバッグ画面 `/debug/brand-candidates` で見て、そこから足せる）。足したら `process` → `group`
 - 足す・直す: `python -m collection brands set 名前 [--aliases A,B] [--group タグ] [--priority top|pick|normal]
   [--yahoo-id N] [--gender men|women|unisex] [--feature 文] [--note 文]`。探す: `brands list --q 語`。
   Yahoo! のブランドIDは API のレスポンスで確かめたものだけ（推測しない）。分類の名前は `config/brand_groups.yaml`

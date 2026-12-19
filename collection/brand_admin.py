@@ -53,3 +53,25 @@ def search(q: str | None) -> list[dict[str, Any]]:
         for r in brand_master.rows()
         if not key or any(key in brand_key(a) for a in [r["name"], *(r["aliases"] or [])])
     ][:200]
+
+
+def candidates(db: Any, limit: int = 50) -> dict[str, Any]:
+    """ブランドが空で載らない商品の商品名から拾ったブランドの候補（app/brand_candidates.py）。
+
+    出すのは名前・読み・件数・店だけ（商品名は出さない。例は /debug/brand-candidates で見る）。
+    """
+    from app.brand_candidates import SOURCE_SQL, known_keys
+    from app.brand_candidates import candidates as find
+
+    with db.connect() as conn:
+        names = conn.execute(SOURCE_SQL).fetchall()
+    known = known_keys(brand_master.rows())
+    found = find(names, known)
+    keep = ("name", "aliases", "items", "shops", "shop_count", "pattern")
+    return {
+        "candidates": len(found),
+        "items": sum(c["items"] for c in found),
+        "top": [{k: c[k] for k in keep} for c in found[:limit]],
+        "next": "確かめて brands set 名前 --aliases 読み で足す"
+        "（または /debug/brand-candidates）→ process → group",
+    }

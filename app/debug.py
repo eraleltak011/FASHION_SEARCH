@@ -758,3 +758,97 @@ def debug_remove_unwanted_brand(name: str) -> dict[str, bool]:
         raise HTTPException(404, "登録されていません")
     _after_change()
     return {"ok": True}
+
+
+# ================================================================= ブランドの候補
+# 2026-12-19: ブランドが空で載らない商品（not_master_brand）の商品名から、
+# ブランド名らしい書き方を拾う
+# （app/brand_candidates.py）。人が確かめて、マスタに足すか「ブランドではない」にする
+class BrandCandidate(BaseModel):
+    name: str
+    aliases: list[str]  # 読み（カナ）の候補
+    items: int  # 載っていない商品の数
+    shops: list[str]  # 多い順に4店まで
+    shop_count: int
+    pattern: str  # bracket / paren / kana / slash
+    examples: list[str]  # 商品名の例（3件まで）
+
+
+class BrandCandidates(BaseModel):
+    total: int
+    items_total: int  # 候補に当たる商品の数（全候補）
+    page: int
+    pages: int
+    items: list[BrandCandidate]
+
+
+def _known_brand_keys() -> set[str]:
+    from app.brand_candidates import known_keys
+    from app.brand_master import rows
+
+    return known_keys(rows())
+
+
+@router.get("/brand-candidates", response_model=BrandCandidates)
+def debug_brand_candidates(
+    q: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1, le=1000),
+) -> BrandCandidates:
+    """載っていない商品（ブランドが空）の商品名から拾ったブランドの候補。商品の多い順。"""
+    from app.brand_candidates import SOURCE_SQL, candidates
+    from app.masters import brand_key
+
+    names = _rows(SOURCE_SQL)
+    found = candidates(names, _known_brand_keys())
+    if q and (key := brand_key(q)):
+        found = [c for c in found if any(key in brand_key(a) for a in [c["name"], *c["aliases"]])]
+    pages = max(1, -(-len(found) // PAGE_SIZE))
+    page = min(page, pages)
+    return BrandCandidates(
+        total=len(found),
+        items_total=sum(c["items"] for c in found),
+        page=page,
+        pages=pages,
+        items=[BrandCandidate(**c) for c in found[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]],
+    )
+
+
+class BrandAddIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    aliases: list[str] = Field(default_factory=list, max_length=10)
+
+
+@router.post("/brands", response_model=dict)
+def debug_add_brand(body: BrandAddIn) -> dict[str, object]:
+    """ブランドをマスタに足す（人の登録。origin = manual・source = screen）。
+
+    すでにある名前・別名なら足さない（409）。商品が画面に出るのは次の加工
+    （python -m collection process。ルールの版が変わるので全件）のあと。
+    """
+    from app import brand_master
+    from app.catalog import brand_slug
+    from app.main import _db_call, clear_summary_cache, get_service
+    from app.masters import brand_key
+
+    name = " ".join(body.name.split())
+    aliases = [
+        a for a in dict.fromkeys(" ".join(x.split()) for x in body.aliases) if a and a != name
+    ]
+    if not brand_key(name):
+        raise HTTPException(422, "ブランド名を入れてください")
+    keys = _known_brand_keys()
+    if hit := [a for a in [name, *aliases] if brand_key(a) in keys]:
+        raise HTTPException(409, f"「{hit[0]}」はもうマスタ（または不要ブランド）にあります")
+    if any(brand_slug(b["name"]) == brand_slug(name) for b in brand_master.rows()):
+        raise HTTPException(409, "ブランドページの URL がほかのブランドと同じになります")
+
+    def run() -> None:
+        with get_service().repo.connect() as conn, conn.transaction():
+            row = {"name": name, "aliases": aliases, "origin": "manual", "source": "screen"}
+            brand_master.upsert(conn, row, actor="screen", action="add")
+            brand_master.snapshot(conn, brand_master.snapshot_dir())
+
+    _db_call(run)
+    brand_master.invalidate()
+    clear_summary_cache()
+    return {"name": name, "aliases": aliases}

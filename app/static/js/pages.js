@@ -461,6 +461,7 @@ const DEBUG_PAGES = [
   ["/debug/no-measurements", "採寸がない商品", "掲載中で実寸が読めていない商品（読み取りの改善候補）。カテゴリ・ショップ別の件数"],
   ["/debug/groups", "名寄せ（同じ商品）", "まとめた商品と出品。まとめの理由（型番・色違い・判断…）ごとに確認"],
   ["/debug/brands", "ブランドと不要ブランド", "ブランドごとの掲載数。不要ブランドの登録・解除（検索に出さず、収集の対象外にする）"],
+  ["/debug/brand-candidates", "ブランドの候補", "ブランドが空で載らない商品の商品名から拾ったブランド名。マスタに足す・ブランドではないにする"],
 ];
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 
@@ -682,6 +683,74 @@ async function sendJSON(method, url, body) {
   return getJSON(url, undefined, {
     method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
   });
+}
+
+// ブランドの候補（2026-12-19）: 載っていない商品の商品名から拾った名前を、人が確かめてマスタに足す
+const CANDIDATE_PATTERN = { bracket: "【名前/読み】", paren: "名前(読み)", kana: "名前 読み", slash: "名前 / …" };
+
+async function renderDebugBrandCandidates() {
+  setTitle("デバッグ: ブランドの候補");
+  const params = new URLSearchParams(location.search);
+  root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
+  let data;
+  try { data = await getJSON(`/api/debug/brand-candidates?${params}`); } catch (e) { loadingFailed(e, renderDebugBrandCandidates); return; }
+  const link = (changes) => {
+    const p = new URLSearchParams(location.search);
+    for (const [k, v] of Object.entries(changes)) { if (v === null || v === "") p.delete(k); else p.set(k, String(v)); }
+    return `/debug/brand-candidates${p.toString() ? `?${p}` : ""}`;
+  };
+  const done = (tr, text) => { tr.classList.add("debug-done"); tr.lastElementChild.replaceChildren(el("span", { class: "debug-mute" }, text)); };
+  const row = (c) => {
+    const nameIn = el("input", { type: "text", class: "page-search", value: c.name, maxlength: "100", "aria-label": "マスタに足す名前" });
+    const aliasIn = el("input", { type: "text", class: "page-search", value: c.aliases.join("、"), maxlength: "200", placeholder: "別名（、で区切る）", "aria-label": "別名" });
+    const addBtn = el("button", { type: "button", class: "btn btn-primary" }, "マスタに足す");
+    const notBtn = el("button", { type: "button", class: "btn btn-outline" }, "ブランドではない");
+    const tr = el("tr", {},
+      el("td", {}, nameIn, aliasIn),
+      el("td", { class: "num" }, num(c.items)),
+      el("td", {}, c.shops.join("・"), c.shop_count > c.shops.length ? el("span", { class: "debug-mute" }, ` ほか${c.shop_count - c.shops.length}店`) : null),
+      el("td", {}, CANDIDATE_PATTERN[c.pattern] || c.pattern),
+      el("td", {}, ...c.examples.map((x) => el("div", { class: "debug-mute" }, x))),
+      el("td", {}, el("div", { class: "debug-form" }, addBtn, notBtn,
+        el("a", { href: `/search?q=${encodeURIComponent(c.name)}&gender=all`, target: "_blank", rel: "noopener" }, "検索"))));
+    addBtn.addEventListener("click", async () => {
+      const name = nameIn.value.trim();
+      const aliases = aliasIn.value.split(/[、,]/).map((x) => x.trim()).filter(Boolean);
+      if (!name || !confirm(`「${name}」${aliases.length ? `（別名: ${aliases.join("・")}）` : ""}をブランドマスタに足しますか？\n商品が画面に出るのは次の加工（python -m collection process）のあとです。`)) return;
+      addBtn.disabled = notBtn.disabled = true;
+      try {
+        const r = await sendJSON("POST", "/api/debug/brands", { name, aliases });
+        showToast(`${r.name} をマスタに足しました。次の加工で商品が出ます`);
+        done(tr, "マスタに足した");
+      } catch (e) { addBtn.disabled = notBtn.disabled = false; showToast(e.message); }
+    });
+    notBtn.addEventListener("click", async () => {
+      const name = nameIn.value.trim();
+      if (!name || !confirm(`「${name}」をブランドではない名前にしますか？\n候補に出なくなります（商品は今も載っていないので、画面は変わりません）。`)) return;
+      addBtn.disabled = notBtn.disabled = true;
+      try {
+        await sendJSON("POST", "/api/debug/unwanted-brands", { name, reason: "not_brand", note: "ブランドの候補から" });
+        showToast(`${name} をブランドではない名前にしました`);
+        done(tr, "ブランドではない");
+      } catch (e) { addBtn.disabled = notBtn.disabled = false; showToast(e.message); }
+    });
+    return tr;
+  };
+  const q = el("input", { type: "search", class: "page-search", value: params.get("q") || "", placeholder: "名前・読みで絞る" });
+  const search = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); location.href = link({ q: q.value.trim(), page: null }); } },
+    q, el("button", { type: "submit", class: "btn btn-outline" }, "絞る"));
+  const nav = () => el("p", { class: "debug-nav" }, `${num(data.total)}候補・商品 ${num(data.items_total)}点（${data.page}/${data.pages}ページ） `,
+    data.page > 1 ? el("a", { href: link({ page: data.page - 1 }) }, "← 前") : null, " ",
+    data.page < data.pages ? el("a", { href: link({ page: data.page + 1 }) }, "次 →") : null);
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    breadcrumb(["デバッグ", "/debug"], ["ブランドの候補"]),
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "ブランドの候補")),
+    el("p", { class: "hint" }, "ブランドの欄が空で、マスタのブランドも商品名にないため載っていない商品の、商品名の先頭からブランド名らしい書き方を拾いました（同じ名前が2点以上のものだけ）。名前と別名を直してから「マスタに足す」と、次の加工で商品が出ます。ブランドでない名前（店のオリジナル名・商品の種類など）は「ブランドではない」にすると候補に出なくなります。"),
+    search, nav(),
+    el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
+      el("thead", {}, el("tr", {}, ...["名前・別名", "商品", "店", "書き方", "商品名の例", ""].map((t, i) => el("th", i === 1 ? { class: "num" } : {}, t)))),
+      el("tbody", {}, ...data.items.map(row)))),
+    nav()));
 }
 
 async function renderDebugBrands() {
@@ -1362,6 +1431,7 @@ function route() {
   if (path === "/debug/no-measurements") return renderDebugNoMeasure();
   if (path === "/debug/groups") return renderDebugGroups();
   if (path === "/debug/brands") return renderDebugBrands();
+  if (path === "/debug/brand-candidates") return renderDebugBrandCandidates();
   if (path === "/debug/shops") return renderDebugShops();
   if ((m = path.match(/^\/debug\/shops\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_.-]+)$/))) return renderDebugShop(m[1], m[2]);
   return notFound("ページ", ["ホームへ", "/"]);
