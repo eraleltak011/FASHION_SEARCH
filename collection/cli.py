@@ -5,7 +5,10 @@
   resume                    中断した収集を続きから
   process [--all]           未加工・変更分の機械加工（--all は全件）
   group [--force]           重複まとめ
-  run [--shop ID ...]       collect → process → group
+  run [--shop ID ...]       collect → process → group（Yahoo! だけ）
+  collect-all [--sources yahoo,colorme,shopify,details] [--force]
+                            全部の取得元を順に取り、最後に1回だけ加工・重複まとめ・店の警告。
+                            既定は shopify 以外（Shopify の全件は許可を得てから）
   colorme [--shop ID ...] [--limit N] [--dry-run] [--refetch-days N] [--reread-prices]
                             カラーミーショップの店舗の商品ページを取る
                             （config/colorme_shops.yaml。店舗ごとに並列・同じ店舗へは1秒以上あける）
@@ -99,6 +102,13 @@ def _parser() -> argparse.ArgumentParser:
         c.add_argument("--shop", nargs="*", help="店舗ID（省略時は有効な全店舗）")
         c.add_argument("--force", action="store_true", help="interval_hours を無視する")
     sub.add_parser("resume")
+    ca = sub.add_parser("collect-all")
+    ca.add_argument(
+        "--sources",
+        default=",".join(DEFAULT_SOURCES),
+        help=f"取る取得元（{','.join(ALL_SOURCES)} から。既定は shopify 以外）",
+    )
+    ca.add_argument("--force", action="store_true", help="Yahoo! の interval_hours を無視する")
     cm = sub.add_parser("colorme")
     cm.add_argument("--shop", nargs="*", help="店舗ID（省略時は enabled の全店舗）")
     cm.add_argument("--limit", type=int, help="1店舗あたりの商品ページの上限")
@@ -292,8 +302,12 @@ def do_colorme(
     dry_run: bool,
     refetch_days: float | None = None,
     reread_prices: bool = False,
+    *,
+    finish: bool = True,
 ) -> tuple[int, dict]:
-    """カラーミーの店舗を取り、加工・重複まとめまで。終了コードは shop_exit_code。"""
+    """カラーミーの店舗を取り、加工・重複まとめまで（finish=False なら加工の前まで）。
+
+    終了コードは shop_exit_code。"""
     from app import brand_master
     from app.masters import load_masters
     from collection.colorme.brands import (
@@ -338,9 +352,9 @@ def do_colorme(
             refreshed += refresh_brands(ctx.db, rules, load_masters(CONFIG_DIR))
         out_["brands_refreshed"] = refreshed
         out_["brands_added"] = added
-        # 追加したブランドがあれば加工ルールのバージョンが変わり、全件を加工し直す
-        out_["process"] = do_process(ctx)
-        out_["group"] = run_grouping(ctx.repo, ctx.db)
+        if finish:  # 追加したブランドがあれば加工ルールのバージョンが変わり、全件を加工し直す
+            out_["process"] = do_process(ctx)
+            out_["group"] = run_grouping(ctx.repo, ctx.db)
     return code, out_
 
 
@@ -351,8 +365,12 @@ def do_shopify(
     dry_run: bool,
     start_page: int = 1,
     reconvert: bool = False,
+    *,
+    finish: bool = True,
 ) -> tuple[int, dict]:
-    """Shopify の店舗の products.json を取り、加工・重複まとめまで（カラーミーと同じ流れ）。"""
+    """Shopify の店舗の products.json を取り、加工・重複まとめまで（カラーミーと同じ流れ）。
+
+    finish=False なら加工の前まで（collect-all で最後にまとめて加工する）。"""
     from app import brand_master
     from app.masters import load_masters
     from collection.shop_common import failed_shops
@@ -403,9 +421,64 @@ def do_shopify(
             refreshed += refresh_brands(ctx.db, ignores, load_masters(CONFIG_DIR))
         out_["brands_refreshed"] = refreshed
         out_["brands_added"] = added
-        out_["process"] = do_process(ctx)
-        out_["group"] = run_grouping(ctx.repo, ctx.db)
+        if finish:
+            out_["process"] = do_process(ctx)
+            out_["group"] = run_grouping(ctx.repo, ctx.db)
     return code, out_
+
+
+ALL_SOURCES = ("yahoo", "colorme", "shopify", "details")
+# Shopify は全件の収集にユーザーの許可が要る（collection-policy.md）ので、既定には入れない
+DEFAULT_SOURCES = ("yahoo", "colorme", "details")
+# 終了コードの重さ（大きいほうを返す）: 4 認証 > 2 中断 > 5 止まった店 > 0
+_CODE_WEIGHT = {0: 0, 5: 1, 2: 2, 4: 3}
+
+
+def do_collect_all(ctx: Context, sources: tuple[str, ...], force: bool = False) -> tuple[int, dict]:
+    """全部の取得元を順に取り、最後に1回だけ加工・重複まとめ（python -m collection collect-all）。
+
+    順番: Yahoo!（interval_hours たった店）→ カラーミー → Shopify → Yahoo! の商品詳細。
+    Yahoo! が 429・認証エラーで止まったら、同じ API の商品詳細は取らない。ほかの取得元は続ける。
+    """
+    results: dict[str, Any] = {}
+    codes: list[int] = []
+    yahoo_stopped = False
+    if "yahoo" in sources:
+        shops, skipped = due(ctx, select_shops(ctx, None), force)
+        code, res = do_collect(ctx, shops) if shops else (0, {"shops": 0})
+        res["skipped"] = skipped
+        results["yahoo"], yahoo_stopped = res, code in (2, 4)
+        codes.append(code)
+    if "colorme" in sources:
+        code, res = do_colorme(ctx, None, None, False, finish=False)
+        results["colorme"] = {k: v for k, v in res.items() if k != "shops"} | {
+            "shops": len(res["shops"])
+        }
+        codes.append(code)
+    if "shopify" in sources:
+        code, res = do_shopify(ctx, None, None, False, finish=False)
+        results["shopify"] = res
+        codes.append(code)
+    if "details" in sources:
+        if yahoo_stopped:
+            results["details"] = {"skipped": "Yahoo! が止まったため（同じ API）"}
+        else:
+            code, res = do_details(ctx, None)
+            results["details"] = res
+            codes.append(code)
+    results["process"] = do_process(ctx)
+    results["group"] = run_grouping(ctx.repo, ctx.db)
+    st = status(ctx)
+    results["shop_warnings"] = st["shop_warnings"]
+    results["review_pending"] = st["review_pending"]
+    code = max(codes, key=lambda c: _CODE_WEIGHT.get(c, 0), default=0)
+    if code == 4:
+        results["next"] = "認証エラー（401/403）。原因を確かめるまで再実行しない"
+    elif code == 2:
+        results["next"] = "429・5xx で止まった取得元がある。15分以上あけて collect-all をやり直す"
+    elif code == 5:
+        results["next"] = STOPPED_SHOPS
+    return code, results
 
 
 def add_shop_brands(ctx: Context) -> list[str]:
@@ -610,6 +683,10 @@ def shop_probe(url: str, pages: int) -> int:
     return {"rate_limited": 2, "forbidden": 4, "error": 5}.get(err, 0)
 
 
+def _sources(text: str) -> tuple[str, ...]:
+    return tuple(x.strip() for x in text.split(",") if x.strip())
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
@@ -621,6 +698,11 @@ def main(argv: list[str] | None = None) -> int:
         return shopify_probe(args.url)
     if args.cmd == "shop-probe":  # DB を開かない
         return shop_probe(args.url, args.pages)
+    if args.cmd == "collect-all" and (
+        bad := [x for x in _sources(args.sources) if x not in ALL_SOURCES]
+    ):  # DB を開く前に確かめる
+        out({"error": "input", "message": f"知らない取得元: {', '.join(bad)}"})
+        return 1
     try:
         ctx = open_context()
     except ConfigError as e:
@@ -705,6 +787,10 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
                 result["group"] = run_grouping(ctx.repo, ctx.db)
                 result["review_pending"] = review_status(ctx.repo, ctx.db)["pending"]
                 result["storage"] = storage(ctx)
+            out(result)
+            return code
+        if cmd == "collect-all":
+            code, result = do_collect_all(ctx, _sources(args.sources), args.force)
             out(result)
             return code
         if cmd == "resume":

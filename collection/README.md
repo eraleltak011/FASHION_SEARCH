@@ -28,6 +28,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 | `process [--all] [--limit N]` | 未加工・変更分の機械加工（`--all` は全件） | 呼ばない |
 | `group [--force]` | 重複まとめ（入力が同じなら価格帯の更新だけ） | 呼ばない |
 | `run [--shop ID…] [--force]` | collect → process → group（Yahoo! だけ） | 呼ぶ |
+| `collect-all [--sources yahoo,colorme,shopify,details] [--force]` | 全部の取得元を順に取り、最後に1回だけ加工・重複まとめ・店の警告（既定は Shopify 以外） | 呼ぶ |
 | `colorme [--shop ID…] [--limit N] [--dry-run] [--refetch-days N]` | カラーミーの店舗の商品ページを取り、加工・重複まとめまで | 店舗ページ |
 | `colorme --reread-prices [--shop ID…]` | 保存した商品ページの HTML から定価を読み直して加工（取り直さない） | なし |
 | `shopify [--shop ID…] [--limit N] [--dry-run] [--start-page N] [--reconvert]` | Shopify の店舗の `/products.json` を取り、加工・重複まとめまで（`--reconvert` は残した JSON から作り直す） | 店舗ページ |

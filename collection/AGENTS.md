@@ -16,8 +16,11 @@
 ```bash
 docker compose run --rm app python -m collection status   # 状況（JSON）
 docker compose run --rm app python -m collection plan     # API を呼ばずに計画（時期・推定リクエスト数）
-docker compose run --rm app python -m collection run      # 収集 → 機械加工 → 重複まとめ
+docker compose run --rm app python -m collection run      # 収集 → 機械加工 → 重複まとめ（Yahoo! だけ）
+docker compose run --rm app python -m collection collect-all  # Yahoo!・カラーミー・商品詳細を順に → 最後に1回だけ加工・重複まとめ・店の警告
 ```
+- `collect-all` の既定は Shopify を含まない（全件の収集は許可を得てから）。入れるときは `--sources yahoo,colorme,shopify,details`。
+  Yahoo! が 429・認証エラーで止まったら商品詳細は取らない。終了コードは止まった取得元のうちいちばん重いもの（4 > 2 > 5）
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
 - 一覧は在庫ありだけを取る（`in_stock_only`、2026-12-11 ユーザー判断）。完了した店で一覧に出なかった商品は
   在庫切れになる（`stock_out`）。`stock_out_skipped` の `too_many` は一覧の異常の疑い → 件数と例を確かめる
