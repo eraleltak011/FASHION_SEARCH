@@ -61,12 +61,17 @@ class Settings(BaseSettings):
         )
 
     def require_yahoo_client_id(self) -> str:
-        if self.yahoo_client_id is None or not self.yahoo_client_id.get_secret_value().strip():
+        value = "" if self.yahoo_client_id is None else self.yahoo_client_id.get_secret_value()
+        value = value.strip()
+        # docker run --env-file は .env の引用符を値に残す（2026-12-20、これで 401/403 になった）
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        if not value:
             raise MissingCredentialsError(
                 "YAHOO_CLIENT_ID が設定されていません。"
                 ".env.example を参考に .env を作成してください。"
             )
-        return self.yahoo_client_id.get_secret_value().strip()
+        return value
 
 
 @lru_cache

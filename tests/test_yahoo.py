@@ -67,6 +67,16 @@ def test_blank_client_id_raises(monkeypatch):
         Settings().require_yahoo_client_id()
 
 
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_quoted_client_id_is_unquoted(monkeypatch, quote):
+    # docker run --env-file は .env の引用符を値に残す
+    monkeypatch.setenv("YAHOO_CLIENT_ID", f"{quote}{DUMMY_CLIENT_ID}{quote}")
+    assert Settings().require_yahoo_client_id() == DUMMY_CLIENT_ID
+    monkeypatch.setenv("YAHOO_CLIENT_ID", f"{quote}{quote}")
+    with pytest.raises(MissingCredentialsError):
+        Settings().require_yahoo_client_id()
+
+
 def test_settings_repr_hides_secret(monkeypatch):
     monkeypatch.setenv("YAHOO_CLIENT_ID", DUMMY_CLIENT_ID)
     s = Settings()
