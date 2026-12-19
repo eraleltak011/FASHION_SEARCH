@@ -22,7 +22,7 @@ app/
 ├─ extraction.py      名前・説明文から素材・生地構造・実寸を抽出する簡易ルール
 ├─ normalize.py       hit → Product（構造化項目 + 説明文からの抽出）
 ├─ storage/
-│   ├─ schema.sql     search_requests / products / search_results
+│   ├─ schema.sql     テーブル定義（起動時に毎回実行。冪等）
 │   ├─ raw_store.py   生JSONの書き出し・読み込み・期限切れ削除
 │   ├─ repository.py  PostgreSQL（psycopg 3、ORMなし）
 │   └─ service.py     DB → なければ API → 生JSON → DB
@@ -222,18 +222,17 @@ collection/
 | テーブル | 中身 | 保持 |
 |---|---|---|
 | `raw_products` | API の商品（商品ごとに1行。`external_product_code` = `hits.code`、`raw_json`、`content_hash`、`market_hash`、`first_seen_at` / `last_seen_at` / `fetched_at`） | 自動削除なし（`RETENTION_DAYS` が1以上ならその日数） |
-| `products` | 加工済み（画面が読む。従来と同じ列。新しい行の `raw_hit` は NULL） | 同上 |
+| `products` | 加工済み（画面が読む。API の hit は持たない。2026-12-19 に旧列 `raw_hit` を削除） | 同上 |
 | `product_processing` | 加工状態（`input_hash`・`rules_version`・加工単位ごとの状態・掲載するか） | 同上 |
 | `product_overrides` | 人・LLM の判断（加工単位ごと。`input_hash` が変わったら使わない） | 商品と一緒 |
 | `collection_runs` / `collection_tasks` | 収集の実行と条件ごとの進捗（次の開始位置） | 30日 |
 | `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
-| `search_requests` / `search_results` | 旧方式の検索キャッシュ（廃止。書き込みはない。残りは7日で消える） | 7日 |
-| `migration_snapshots` | 移行前後の比較（商品ごとの項目のハッシュだけ） | 7日 |
 | `brands` | ブランドマスタ（人の登録・自動追加・不要の印。2026-12-19 に YAML と DB の3つの表から一本化） | 消さない（解除は unwanted = false） |
 | `brand_changes` | ブランドマスタの変更記録（前後の値・誰が） | 消さない |
-| `brand_additions` / `unwanted_brands` / `brand_tags` | 旧・ブランドの表（2026-12-19 に `brands` へ取り込み済み。読み書きしない） | 削除はユーザーに確認してから |
-| `hidden_brands` | 旧・非表示ブランド（使っていない。表だけ残っている） | 2026-12-11 ユーザー判断でデータを削除（各ブラウザへの取り込み後） |
 | `data/backups/*.dump` | pg_dump のバックアップ（ローカルだけ） | 7日 |
+
+使わなくなった表（`search_requests`・`search_results`・`brand_additions`・`unwanted_brands`・`brand_tags`・
+`hidden_brands`・`legacy_migration`・`migration_snapshots`）と `products.raw_hit` は、2026-12-19 ユーザー判断で削除した。
 
 | 判断 | 理由 |
 |---|---|
@@ -244,7 +243,7 @@ collection/
 | 判断の失効は加工単位ごとの入力のハッシュで見る | 説明文が変わっても、カテゴリの判断（商品名・カテゴリが入力）は失効させないため |
 | LLM の判断より機械の加工を優先する（人の判断だけが機械を上書きできる） | 根拠のある機械の結果を、確率的な判断で崩さないため |
 | 実寸・素材の LLM の判断は、根拠（原文）に値の数字があることを機械で確かめる | 推測で埋めた値を受け付けないため |
-| 収集の進捗（`collection_tasks`）と検索キャッシュ（`search_requests`）を分けた | 中断したページから再開するため。キャッシュの有効期限で取りこぼさないため |
+| 収集の進捗は `collection_tasks` に持つ（旧方式の検索キャッシュは 2026-12-19 に削除） | 中断したページから再開するため |
 | 非表示ブランドは各ブラウザの localStorage（`fs:hidden-brands`）に保存し、検索・HOME の API に `exclude_brand`（500件まで）で送って除く。サーバーには保存しない（2026-12-11 ユーザー判断） | 全員共通にしないため。グループ・候補・収集の対象はブランドの非表示に左右されない |
 | 排他制御は PostgreSQL の advisory lock | 新しいインフラ（Redis 等）を足さずに、cron の重なりを防げる |
 | 条件の分割はカテゴリ → 価格帯 → ブランドID、分割は次回も使う | 少ないリクエストで上限を避けるため。商品が増えれば、使い回した条件をさらに分ける |
@@ -264,7 +263,7 @@ collection/
 
 ## ブランドマスタ（DB の brands。2026-12-19 に一本化）
 - 2026-12-19 ユーザー判断: ブランドは約2,000件あり、ほとんどが自動追加と画面の操作で増えるため、YAML（人の登録・不要）と
-  DB（自動追加・不要・タグ）の二重管理をやめ、DB の `brands` 1つにした（`python -m collection brands import --apply` で取り込み）。
+  DB（自動追加・不要・タグ）の二重管理をやめ、DB の `brands` 1つにした（取り込みのコマンドは使い終えて削除）。
 - 読み込みは `app/brand_master.py`（30秒ごとに読み直す）。人の登録が先、自動追加は人の登録・不要と同じ名前・別名なら出さない。
 - 変更: CLI（`python -m collection brands set`）・デバッグ画面（不要の登録・解除）・収集（自動追加）。どれも `brand_changes` に
   前後の値を残し、`data/brand_snapshots/` に YAML で書き出す（DB が壊れたときの控え）。

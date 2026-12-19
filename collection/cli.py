@@ -19,8 +19,8 @@
   status                    状況
   maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
   ingest-raw                data/raw の生JSONを RAW に取り込み直す
-  brands import [--apply]|export|set NAME [...]|list [--q 語]
-                            ブランドマスタ（DB の brands）の取り込み・書き出し・登録・検索
+  brands export|set NAME [...]|list [--q 語]
+                            ブランドマスタ（DB の brands）の書き出し・登録・検索
                             （collection/brand_admin.py）
   probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
   colorme-probe --url URL [--pages N]  カラーミーの店を足す前の下調べ（robots・一覧の取り方・
@@ -143,8 +143,6 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("ingest-raw")
     br = sub.add_parser("brands")
     bs = br.add_subparsers(dest="brands_cmd", required=True)
-    bi = bs.add_parser("import")
-    bi.add_argument("--apply", action="store_true", help="書き込む（既定は件数の確認だけ）")
     bs.add_parser("export")
     bl = bs.add_parser("list")
     bl.add_argument("--q")
@@ -571,8 +569,6 @@ def main(argv: list[str] | None = None) -> int:
 def do_brands(ctx: Context, args: argparse.Namespace) -> Any:
     from collection import brand_admin
 
-    if args.brands_cmd == "import":
-        return brand_admin.import_legacy(ctx.repo, CONFIG_DIR, apply=args.apply)
     if args.brands_cmd == "export":
         return brand_admin.export(ctx.repo)
     if args.brands_cmd == "list":

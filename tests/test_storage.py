@@ -102,12 +102,9 @@ def test_api_search_reads_db_only_and_never_calls_yahoo(monkeypatch, service, ok
     assert none["total"] == 0 and pct["total"] == 0 and cheap["total"] == 0
 
 
-def test_keyword_search_reads_headline_from_raw_after_raw_hit_is_cleared(db, ok_payload):
+def test_keyword_search_reads_headline_from_raw(db, ok_payload):
     payload = {"hits": [dict(ok_payload["hits"][0], headLine="キャッチコピーだけの語")]}
     seed(db, payload)
-    with db.connect() as conn:
-        (raw_hit,) = conn.execute("SELECT raw_hit FROM products").fetchone()
-    assert raw_hit is None  # 新しい加工は raw_hit を持たない
     assert db.search_products(terms=["キャッチコピーだけの語"]).total == 1
 
 
@@ -153,10 +150,10 @@ def _insert(
     data.update(fields)
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO products (source, source_product_id, product, raw_hit, price, shop_id, "
+            "INSERT INTO products (source, source_product_id, product, price, shop_id, "
             "group_id, first_seen_at, fetched_at, own_category_ids, in_stock) "
-            "VALUES ('test', %s, %s, %s, %s, %s, %s, now(), now(), %s, %s)",
-            (sid, Jsonb(data), Jsonb({}), price, shop, group_id, list(categories), in_stock),
+            "VALUES ('test', %s, %s, %s, %s, %s, now(), now(), %s, %s)",
+            (sid, Jsonb(data), price, shop, group_id, list(categories), in_stock),
         )
         search_index.write(conn, "test", sid, data)
 

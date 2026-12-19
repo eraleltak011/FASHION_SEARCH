@@ -123,58 +123,6 @@ def test_register_rejects_empty_name(client, db):  # noqa: F811
     assert client.post("/api/debug/unwanted-brands", json={"name": ""}).status_code == 422
 
 
-def test_import_legacy_merges_and_is_idempotent(db, tmp_path):
-    """以前の置き場所（YAML・brand_additions・unwanted_brands）を brands に1回だけ取り込む。"""
-    from app import brand_master
-    from collection.brand_admin import import_legacy
-
-    (tmp_path / "brands.yaml").write_text(
-        "brands:\n- name: MANUAL\n  aliases: [MANUAL, マニュアル]\n  group: tech_outdoor\n"
-        "  priority: top\n  yahoo_brand_ids: [1]\n  verified: 2026-12-10\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "hidden_brands.yaml").write_text(
-        "brands:\n- name: 店名\n  reason: not_brand\n", encoding="utf-8"
-    )
-    with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO brand_additions (name, aliases, source, shop_id, products) VALUES "
-            "('AUTO', '[\"オート\"]', 'colorme', 'cm-x', 3), "
-            "('manual', '[]', 'colorme', 'cm-x', 2)"
-        )
-        conn.execute(
-            "INSERT INTO unwanted_brands (brand_name, aliases, unwanted, reason, source, updated_at) "
-            "VALUES ('オート', '{}', true, 'unneeded', 'screen', now())"
-        )
-    assert import_legacy(db, tmp_path)["auto"] == 1  # 確認だけ（書かない）
-    with db.connect() as conn:
-        assert conn.execute("SELECT count(*) FROM brands").fetchone()[0] == 0
-    brand_master.SNAPSHOT_DIR = tmp_path / "snap"
-    try:
-        out = import_legacy(db, tmp_path, apply=True)
-        again = import_legacy(db, tmp_path, apply=True)  # 2回目は何もしない
-        assert (again["manual"], again["auto"], again["name_only"]) == (0, 0, 0)
-    finally:
-        brand_master.SNAPSHOT_DIR = None
-    assert out | {"apply": True} == {
-        "apply": True, "manual": 1, "auto": 1, "name_only": 1, "unwanted": 2,
-        "already": 0, "skipped_auto_same_as_manual": 1,
-    }  # fmt: skip
-    with db.connect() as conn:
-        rows = {
-            r[0]: r[1:]
-            for r in conn.execute(
-                "SELECT name, origin, unwanted, brand_group, yahoo_brand_ids, "
-                "extra->>'verified' FROM brands"
-            )
-        }
-    assert rows == {
-        "MANUAL": ("manual", False, "tech_outdoor", [1], "2026-12-10"),
-        "AUTO": ("auto", True, None, [], None),  # 画面で不要にした（別名で当たる）
-        "店名": ("name_only", True, None, [], None),
-    }
-
-
 def test_yahoo_collection_skips_unwanted_brands(db, cdb, raw):  # noqa: F811
     _unwanted(db, "架空ブランド", ["KAKU"])
     from app.brand_master import clear_unwanted_cache

@@ -153,9 +153,9 @@ def test_product_ids_are_scoped_by_source(client, db):
     other = Product(source="other", source_product_id="same_id", price=5000).model_dump(mode="json")
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO products (source, source_product_id, product, raw_hit, price, "
-            "first_seen_at, fetched_at) VALUES ('other', 'same_id', %s, %s, 5000, now(), now())",
-            (Jsonb(other), Jsonb({})),
+            "INSERT INTO products (source, source_product_id, product, price, "
+            "first_seen_at, fetched_at) VALUES ('other', 'same_id', %s, 5000, now(), now())",
+            (Jsonb(other),),
         )
     assert client.get("/api/products/test/same_id").json()["product"]["price"] == 1000
     assert client.get("/api/products/other/same_id").json()["product"]["price"] == 5000

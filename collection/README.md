@@ -146,6 +146,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 ## 旧データからの移行（終わった）
 2026-12-10 に旧データ（products.raw_hit）を RAW へ移した（検証済み）。移行のコマンド（`migrate`）と
 collection/migration.py は 2026-12-19 のリファクタで削除した。手順は Git の履歴にある。
+移行の記録の表（`legacy_migration`・`migration_snapshots`）と `products.raw_hit` も同じ日に削除した。
 
 ## 新しい店舗の受け入れテスト（1店舗）
 

@@ -1,18 +1,13 @@
 """非表示ブランドのテスト。実APIは呼ばない。
 
 2026-12-11 から、非表示ブランドは各ブラウザ（localStorage）に保存し、検索のたびに
-exclude_brand で名前を送る。サーバーの表 hidden_brands は全員の検索には効かない
-（旧データは取り込み後に削除。旧リストの API もない）。
+exclude_brand で名前を送る（旧サーバーの表 hidden_brands は 2026-12-19 に削除。旧リストの API もない）。
 """
-
-from datetime import UTC, datetime
 
 import pytest
 
 from tests.test_pages_api import _set, client  # noqa: F401  （client は fixture）
 from tests.test_storage import _insert
-
-T0 = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
@@ -54,27 +49,12 @@ def _ids(result):
     return {p.source_product_id for p in result.products}
 
 
-def _old_row(db, name):
-    with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO hidden_brands (brand_name, status, hidden_at) VALUES (%s, 'done', %s)",
-            (name, T0),
-        )
-
-
 def test_exclude_brands_removes_only_those_brands(db):
     _seed(db)
     assert _ids(db.search_products()) == {"n1", "n2", "f1"}
     assert _ids(db.search_products(exclude_brands=["nanamica"])) == {"f1"}
     # まとめても、除いたブランドの出品は代表にならない
     assert _ids(db.search_products(exclude_brands=["nanamica"], grouped=True)) == {"f1"}
-
-
-def test_server_table_no_longer_hides_for_everyone(db):
-    _seed(db)
-    _old_row(db, "nanamica")
-    assert _ids(db.search_products()) == {"n1", "n2", "f1"}
-    assert len(db.grouping_rows()) == 3
 
 
 def test_exclude_brand_api(client, db):  # noqa: F811
@@ -91,5 +71,4 @@ def test_exclude_brand_api(client, db):  # noqa: F811
 
 
 def test_old_hidden_list_api_is_gone(client, db):  # noqa: F811
-    _old_row(db, "nanamica")
     assert client.get("/api/hidden-brands").status_code in (404, 405)

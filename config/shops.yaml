@@ -2,7 +2,7 @@
 # 収集（python -m collection collect）はこの店舗 × マスタのブランドで行う
 # - yahoo_seller_id: ユーザー指定の店舗ID
 # - verified: API レスポンスで店舗IDを確認した日と方法。null は未確認（収集時の最初の検索で確認する）
-# - マスタにないブランドは、全店でマスタ（brand_additions）に足して表示する（2026-12-13 ユーザー判断。
+# - マスタにないブランドは、全店でマスタ（DB の brands。origin = auto）に足して表示する（2026-12-13 ユーザー判断。
 #   同じ店で2件以上ある名前だけ）。足さない店だけ add_brands: false を書く
 shops:
 - name: ROCOCO

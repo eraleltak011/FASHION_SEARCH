@@ -436,10 +436,10 @@ def test_reindex_rebuilds_search_columns_from_product_json(db):
     )
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO products (source, source_product_id, product, raw_hit, price, "
-            "first_seen_at, fetched_at, in_stock) VALUES ('test', 'old', %s, %s, 1000, now(), "
+            "INSERT INTO products (source, source_product_id, product, price, "
+            "first_seen_at, fetched_at, in_stock) VALUES ('test', 'old', %s, 1000, now(), "
             "now(), true)",
-            (Jsonb(data), Jsonb({})),
+            (Jsonb(data),),
         )
     assert db.search_products(stock_sizes=["M"], grouped=False).total == 0
     assert CollectionRepository(db).reindex_search() == 1

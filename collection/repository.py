@@ -313,7 +313,6 @@ class CollectionRepository:
     def save_processed(self, items: list[dict[str, Any]]) -> int:
         """加工結果を1トランザクションで保存。item: {raw, product(dict)|None, state}
 
-        products.raw_hit（旧データ）には触らない。空にするのは migrate clear-raw-hit だけ。
         products のほうが新しい（取得日時が後）ときは products を書き換えず、加工の状態も
         「済み」にしない（needs_process のまま。次の加工でもう一度確かめる）。
         戻り値: そうして書き換えなかった件数。
@@ -338,11 +337,11 @@ class CollectionRepository:
                         """
                         INSERT INTO products
                             (source, source_product_id, brand, brand_id, shop_id, price,
-                             condition, in_stock, product, raw_hit, first_seen_at, fetched_at,
+                             condition, in_stock, product, first_seen_at, fetched_at,
                              own_category_id, own_category_ids, gender, master_brand,
                              sale_kind, discount_rate, sale_period_end)
                         VALUES (%(source)s, %(id)s, %(brand)s, %(brand_id)s, %(shop_id)s,
-                                %(price)s, %(condition)s, %(in_stock)s, %(product)s, NULL,
+                                %(price)s, %(condition)s, %(in_stock)s, %(product)s,
                                 %(first_seen)s, %(fetched)s, %(cat)s, %(cats)s, %(gender)s,
                                 %(master_brand)s, %(sale_kind)s, %(discount)s, %(sale_end)s)
                         ON CONFLICT (source, source_product_id) DO UPDATE SET
