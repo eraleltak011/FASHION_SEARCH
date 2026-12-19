@@ -19,6 +19,9 @@
   status                    状況
   maintenance [--apply]     保持期限のクリーンアップ（既定は dry-run）
   ingest-raw                data/raw の生JSONを RAW に取り込み直す
+  brands import [--apply]|export|set NAME [...]|list [--q 語]
+                            ブランドマスタ（DB の brands）の取り込み・書き出し・登録・検索
+                            （collection/brand_admin.py）
   probe-page-size --shop ID --sizes 50,100   1回の取得件数の検証（1サイズ1リクエスト）
   colorme-probe --url URL [--pages N]  カラーミーの店を足す前の下調べ（robots・一覧の取り方・
                             カテゴリ・在庫切れの印・説明文・ブランドの読み方。商品ページは既定3・
@@ -26,7 +29,7 @@
   shopify-probe --url URL   Shopify の店を足す前の下調べ（robots.txt と products.json の1ページ目
                             だけ。JSON が取れるか・vendor・tags・在庫。DB は使わない）
 
-終了コード: 0 正常 / 1 設定・入力の誤り・移行の途中 / 2 中断（429・5xx。resume で再開） /
+終了コード: 0 正常 / 1 設定・入力の誤り / 2 中断（429・5xx。resume で再開） /
            3 別のプロセスが実行中 / 4 認証エラー（収集全体を停止）
 """
 
@@ -138,6 +141,23 @@ def _parser() -> argparse.ArgumentParser:
     mode.add_argument("--apply", action="store_true")
     m.add_argument("--remove-unpublished", action="store_true")
     sub.add_parser("ingest-raw")
+    br = sub.add_parser("brands")
+    bs = br.add_subparsers(dest="brands_cmd", required=True)
+    bi = bs.add_parser("import")
+    bi.add_argument("--apply", action="store_true", help="書き込む（既定は件数の確認だけ）")
+    bs.add_parser("export")
+    bl = bs.add_parser("list")
+    bl.add_argument("--q")
+    bset = bs.add_parser("set")
+    bset.add_argument("name")
+    bset.add_argument("--aliases", help="カンマ区切り（正式名を含めてよい）")
+    bset.add_argument("--group")
+    bset.add_argument("--priority", choices=("top", "pick", "normal"))
+    bset.add_argument("--yahoo-id", type=int, action="append", dest="yahoo_ids")
+    bset.add_argument("--gender", choices=("men", "women", "unisex"))
+    bset.add_argument("--description")
+    bset.add_argument("--feature")
+    bset.add_argument("--note")
     cp = sub.add_parser("colorme-probe")
     cp.add_argument("--url", required=True)
     cp.add_argument("--pages", type=int, default=3)
@@ -349,7 +369,7 @@ def do_shopify(
 
 
 def add_shop_brands(ctx: Context) -> list[str]:
-    """Yahoo! の店の、マスタにないブランドをマスタ（brand_additions）に足す。
+    """Yahoo! の店の、マスタにないブランドをマスタ（DB の brands。自動追加）に足す。
 
     2026-12-11 ユーザー判断、2026-12-13 から全店（shops.yaml で add_brands: false の店は除く）。
     加工の前に呼ぶ。API は呼ばない。"""
@@ -548,8 +568,34 @@ def main(argv: list[str] | None = None) -> int:
         ctx.close()
 
 
+def do_brands(ctx: Context, args: argparse.Namespace) -> Any:
+    from collection import brand_admin
+
+    if args.brands_cmd == "import":
+        return brand_admin.import_legacy(ctx.repo, CONFIG_DIR, apply=args.apply)
+    if args.brands_cmd == "export":
+        return brand_admin.export(ctx.repo)
+    if args.brands_cmd == "list":
+        return brand_admin.search(args.q)
+    return brand_admin.set_brand(
+        ctx.repo,
+        args.name,
+        aliases=[a.strip() for a in args.aliases.split(",") if a.strip()] if args.aliases else None,
+        group=args.group,
+        priority=args.priority,
+        yahoo_brand_ids=args.yahoo_ids,
+        gender=args.gender,
+        description=args.description,
+        feature=args.feature,
+        note=args.note,
+    )
+
+
 def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
     cmd = args.cmd
+    if cmd == "brands":
+        out(do_brands(ctx, args))
+        return 0
     if cmd == "plan":
         out(plan(ctx, args.shop))
         return 0

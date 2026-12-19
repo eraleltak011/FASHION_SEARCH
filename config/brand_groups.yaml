@@ -1,0 +1,6 @@
+# ブランドの分類（タグID → 表示名）。ブランドごとの分類は DB の brands.brand_group（2026-12-19 から）
+groups:
+  tech_outdoor: 機能服・テック・都市型アウトドア
+  work_military_denim: ワーク・ミリタリー・デニム
+  everyday_domestic: 上質な日常着・小規模ドメブラ
+  sweat_knit_fabric: スウェット・ニット・生地特化

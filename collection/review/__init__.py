@@ -139,7 +139,8 @@ def list_items(
         cands = unknown_brands(db)
         out.update(total=len(cands), items=cands[offset : offset + limit] if share else [])
         out["note"] = (
-            "未知ブランドの採用・除外・タグ付けは brands.yaml の編集で行う（apply はない）"
+            "未知ブランドの採用・除外・タグ付けは python -m collection brands set "
+            "で行う（apply はない）"
         )
     else:
         units = TYPE_UNITS[kind]

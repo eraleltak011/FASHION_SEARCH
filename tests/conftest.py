@@ -20,6 +20,7 @@ def ok_payload() -> dict:
 @pytest.fixture(autouse=True)
 def _isolate_settings(monkeypatch, tmp_path):
     import app.main as m
+    from app import brand_master
 
     # ホストやコンテナの実環境変数をテストに持ち込まない
     for k in ("YAHOO_CLIENT_ID", "YAHOO_MIN_INTERVAL_SEC", "YAHOO_MAX_RETRIES"):
@@ -27,10 +28,14 @@ def _isolate_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("POSTGRES_DB", TEST_DB)
     monkeypatch.setenv("RAW_DIR", str(tmp_path / "raw"))
     get_settings.cache_clear()
-    m._provider = m._service = None
+    m._service = None
     m.clear_summary_cache()  # 集計のキャッシュをテストごとに空にする
+    # ブランドマスタ: DB に人の登録がないときはテスト用の YAML（固定の写し）を読む
+    monkeypatch.setattr(brand_master, "FALLBACK_DIR", FIXTURES / "brand_master")
+    brand_master.invalidate()
     yield
-    m._provider = m._service = None
+    brand_master.invalidate()
+    m._service = None
     get_settings.cache_clear()
 
 
@@ -48,11 +53,14 @@ def db():
                 "product_measurements, raw_products, "
                 "product_processing, product_overrides, collection_runs, collection_tasks, "
                 "collection_meta, legacy_migration, migration_snapshots, hidden_brands, unwanted_brands, "
-                "colorme_pages, item_details, product_sizes, brand_additions"
+                "colorme_pages, item_details, product_sizes, brand_additions, brands, brand_changes"
             )
     except (psycopg.OperationalError, MissingCredentialsError) as e:
         pytest.skip(f"test DB unavailable: {type(e).__name__}")
-    return repo
+    yield repo
+    # ブランドマスタの行を残さない（DB を使わないテストはテスト用の YAML を読む）
+    with repo.connect() as conn:
+        conn.execute("TRUNCATE brands, brand_changes")
 
 
 @pytest.fixture(autouse=True)

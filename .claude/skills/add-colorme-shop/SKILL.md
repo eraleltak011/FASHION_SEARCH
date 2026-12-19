@@ -69,7 +69,7 @@ docker compose run --rm app python -m collection colorme --shop cm-xxx --limit 4
 - 在庫あり／売り切れの割合（売り切ればかりなら、一覧の売り切れ表示を読めていない）
 - 説明文が入っているか、寸法（独自カテゴリ・実寸）が取れているか
 - ブランド（マスタのブランド / 取得元のブランド）。「非掲載: not_master_brand」が多ければ読み方を見直す
-- 自動で追加されたブランド（`brand_additions`）にブランドでない名前がないか。あれば `brand_ignore` に足し、
+- 自動で追加されたブランド（DB の `brands` の origin = auto）にブランドでない名前がないか。あれば `brand_ignore` に足し、
   消すのはユーザーに確認してから
 
 ## 5. 全件を取る

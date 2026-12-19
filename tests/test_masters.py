@@ -1,4 +1,4 @@
-"""config/brands.yaml・shops.yaml の整合性（推測したIDが紛れ込まないように）。"""
+"""ブランドマスタ（テスト用の写し）・shops.yaml の整合性（推測したIDが紛れ込まないように）。"""
 
 from pathlib import Path
 
@@ -8,7 +8,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load(name):
-    return yaml.safe_load((ROOT / "config" / name).read_text(encoding="utf-8"))
+    if name == "brands.yaml":  # 2026-12-19 から本物は DB。テストは固定の写しを見る
+        path = ROOT / "tests" / "fixtures" / "brand_master" / name
+    else:
+        path = ROOT / "config" / name
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def test_brands_have_ids_only_when_verified():
@@ -16,7 +20,7 @@ def test_brands_have_ids_only_when_verified():
     names = [b["name"] for b in doc["brands"]]
     assert len(names) == len(set(names))
     for b in doc["brands"]:
-        assert b["group"] in doc["groups"]
+        assert b["group"] in load("brand_groups.yaml")["groups"]
         assert b["priority"] in ("top", "pick", "normal")
         if b["yahoo_brand_ids"]:
             assert b["verified"], b["name"]

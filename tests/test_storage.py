@@ -224,10 +224,12 @@ def test_material_unknown_is_separated_and_grouping_picks_matching_offer(db):
     assert {p.source_product_id for p in r.products} == {"cheap", "unk"}
 
 
-def test_brand_tag_filter_uses_brand_tags(db):
+def test_brand_tag_filter_uses_brand_group(db):
     with db.connect() as conn:
-        conn.execute("TRUNCATE brand_tags")
-        conn.execute("INSERT INTO brand_tags VALUES ('A', 'work'), ('A', 'tech'), ('B', 'tech')")
+        conn.execute(
+            "INSERT INTO brands (name, origin, brand_group) "
+            "VALUES ('A', 'manual', 'work'), ('B', 'manual', 'tech')"
+        )
     for sid, brand in (("a", "A"), ("b", "B"), ("c", "C")):
         _insert(db, sid)
         with db.connect() as conn:
@@ -236,7 +238,8 @@ def test_brand_tag_filter_uses_brand_tags(db):
             )
     ids = lambda r: sorted(p.source_product_id for p in r.products)  # noqa: E731
     assert ids(db.search_products(brand_tags=["work"])) == ["a"]
-    assert ids(db.search_products(brand_tags=["tech"])) == ["a", "b"]
+    assert ids(db.search_products(brand_tags=["tech"])) == ["b"]
+    assert ids(db.search_products(brand_tags=["work", "tech"])) == ["a", "b"]
     assert ids(db.search_products(brand_tags=["work"], brands=["C"])) == ["a", "c"]
 
 

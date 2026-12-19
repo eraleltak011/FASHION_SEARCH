@@ -266,7 +266,7 @@ class ShopResult:
     truncated: bool = False  # 一覧のページ数の上限で、載っている商品を全部は見られなかった
     listing_stock: bool = True  # 一覧で在庫が分かるか（売り切れの印が1つもない店は False）
     known_sold_out: int = 0  # 在庫が一覧で分からず、保存済みで在庫切れ → 取り直さない
-    unwanted: int = 0  # 保存済みで不要ブランド（DB の unwanted_brands）→ 取り直さない
+    unwanted: int = 0  # 保存済みで不要ブランド（DB の brands.unwanted）→ 取り直さない
     due: int = 0
     fetched: int = 0
     stored: int = 0

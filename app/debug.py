@@ -6,7 +6,7 @@ GET /api/debug/no-measurements            採寸（実寸）が読めていな�
 GET /api/debug/overview                   データの状態（件数・読み取りの割合・名寄せ・収集）
 GET /api/debug/groups                     名寄せ（同じ商品のまとめ）とその出品
 GET /api/debug/brands                     ブランドごとの掲載数・ショップ数（不要ブランドの登録用）
-GET /api/debug/unwanted-brands            不要ブランド（DB の unwanted_brands）と非掲載の商品数
+GET /api/debug/unwanted-brands            不要ブランド（DB の brands.unwanted）と非掲載の商品数
 POST /api/debug/unwanted-brands           不要ブランドに登録する（掲載中の商品をすぐ外す）
 DELETE /api/debug/unwanted-brands/{name}  不要ブランドを解除する（次の加工で商品が戻る）
 
@@ -203,7 +203,7 @@ class DebugOverview(BaseModel):
     multi_groups: int  # 出品が2つ以上のグループ
     candidates: int  # 未確定の重複候補
     review_pending: int  # 判断待ちの項目（抽出・カテゴリ。商品×項目の数）
-    brand_additions: int  # 自動で追加したブランド
+    brand_additions: int  # 自動で追加したブランド（brands の origin = auto）
     runs: list[DebugRun]  # Yahoo! の収集の実行（新しい順）
     colorme_last_checked: datetime | None
     last_processed: datetime | None
@@ -249,7 +249,7 @@ def debug_overview() -> DebugOverview:
             "SELECT count(*) FROM product_processing p, jsonb_each(p.units) u "
             "WHERE p.publish AND u.value->>'status' = 'review'"
         ) or 0,
-        brand_additions=one("SELECT count(*) FROM brand_additions") or 0,
+        brand_additions=one("SELECT count(*) FROM brands WHERE origin = 'auto'") or 0,
         runs=[DebugRun(**dict(zip(run_keys, r, strict=True))) for r in _rows(
             "SELECT id, status, shops, request_count, started_at, finished_at, error "
             "FROM collection_runs ORDER BY id DESC LIMIT 10")],
@@ -640,7 +640,7 @@ def debug_no_measurements(
 # （Yahoo!・Shopify は保存しない、カラーミーは保存済みの商品を取り直さない。collection/）
 class DebugBrand(BaseModel):
     name: str
-    auto: bool  # 自動で追加したブランド（brands.yaml にない）
+    auto: bool  # 自動で追加したブランド（人の登録ではない）
     published: int  # 掲載（products にある）
     shown: int  # 掲載かつ在庫あり（画面に出る）
     shops: int  # 掲載している店の数
@@ -693,7 +693,8 @@ class UnwantedBrand(BaseModel):
     unwanted: bool  # false = 解除した（記録として残す）
     reason: str  # unneeded（不要）/ not_brand（ブランドではない名前）
     note: str | None
-    source: str  # yaml（config/hidden_brands.yaml から取り込み）/ screen（画面で登録）
+    origin: str  # manual（人の登録）/ auto（自動追加）/ name_only（マスタにない名前。印だけ）
+    source: str | None  # yaml（以前の設定ファイルから取り込み）/ screen（画面）/ cli など
     removed: int  # 画面で登録したときに外した掲載中の商品の数
     hidden: int  # いま非掲載（理由 hidden_brand）の商品のうち、ブランド名が当たるもの
     updated_at: datetime
@@ -743,28 +744,14 @@ def _after_change() -> None:
 @router.post("/unwanted-brands", response_model=UnwantedBrandResult)
 def debug_add_unwanted_brand(body: UnwantedBrandIn) -> UnwantedBrandResult:
     """不要ブランドに登録する。マスタの名前・別名に当たれば正式名と別名で登録する。"""
-    from app.brand_master import load_brands
     from app.main import _db_call, get_service
     from app.masters import brand_key
 
     text = body.name.strip()
-    key = brand_key(text)
-    if not key:
+    if not brand_key(text):
         raise HTTPException(422, "ブランド名を入れてください")
-    hit = next(
-        (
-            b
-            for b in load_brands()
-            if key in {brand_key(a) for a in [b["name"], *(b.get("aliases") or [])]}
-        ),
-        None,
-    )
-    name = hit["name"] if hit else text
-    aliases = [a for a in (hit.get("aliases") or []) if a != name] if hit else []
     note = (body.note or "").strip() or None
-    removed = _db_call(
-        lambda: get_service().repo.add_unwanted_brand(name, aliases, body.reason, note)
-    )
+    name, removed = _db_call(lambda: get_service().repo.add_unwanted_brand(text, body.reason, note))
     _after_change()
     return UnwantedBrandResult(name=name, removed=removed)
 

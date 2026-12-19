@@ -383,9 +383,8 @@ def test_register_brands_merges_and_skips(db):
     added = register_brands(cdb, m, ignore={"cm-test": ("Original Coat",)})
     assert added == ["Mossir"]
     with db.connect() as conn:
-        sql = "SELECT aliases FROM brand_additions WHERE name = 'Mossir'"
+        sql = "SELECT aliases FROM brands WHERE name = 'Mossir' AND origin = 'auto'"
         aliases = conn.execute(sql).fetchone()[0]
-        conn.execute("DELETE FROM brand_additions")
     assert set(aliases) == {"MOSSIR", "モシール"}
 
 

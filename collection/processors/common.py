@@ -102,8 +102,6 @@ RULE_FILES = (
     "app/providers/yahoo.py",
     "app/models/product.py",
     "collection/processors/common.py",
-    "config/brands.yaml",
-    "config/hidden_brands.yaml",
     "config/category_master.yaml",
     "config/color_families.yaml",
     "app/silhouette.py",
@@ -198,7 +196,8 @@ def rules_version(cfg: CollectionConfig) -> str:
             "files": _file_hashes(RULE_FILES),
             "shop_parsers": _file_hashes(tuple(parser_sources())),
             "publish": cfg.publish_signature(),
-            "auto_brands": brand_signature(),  # 自動で追加したブランドが増えたら加工し直す
+            # ブランドマスタ（DB）の名前・別名・ID が変わったら加工し直す
+            "brands": brand_signature(),
         }
     )
 
@@ -468,7 +467,7 @@ class Processor:
         # 取得元にカテゴリがない商品（カラーミー）は、商品名で服以外と分かれば載せない
         if not any(genres) and self.master.is_non_wear_name(hit.get("name")):
             return False, "non_wear"
-        # 非表示ブランド（config/hidden_brands.yaml。2026-12-13 ユーザー判断）は載せない
+        # 不要ブランド（DB の brands.unwanted。2026-12-13 ユーザー判断）は載せない
         brand = (hit.get("brand") or {}).get("name")
         if brand_key(brand) in self.hidden:
             return False, "hidden_brand"

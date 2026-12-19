@@ -29,6 +29,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from app import brand_master
 from app.brand_master import hidden_keys
 from app.masters import Masters, brand_key, is_wear_genre
 from collection.repository import CollectionRepository
@@ -184,7 +185,7 @@ def register_brands(
     provider: str = "colorme",
     shops: list[str] | None = None,
 ) -> list[str]:
-    """マスタにないブランドを brand_additions に足す。
+    """マスタにないブランドを DB の brands に足す（origin = auto）。
 
     - 大文字・小文字・記号の違いは1つにまとめ、いちばん多い書き方を表示名、ほかを別名にする
     - 同じ店で min_products 件以上あるものだけ（【USED】のような読み違いを避ける）
@@ -196,7 +197,7 @@ def register_brands(
     shops: この店の商品だけを見る（None は全部の店）
     """
     ignore = ignore or {}
-    hidden = hidden_keys()  # 非表示ブランド（config/hidden_brands.yaml）は足し直さない
+    hidden = hidden_keys()  # 不要ブランド（DB の brands.unwanted）は足し直さない
     # 店のカテゴリ名（本・雑誌かを見る）。固定の3つだけ。Yahoo! はジャンル名
     genre = {
         "colorme": "coalesce(raw_json->'_colorme'->>'category_name', genre_name)",
@@ -246,14 +247,25 @@ def register_brands(
             display = spell[k].most_common(1)[0][0]
             others = {b for b in spell[k] if b != display}
             readings = {r for b in spell[k] for nm in names[k] for r in _reading(nm, b)}
-            cur = conn.execute(
-                "INSERT INTO brand_additions (name, aliases, source, shop_id, products) "
-                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (name) DO NOTHING",
-                (display, Jsonb(sorted(others | readings)), provider, shop, sum(spell[k].values())),
-            )
             accepted.append(words)
-            if cur.rowcount:
-                added.append(display)
+            if conn.execute("SELECT 1 FROM brands WHERE name = %s", (display,)).fetchone():
+                continue
+            brand_master.upsert(
+                conn,
+                {
+                    "name": display,
+                    "aliases": sorted(others | readings),
+                    "origin": "auto",
+                    "source": provider,
+                    "shop_id": shop,
+                    "products": sum(spell[k].values()),
+                },
+                actor="collect",
+                action="auto_add",
+            )
+            added.append(display)
+        if added:
+            brand_master.snapshot(conn, brand_master.snapshot_dir())
     return added
 
 

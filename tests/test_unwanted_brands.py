@@ -1,4 +1,4 @@
-"""不要ブランド（DB の unwanted_brands。2026-12-19 ユーザー要望）。架空のデータだけを使う。
+"""不要ブランド（DB の brands.unwanted。2026-12-19 ユーザー要望）。架空のデータだけを使う。
 
 - デバッグ画面の API で登録・解除する（/api/debug/unwanted-brands）
 - 登録すると掲載中の商品をすぐ外す。解除すると次の加工の対象に戻す
@@ -43,6 +43,14 @@ def _brand(db, pid, master, brand=None):
         )
 
 
+def _unwanted(db, name, aliases):
+    from app import brand_master
+
+    with db.connect() as conn:
+        brand_master.upsert(conn, {"name": name, "aliases": aliases, "origin": "manual"}, actor="t")
+    db.add_unwanted_brand(name, "unneeded", None)
+
+
 def _published(db):
     with db.connect() as conn:
         return {r[0] for r in conn.execute("SELECT source_product_id FROM products")}
@@ -63,15 +71,16 @@ def test_register_hides_products_now_and_unregister_queues_reprocess(client, db)
     assert r.status_code == 200 and r.json() == {"name": "架空ブランド", "removed": 1}
     assert _published(db) == {"b", "c"}
 
-    # 別名つきで登録すると、取得元のブランド名が別名に当たる商品も外す
-    with db.connect() as conn:
-        conn.execute(
-            "UPDATE unwanted_brands SET unwanted = false WHERE brand_name = '架空ブランド'"
-        )
-    from app.storage.repository import Repository
+    # マスタの別名で登録すると正式名の行に印をつけ、取得元のブランド名が別名に当たる商品も外す
+    from app import brand_master
 
-    assert isinstance(db, Repository)
-    assert db.add_unwanted_brand("架空ブランド", ["Kaku Brand"], "unneeded", None) == 1
+    with db.connect() as conn:
+        brand_master.upsert(
+            conn,
+            {"name": "架空ブランド", "aliases": ["Kaku Brand"], "unwanted": False},
+            actor="test",
+        )
+    assert db.add_unwanted_brand("kaku brand", "unneeded", None) == ("架空ブランド", 1)
     assert _published(db) == {"c"}
     with db.connect() as conn:
         reasons = dict(
@@ -83,7 +92,9 @@ def test_register_hides_products_now_and_unregister_queues_reprocess(client, db)
 
     rows = client.get("/api/debug/unwanted-brands").json()
     me = next(u for u in rows if u["name"] == "架空ブランド")
-    assert me["unwanted"] is True and me["source"] == "screen" and me["aliases"] == ["Kaku Brand"]
+    assert (
+        me["unwanted"] is True and me["origin"] == "name_only" and me["aliases"] == ["Kaku Brand"]
+    )
 
     from app.brand_master import hidden_keys
 
@@ -97,10 +108,13 @@ def test_register_hides_products_now_and_unregister_queues_reprocess(client, db)
                 "SELECT source_product_id, needs_process FROM product_processing"
             ).fetchall()
         )
-        (flag,) = conn.execute(
-            "SELECT unwanted FROM unwanted_brands WHERE brand_name = '架空ブランド'"
+        flag, reason = conn.execute(
+            "SELECT unwanted, unwanted_reason FROM brands WHERE name = '架空ブランド'"
         ).fetchone()
+        actions = [a for (a,) in conn.execute("SELECT action FROM brand_changes ORDER BY id")]
     assert needs == {"a": True, "b": True, "c": False} and flag is False
+    assert reason == "unneeded"  # 解除しても理由は残す（画面の「解除したもの」）
+    assert actions == ["unwanted", "upsert", "unwanted", "restore"]
     assert "架空ブランド" not in hidden_keys()
 
 
@@ -109,20 +123,60 @@ def test_register_rejects_empty_name(client, db):  # noqa: F811
     assert client.post("/api/debug/unwanted-brands", json={"name": ""}).status_code == 422
 
 
-def test_yaml_rows_are_imported_once_and_unregistering_sticks(db):
-    from app.brand_master import clear_unwanted_cache, unwanted, yaml_unwanted
+def test_import_legacy_merges_and_is_idempotent(db, tmp_path):
+    """以前の置き場所（YAML・brand_additions・unwanted_brands）を brands に1回だけ取り込む。"""
+    from app import brand_master
+    from collection.brand_admin import import_legacy
 
-    first = yaml_unwanted()[0][0]  # config/hidden_brands.yaml の最初の行
-    assert {r["name"]: r["source"] for r in db.unwanted_brand_rows()}[first] == "yaml"
-    assert db.remove_unwanted_brand(first)
-    clear_unwanted_cache()
-    # 読み直しても yaml から取り込み直さない（解除のまま）
-    assert first not in {n for n, _ in unwanted()}
-    assert {r["name"]: r["unwanted"] for r in db.unwanted_brand_rows()}[first] is False
+    (tmp_path / "brands.yaml").write_text(
+        "brands:\n- name: MANUAL\n  aliases: [MANUAL, マニュアル]\n  group: tech_outdoor\n"
+        "  priority: top\n  yahoo_brand_ids: [1]\n  verified: 2026-12-10\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "hidden_brands.yaml").write_text(
+        "brands:\n- name: 店名\n  reason: not_brand\n", encoding="utf-8"
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO brand_additions (name, aliases, source, shop_id, products) VALUES "
+            "('AUTO', '[\"オート\"]', 'colorme', 'cm-x', 3), "
+            "('manual', '[]', 'colorme', 'cm-x', 2)"
+        )
+        conn.execute(
+            "INSERT INTO unwanted_brands (brand_name, aliases, unwanted, reason, source, updated_at) "
+            "VALUES ('オート', '{}', true, 'unneeded', 'screen', now())"
+        )
+    assert import_legacy(db, tmp_path)["auto"] == 1  # 確認だけ（書かない）
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM brands").fetchone()[0] == 0
+    brand_master.SNAPSHOT_DIR = tmp_path / "snap"
+    try:
+        out = import_legacy(db, tmp_path, apply=True)
+        again = import_legacy(db, tmp_path, apply=True)  # 2回目は何もしない
+        assert (again["manual"], again["auto"], again["name_only"]) == (0, 0, 0)
+    finally:
+        brand_master.SNAPSHOT_DIR = None
+    assert out | {"apply": True} == {
+        "apply": True, "manual": 1, "auto": 1, "name_only": 1, "unwanted": 2,
+        "already": 0, "skipped_auto_same_as_manual": 1,
+    }  # fmt: skip
+    with db.connect() as conn:
+        rows = {
+            r[0]: r[1:]
+            for r in conn.execute(
+                "SELECT name, origin, unwanted, brand_group, yahoo_brand_ids, "
+                "extra->>'verified' FROM brands"
+            )
+        }
+    assert rows == {
+        "MANUAL": ("manual", False, "tech_outdoor", [1], "2026-12-10"),
+        "AUTO": ("auto", True, None, [], None),  # 画面で不要にした（別名で当たる）
+        "店名": ("name_only", True, None, [], None),
+    }
 
 
 def test_yahoo_collection_skips_unwanted_brands(db, cdb, raw):  # noqa: F811
-    db.add_unwanted_brand("架空ブランド", ["KAKU"], "unneeded", None)
+    _unwanted(db, "架空ブランド", ["KAKU"])
     from app.brand_master import clear_unwanted_cache
 
     clear_unwanted_cache()
@@ -136,7 +190,7 @@ def test_yahoo_collection_skips_unwanted_brands(db, cdb, raw):  # noqa: F811
 
 
 def test_processing_hides_unwanted_brand_in_name_when_brand_is_empty(db, cdb):  # noqa: F811
-    db.add_unwanted_brand("架空ブランド", ["KAKU"], "unneeded", None)
+    _unwanted(db, "架空ブランド", ["KAKU"])
     from app.brand_master import clear_unwanted_cache
 
     clear_unwanted_cache()

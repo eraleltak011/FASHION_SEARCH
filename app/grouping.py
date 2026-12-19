@@ -134,7 +134,7 @@ class BrandResolver:
     def __init__(self, brands: Iterable[dict]):
         self.by_id: dict[int, str] = {}
         self.by_name: dict[str, str] = {}
-        self.display: dict[str, str] = {}  # 正式名のキー → 表示名（brands.yaml の name）
+        self.display: dict[str, str] = {}  # 正式名のキー → 表示名（マスタの name）
         for b in brands:
             canon = brand_key(b["name"])
             self.display[canon] = b["name"]

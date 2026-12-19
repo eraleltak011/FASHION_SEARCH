@@ -171,7 +171,7 @@ class Product(BaseModel):
     # 型番をどこから取ったか: "text"（説明文などの「品番:」表記）/ "name"（商品名の型番らしき語）
     model_number_source: Literal["text", "name"] | None = None
     jan_code: str | None = None
-    # マスタ（config/brands.yaml）の正式名。brand は Yahoo! の登録のまま残す
+    # マスタ（DB の brands）の正式名。brand は Yahoo! の登録のまま残す
     master_brand: str | None = None
     category: str | None = None
     category_id: int | None = None

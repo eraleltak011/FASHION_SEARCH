@@ -144,7 +144,7 @@ class Collector:
         self.now = now
         self.stats = CollectStats()
         self._inherited_gap: dict[str, int] = {}
-        # 不要ブランド（DB の unwanted_brands。2026-12-19 ユーザー要望）の商品は保存しない
+        # 不要ブランド（DB の brands.unwanted。2026-12-19 ユーザー要望）の商品は保存しない
         self.unwanted = hidden_keys()
         self._unwanted_seen: set[str] = (
             set()

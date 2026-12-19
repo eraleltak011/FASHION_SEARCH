@@ -77,7 +77,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
     strategy: shop_category     # 既定。shop_brands は不要な商品が極端に多い大きな店舗だけ
     interval_hours: 24
     brand_policy: exclude       # all（既定） / exclude / include
-    exclude_brands: [EXAMPLE BRAND]   # brands.yaml の name。取得後に Python で除く
+    exclude_brands: [EXAMPLE BRAND]   # ブランドマスタ（DB の brands）の name。取得後に Python で除く
     # request_brands: [...]     # strategy: shop_brands のときの API の条件（取得後の除外とは別）
 ```
 除外・許可はブランドID・正規化したブランド名・別名で判定する。除外では商品名の部分一致を使わない。
@@ -117,7 +117,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 
   `review summary` で、種類・状態・理由ごとと、店舗ごとの判断待ちを数えられる
 - 掲載（`products` に載せる）: マスタのブランド（`app/masters.py` の `keep_hit`）だけ。マスタは
-  `config/brands.yaml` ＋ 自動で足したブランド（`brand_additions`。2026-12-13 から Yahoo! も全店で足す）。
+  DB の `brands`（人の登録 ＋ 自動で足したブランド。2026-12-13 から Yahoo! も全店で足す）。
   ブランドの登録がない商品は、商品名にマスタのブランド名があるときだけ載せる。未知ブランドを一律に載せるかは
   `config/collection.yaml` の `publish.unknown_brands`（既定 false、現行の方針）
 

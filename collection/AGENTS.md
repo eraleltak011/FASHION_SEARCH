@@ -21,8 +21,8 @@ docker compose run --rm app python -m collection run      # 収集 → 機械加
 出力は短い JSON。商品の中身は出ない。リポジトリ全体・DB 全体・API の生レスポンスを読む必要はない。
 - 一覧は在庫ありだけを取る（`in_stock_only`、2026-12-11 ユーザー判断）。完了した店で一覧に出なかった商品は
   在庫切れになる（`stock_out`）。`stock_out_skipped` の `too_many` は一覧の異常の疑い → 件数と例を確かめる
-- ブランド（2026-12-13 ユーザー判断）: Yahoo! の全店で、マスタにない登録ブランドを `brand_additions`
-  （source = yahoo）に自動で足して表示する（加工の前。同じ店で2件以上ある名前だけ）。足さない店は
+- ブランド（2026-12-13 ユーザー判断）: Yahoo! の全店で、マスタにない登録ブランドをブランドマスタ
+  （DB の `brands`、origin = auto・source = yahoo）に自動で足して表示する（加工の前。同じ店で2件以上ある名前だけ）。足さない店は
   `shops.yaml` に `add_brands: false`。「ブランド登録なし」・一般語（`NOT_BRANDS`）は足さない
 
 ## カラーミーショップの店舗（`collection/colorme/`。Yahoo! の収集とは別）
@@ -43,9 +43,9 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
 - 取った商品ページの HTML は `data/raw/colorme/<店舗ID>/<pid>.html.gz` に残す（最新の1つ。Git 管理外。
   読み取りを直したとき、取り直さずに確かめるため）。取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は `product_sizes`
-- ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brand_additions` に自動で追加して表示する
+- ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brands`（origin = auto）に自動で追加して表示する
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
-  `brand_additions` から消す（消すのはユーザーに確認してから）
+  不要ブランド（理由 not_brand）にする（`brands` の行を消すのはユーザーに確認してから）
 
 ## Shopify の店舗（`collection/shopify/`。カラーミーと同じ作り）
 ```bash
@@ -60,7 +60,7 @@ docker compose run --rm app python -m collection shopify --shop sp-maiden --limi
 - 在庫: variants[].available（どれか1つ true で在庫あり。個数は分からないので product_sizes の quantity は空）。
   まだ保存していない在庫切れの商品は保存しない。一覧を最後まで取れた店で、一覧に出なくなった在庫ありの商品は
   在庫切れ（`unlisted`、raw_json._stock_update.reason = not_listed）。`--limit`・エラーで一覧が途中（`truncated`）なら何もしない
-- ブランド: `vendor`。マスタになければ `brand_additions`（source = shopify）に自動で追加。ブランドでない vendor
+- ブランド: `vendor`。マスタになければ `brands`（origin = auto、source = shopify）に自動で追加。ブランドでない vendor
   （店名・「USED&VINTAGE」）は店の `brand_ignore` に。`used_vendors` の商品は中古
 - カテゴリ: tags・product_type のうち服の種類の名前（「アウター」「コート」）。性別は MENS / WOMENS のタグ
 - 新着: published_at（なければ created_at）。取った JSON は `data/raw/shopify/<店舗ID>/products.json.gz`（最新の1つ）
@@ -116,27 +116,34 @@ python -m collection reindex                            # 検索用の列・行�
     （focus は画面のショップ紹介に出るので、店の特徴だけを書く。足した日などの作業メモは `added:` に書く。2026-12-18）
   - 「ブランド一覧」の列（2026-12-13 時点）: A ブランド名・B 要/不要・C 正しいブランド名か・D タグ・E カテゴリ・
     F Yahoo!ブランドID・G ID確認状況・H 優先度・I 別名・J 特徴・K 確認記録・L API調査メモ・M 取り扱っている店・N 商品数。
-    B と C は人が書く列。マスタ（config/brands.yaml）の行と、自動で足したブランド（brand_additions）の行がある。自動の行は
+    B と C は人が書く列。人が登録したブランド（`brands` の origin = manual）の行と、自動で足したブランド（origin = auto）の行がある。自動の行は
     ブランド名・（空）×5・「自動追加」・（空）・別名（名前と同じなら空）・（空）・「<日付> <取得元>から自動追加」・（空）・取り扱っている店（4店まで＋「ほかN店」）・「商品 N点」
   - 書いたら「Research_Log」に1行（日付・対象・結果・備考）
 - シートにある名前とは足さない（名前で突き合わせる）。ブランドでない名前（「Used Books」などの商品区分）と、
-  非表示のブランド（config/hidden_brands.yaml）は足さない。先頭が `'` `+` `=` の名前は `'` を付けて文字として書く
+  不要ブランド（`brands.unwanted`）は足さない。先頭が `'` `+` `=` の名前は `'` を付けて文字として書く
 - 既存の行は書き換えない（人が書いた列がある）。例外は人が B・C 列に書いた指示に従うとき（下）
 
 ### シートの B・C 列の指示を反映する（2026-12-13 ユーザー依頼）
 - C 列（正しいブランド名か）に書かれた候補は、商品の実物（ブランド欄・商品名）と公式表記を見て確認し、
-  正しい名前への改名・別名の追加・同じブランドの行のまとめ（config/brands.yaml の aliases、brand_additions の改名）を行う。
+  正しい名前への改名・別名の追加・同じブランドの行のまとめ（`python -m collection brands set 名前 --aliases ...`）を行う。
   結果は C 列に「対応: …」と書き、A 列の名前も直す。判断できないものは C 列に「要確認: …」と書いてユーザーに聞く。
-- B 列が「不要」のブランドと、ブランドでない名前（商品区分・店名など）は `config/hidden_brands.yaml`
-  （`brands:` に name・reason（`unneeded` / `not_brand`）・decided）に移し、シートの「非表示ブランド」タブにも同じ行を足す。非表示のブランドは
+- B 列が「不要」のブランドと、ブランドでない名前（商品区分・店名など）は不要ブランドにする（デバッグ画面
+  `/debug/brands`、理由 `unneeded` / `not_brand`）。シートの「非表示ブランド」タブにも同じ行を足す。不要ブランドは
   マスタの読み込み（`app/brand_master.load_brands`）で除かれ、`publish` で `hidden_brand` として検索に出ない。
-  自動追加（`add_brands`）でも足さない。消すのではなく非表示なので、戻すときは hidden_brands.yaml から外す。
-- 2026-12-19 から、不要ブランドの正は DB の `unwanted_brands`（デバッグ画面 `/debug/brands` で登録・解除）。
-  hidden_brands.yaml の行は読むときに DB へ取り込む（まだない名前だけ）。画面で解除した名前は yaml にあっても戻らないので、
-  yaml から外すだけでは戻らない（画面で解除する）。不要ブランドは収集の対象外: Yahoo!・Shopify は保存しない
-  （Yahoo! の除外理由 `brand_unwanted`）、カラーミーは保存済みの商品を取り直さない。ブランド欄が空の商品は商品名の
-  ブランド名（単語の区切りつき）で外す
-- 変えたら `process` → `group` をやり直す（ルールの版が変わるため）。
+  自動追加（`add_brands`）でも足さない。消すのではなく印なので、戻すときは画面で解除する。
+  不要ブランドは収集の対象外: Yahoo!・Shopify は保存しない（Yahoo! の除外理由 `brand_unwanted`）、カラーミーは
+  保存済みの商品を取り直さない。ブランド欄が空の商品は商品名のブランド名（単語の区切りつき）で外す
+
+### ブランドマスタ（2026-12-19 ユーザー判断: DB の `brands` に一本化）
+- 人の登録（origin = manual。以前の `config/brands.yaml`）・自動追加（auto。以前の `brand_additions`）・
+  不要の印だけの名前（name_only）を1つの表に持つ。不要は `unwanted` 列（以前の `unwanted_brands`・`config/hidden_brands.yaml`）
+- 足す・直す: `python -m collection brands set 名前 [--aliases A,B] [--group タグ] [--priority top|pick|normal]
+  [--yahoo-id N] [--gender men|women|unisex] [--feature 文] [--note 文]`。探す: `brands list --q 語`。
+  Yahoo! のブランドIDは API のレスポンスで確かめたものだけ（推測しない）。分類の名前は `config/brand_groups.yaml`
+- 変更は `brand_changes` に前後の値が残り、`data/brand_snapshots/`（latest と日付ごと30個。Git 管理外）に YAML で書き出す。
+  DB が壊れたときはバックアップ（`data/backups/`）かこの控えから戻す
+- テストは DB ではなく `tests/fixtures/brand_master/`（一本化した日の写し。固定）を読む
+- 名前・別名・ブランドIDを変えたら `process` → `group` をやり直す（ルールの版が変わるため。不要の登録・解除は版を変えない）。
 
 ## 設定
 - 店舗: `config/shops.yaml`（`enabled`、`collection: {strategy, interval_hours, brand_policy, include_brands, exclude_brands, request_brands}`）

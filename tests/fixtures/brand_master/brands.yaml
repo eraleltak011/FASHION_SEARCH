@@ -1,3 +1,6 @@
+# テスト用のブランドマスタ（2026-12-19 に DB の brands へ移す前の config/brands.yaml の写し。固定）。
+# 本物のマスタは DB（python -m collection brands ...・デバッグ画面）。ここを直しても本物は変わらない。
+# DB に人の登録がないテストでは、app.brand_master.FALLBACK_DIR からこのファイルを読む。
 # ブランドマスタ（2026-12-10 ユーザー提供の候補リストで拡張）
 # - group: tech_outdoor / work_military_denim / everyday_domestic / sweat_knit_fabric（groups 参照）
 # - priority: top（特に優先）/ pick（おすすめ20選）/ normal

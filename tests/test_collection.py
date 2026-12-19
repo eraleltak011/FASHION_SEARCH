@@ -720,7 +720,7 @@ def test_add_brands_registers_only_flagged_yahoo_shops(db):
         assert register_brands(cdb, m, provider="yahoo", shops=["shop-new"]) == ["NEWBRAND"]
     finally:
         with db.connect() as conn:
-            conn.execute("DELETE FROM brand_additions")
+            conn.execute("DELETE FROM brands")
 
 
 def test_yahoo_brands_skip_prefix_rule(db):
@@ -741,4 +741,4 @@ def test_yahoo_brands_skip_prefix_rule(db):
         assert sorted(added) == ["NORTH SIDE", "NORTH SIDE LAB"]
     finally:
         with db.connect() as conn:
-            conn.execute("DELETE FROM brand_additions")
+            conn.execute("DELETE FROM brands")

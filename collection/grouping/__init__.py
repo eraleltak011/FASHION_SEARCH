@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.brand_master import load_brands
+from app.brand_master import signature as brand_signature
 from app.category_master import get_master
 from app.grouping import BrandResolver, Item, build_groups, norm_model
 from app.storage.repository import Repository
@@ -23,7 +24,6 @@ from collection.repository import CollectionRepository
 REBUILD_HOURS = 24
 GROUPING_FILES = (
     "app/grouping.py",
-    "config/brands.yaml",
     "config/category_master.yaml",
     "config/color_families.yaml",  # 色違いの判定に使う
 )
@@ -41,6 +41,7 @@ def signature(rows: list[tuple], decisions: dict) -> str:
             "rows": stable_hash(inputs, n=32),
             "decisions": stable_hash(sorted(f"{a}|{b}|{d}" for (a, b), d in decisions.items())),
             "rules": _file_hashes(GROUPING_FILES),
+            "brands": brand_signature(),  # ブランドマスタ（DB）の名前・別名・ID
         },
         n=32,
     )
@@ -76,7 +77,7 @@ def run_grouping(
         return {"rebuilt": False, "price_refreshed": refresh_prices(repo), "products": len(rows)}
 
     master = get_master()
-    resolver = BrandResolver(load_brands())  # brands.yaml ＋ 自動で追加したブランド
+    resolver = BrandResolver(load_brands())  # ブランドマスタ（DB）
     items, extra = [], {}
     for key, bid, brand, name, model, jan, price, cond, cat, shop, image, msrc, fams in rows:
         top = master.group(cat) if cat and cat in master.nodes else None

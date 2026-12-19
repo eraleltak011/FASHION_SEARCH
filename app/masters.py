@@ -204,7 +204,7 @@ class Masters:
 
 
 def load_masters(config_dir: Path = CONFIG) -> Masters:
-    from app.brand_master import load_brands  # brands.yaml ＋ 自動で追加したブランド
+    from app.brand_master import load_brands  # ブランドマスタ（DB）
 
     brands = load_brands(config_dir)
     return Masters(
@@ -222,7 +222,7 @@ def load_masters(config_dir: Path = CONFIG) -> Masters:
 
 def auto_aliases(brands: list[dict[str, Any]]) -> frozenset[str]:
     """自動で足したブランドの別名（商品名からは区切りつきで探す。2026-12-13）。
-    マスタ（brands.yaml）にも同じ表記があれば、マスタの探し方（部分一致）のまま。"""
+    マスタ（人の登録）にも同じ表記があれば、マスタの探し方（部分一致）のまま。"""
     manual = {a for b in brands if not b.get("auto") for a in [b["name"], *b.get("aliases", [])]}
     return frozenset(
         a

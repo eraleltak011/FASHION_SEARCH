@@ -430,7 +430,7 @@ def test_register_brands_from_vendor(db):
     assert refresh_brands(cdb, ignore, m) == 2  # USED&VINTAGE を空欄に
     assert register_brands(cdb, m, ignore=ignore) == ["NEWBRAND"]
     with db.connect() as conn:
-        assert conn.execute("SELECT source FROM brand_additions").fetchone()[0] == "shopify"
+        assert conn.execute("SELECT source FROM brands").fetchone()[0] == "shopify"
 
 
 # ---------------------------------------------------------------------- 下調べ・CLI

@@ -19,8 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import yaml  # noqa: E402
-
+from app.brand_master import load_brands  # noqa: E402
 from app.logging_setup import setup_logging  # noqa: E402
 from app.masters import load_masters  # noqa: E402
 from app.providers.base import (  # noqa: E402
@@ -44,7 +43,7 @@ def main() -> int:
     ap.add_argument("--refresh", action="store_true")
     args = ap.parse_args()
     setup_logging()
-    brands = yaml.safe_load((ROOT / "config/brands.yaml").read_text(encoding="utf-8"))["brands"]
+    brands = load_brands()  # ブランドマスタ（DB）
     ctx = open_context()
     collector = Collector(ctx.db, ctx.raw, ctx.provider(), ctx.cfg)
     keep = load_masters().keep_hit

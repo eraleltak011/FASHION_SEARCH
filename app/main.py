@@ -350,12 +350,10 @@ def _shop_options(registered: list[dict], rows: list) -> list[ShopOption]:
 @app.get("/api/options", response_model=Options)
 def options() -> Options:
     """画面の選択肢。APIで確認済みのブランドID・ストアIDだけを返す。"""
-    brands_doc = {"brands": load_brands()}  # brands.yaml ＋ 自動で追加したブランド
+    brands_doc = {"brands": load_brands()}  # ブランドマスタ（DB。人の登録 ＋ 自動追加）
     shops = yaml.safe_load((ROOT / "config/shops.yaml").read_text(encoding="utf-8"))["shops"]
     try:
         repo = get_service().repo
-        repo.seed_brand_tags(brands_doc["brands"])
-        tags = repo.brand_tags()
         counts = repo.master_brand_counts()  # 保存済みの商品がある（選択肢に出す）ブランド
         # 表示する件数は、検索の既定（新品・在庫あり・同じ商品は1件）と同じ数え方
         listed = {b.name: b.count for b in _brand_summaries()[0]}
@@ -364,7 +362,6 @@ def options() -> Options:
     except Exception:  # noqa: BLE001  DB が無くても選択肢は返す
         counts = {}
         listed = {}
-        tags = {}
         stock_sizes = {}
         shop_rows = []
     return Options(
@@ -376,7 +373,7 @@ def options() -> Options:
                 aliases=[a for a in b.get("aliases") or [] if a != b["name"]],
                 brand_ids=b["yahoo_brand_ids"],
                 group=b.get("group"),
-                tags=tags.get(b["name"], [b["group"]] if b.get("group") else []),
+                tags=[b["group"]] if b.get("group") else [],
                 priority=b.get("priority", "normal"),
                 count=listed.get(b["name"], 0),
             )
@@ -1048,18 +1045,13 @@ def _brand_summaries_uncached() -> tuple[list[BrandSummary], dict[str, dict]]:
     master = brand_master()
     repo = _db_call(lambda: get_service().repo)
     stats = _db_call(repo.brand_stats)
-    try:
-        repo.seed_brand_tags(load_brands())
-        tags = repo.brand_tags()
-    except psycopg.Error:
-        tags = {}
     out = []
     for b in master["brands"]:
         st = stats.get(b["name"], {})
         out.append(
             BrandSummary(
                 name=b["name"], slug=b["slug"], aliases=b["aliases"],
-                tags=tags.get(b["name"], [b["group"]] if b["group"] else []),
+                tags=[b["group"]] if b["group"] else [],
                 priority=b["priority"], count=st.get("count", 0),
                 sale_count=st.get("sale_count", 0),
                 shop_count=len(st.get("shops", [])), cover=st.get("cover"),

@@ -375,3 +375,41 @@ CREATE TABLE IF NOT EXISTS brand_additions (
 -- ブランドの対象（2026-12-11 追加。men / women / unisex。未設定は NULL。まだ判定には使わない）
 ALTER TABLE brand_additions ADD COLUMN IF NOT EXISTS gender text
     CHECK (gender IN ('men', 'women', 'unisex'));
+
+-- ブランドマスタ（2026-12-19 ユーザー判断: DB に一本化。app/brand_master.py）
+-- 人が登録したもの（manual。以前の config/brands.yaml）・自動追加（auto。以前の brand_additions）・
+-- マスタに出さず不要の印だけの名前（name_only）を1つの表に持つ。不要ブランドは unwanted 列
+-- （以前の unwanted_brands・config/hidden_brands.yaml）。商品データではないので期限で消さない
+CREATE TABLE IF NOT EXISTS brands (
+    name             text        PRIMARY KEY,                -- 表示名（正式名）
+    aliases          text[]      NOT NULL DEFAULT '{}',      -- 別の書き方（カナ表記など）
+    origin           text        NOT NULL CHECK (origin IN ('manual', 'auto', 'name_only')),
+    source           text,        -- manual: yaml / screen / cli、auto: colorme / shopify / yahoo
+    brand_group      text,        -- 分類（config/brand_groups.yaml のタグID）
+    priority         text        NOT NULL DEFAULT 'normal',  -- top / pick / normal
+    yahoo_brand_ids  integer[]   NOT NULL DEFAULT '{}',
+    gender           text        CHECK (gender IN ('men', 'women', 'unisex')),
+    description      text,
+    feature          text,
+    unwanted         boolean     NOT NULL DEFAULT false,     -- 不要（検索に出さず、収集の対象外）
+    unwanted_reason  text,        -- unneeded / not_brand（解除しても残す＝解除した記録）
+    note             text,        -- 判断のメモ
+    shop_id          text,        -- auto: 最初に見つけた店舗
+    products         integer,     -- auto: 見つけたときの商品数
+    extra            jsonb       NOT NULL DEFAULT '{}',      -- そのほかの項目（verified・added・position など）
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS brands_group ON brands (brand_group);
+
+-- ブランドマスタの変更記録（前後の値。誰が: screen / cli / collect / import）
+CREATE TABLE IF NOT EXISTS brand_changes (
+    id          bigserial   PRIMARY KEY,
+    brand_name  text        NOT NULL,
+    action      text        NOT NULL,
+    before      jsonb,
+    after       jsonb,
+    actor       text        NOT NULL,
+    at          timestamptz NOT NULL DEFAULT now()
+);
+

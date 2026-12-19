@@ -1,4 +1,4 @@
-"""ブランド・ショップのマスタ（config/brands.yaml, config/shops.yaml）を画面用にまとめる。
+"""ブランド・ショップのマスタ（DB の brands、config/shops.yaml）を画面用にまとめる。
 
 - 紹介文などは、マスタに登録された値（管理者・ユーザーが書いたもの）だけを返す。推測で作らない。
   - ブランド: description（紹介文。未登録なら None）/ feature（ユーザー提供リストの特徴メモ）
@@ -24,7 +24,7 @@ def brand_slug(name: str) -> str:
 
 
 def brand_master() -> dict:
-    """brands.yaml ＋ 自動で追加したブランド（auto: True）。"""
+    """ブランドマスタ（人の登録 ＋ 自動追加 auto: True）。"""
     from app.brand_master import cache_key
 
     return _brand_master(cache_key())
@@ -32,9 +32,8 @@ def brand_master() -> dict:
 
 @lru_cache(maxsize=2)
 def _brand_master(sig: str) -> dict:
-    from app.brand_master import load_brands, yaml_doc
+    from app.brand_master import groups, load_brands
 
-    doc = yaml_doc()
     brands = []
     for b in load_brands():
         brands.append(
@@ -50,7 +49,7 @@ def _brand_master(sig: str) -> dict:
                 "auto": bool(b.get("auto")),
             }
         )
-    return {"groups": doc.get("groups", {}), "brands": brands}
+    return {"groups": groups(), "brands": brands}
 
 
 @lru_cache(maxsize=1)

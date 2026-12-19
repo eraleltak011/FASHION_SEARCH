@@ -105,7 +105,7 @@ app/
   - ショップ一覧（`/debug/shops`）: カラーミー（colorme_shops.yaml）／Yahoo! 店舗マスタ（shops.yaml）／Yahoo! そのほか、に分けて件数・見たページ数・最終取得。設定にあって未取得の店・停止中の店も出す。ショップの全商品
   - 名寄せ（`/debug/groups`）: 出品が2つ以上のグループと出品（取得元・まとめの理由・キーワードで絞る）
   - ブランドと不要ブランド（`/debug/brands`。2026-12-19 ユーザー要望）: ブランドごとの掲載数・店の数と、不要ブランドの登録・解除。
-    不要ブランドは DB の `unwanted_brands` に持つ（`config/hidden_brands.yaml` の行は読むときに取り込む。解除した行は `unwanted = false` で残し、取り込み直さない）。
+    不要ブランドは DB の `brands.unwanted` に持つ（マスタにない名前は origin = name_only の行。解除しても `unwanted_reason` を残し、「解除したもの」に出す）。
     登録すると掲載中の商品をすぐ外し（`publish_reason = hidden_brand`。商品データは消さない）、グループの件数を数え直す。
     これからの収集では、Yahoo!・Shopify は保存せず（Yahoo! の除外理由 `brand_unwanted`）、カラーミーは保存済みの商品を取り直さない（新しい商品はブランドが分からないので一度だけ取る）。
     解除すると非掲載（hidden_brand）の商品を再加工の対象に戻し、次の `python -m collection process` で画面に戻る。
@@ -123,7 +123,7 @@ app/
 - 商品ページ: `palette` と `offer_colors`（出品ごとの系統 ID）。色を押すと「取扱ショップと価格」をその色の出品に絞る
 
 ## ブランドの対象（gender。2026-12-11 追加）
-- ブランドマスタに `gender`（men / women / unisex / null）。`config/brands.yaml` は各ブランドの `gender:`、自動追加のブランドは `brand_additions.gender`。まだ判定・検索には使わない（加工ルールのバージョンにも入れない）
+- ブランドマスタに `gender`（men / women / unisex / null）。DB の `brands.gender`。まだ判定・検索には使わない（加工ルールのバージョンにも入れない）
 - 2026-12-11 ユーザー決定: DOSA はレディース（women）
 
 ## 独自カテゴリ（2026-12-10 追加）
@@ -229,7 +229,9 @@ collection/
 | `collection_meta` | 店舗の最終完了日時・前回の分割・重複まとめの入力の署名 | — |
 | `search_requests` / `search_results` | 旧方式の検索キャッシュ（廃止。書き込みはない。残りは7日で消える） | 7日 |
 | `migration_snapshots` | 移行前後の比較（商品ごとの項目のハッシュだけ） | 7日 |
-| `unwanted_brands` | 不要ブランド（デバッグ画面で登録・解除。収集の対象外・検索に出さない。hidden_brands.yaml から取り込み） | 消さない（解除は unwanted = false） |
+| `brands` | ブランドマスタ（人の登録・自動追加・不要の印。2026-12-19 に YAML と DB の3つの表から一本化） | 消さない（解除は unwanted = false） |
+| `brand_changes` | ブランドマスタの変更記録（前後の値・誰が） | 消さない |
+| `brand_additions` / `unwanted_brands` / `brand_tags` | 旧・ブランドの表（2026-12-19 に `brands` へ取り込み済み。読み書きしない） | 削除はユーザーに確認してから |
 | `hidden_brands` | 旧・非表示ブランド（使っていない。表だけ残っている） | 2026-12-11 ユーザー判断でデータを削除（各ブラウザへの取り込み後） |
 | `data/backups/*.dump` | pg_dump のバックアップ（ローカルだけ） | 7日 |
 
@@ -260,11 +262,21 @@ collection/
   入力も `input_hash` も今までと同じなので、既存の判断記録はそのまま使える。
 - 詳細の文章が変わったときだけ `needs_process` を立てて加工し直す。保持は RAW と同じ。
 
-## ブランドの自動追加（brand_additions。2026-12-10）
+## ブランドマスタ（DB の brands。2026-12-19 に一本化）
+- 2026-12-19 ユーザー判断: ブランドは約2,000件あり、ほとんどが自動追加と画面の操作で増えるため、YAML（人の登録・不要）と
+  DB（自動追加・不要・タグ）の二重管理をやめ、DB の `brands` 1つにした（`python -m collection brands import --apply` で取り込み）。
+- 読み込みは `app/brand_master.py`（30秒ごとに読み直す）。人の登録が先、自動追加は人の登録・不要と同じ名前・別名なら出さない。
+- 変更: CLI（`python -m collection brands set`）・デバッグ画面（不要の登録・解除）・収集（自動追加）。どれも `brand_changes` に
+  前後の値を残し、`data/brand_snapshots/` に YAML で書き出す（DB が壊れたときの控え）。
+- 分類（タグ）は `brands.brand_group`（表示名は `config/brand_groups.yaml`）。検索のタグ絞り込みもこの列を読む
+  （以前の `brand_tags` は YAML から作る写しで、ずれていた）。
+- 加工ルールの版には、名前・別名・ブランドID・人か自動かのハッシュを入れる（不要の印・性別・説明は入れない）。
+
+## ブランドの自動追加（2026-12-10）
 - ショップ駆動で取った商品（カラーミー・Shopify の店舗、2026-12-13 から Yahoo! の全店）は、マスタにないブランドを
   自動で追加して表示する（ユーザー判断。Yahoo! は `shops.yaml` の `add_brands: false` の店だけ除く）。
-- `config/brands.yaml` は人が管理するので、自動の追加は DB の `brand_additions` に入れ、`app/brand_master.py` で
-  両方を合わせて読む（収集のマスタ判定・正式名への変換・画面のブランド一覧・重複まとめ）。
+- 自動の追加は `brands` に origin = auto で入れる（収集のマスタ判定・正式名への変換・画面のブランド一覧・重複まとめは
+  人の登録と同じに読む）。
 - ブランド名の読み方は店ごと（`config/colorme_shops.yaml` の `brand_from`）。読み違いを避けるため、同じ店で
   2件以上の名前だけ追加し、ほかのブランド名で始まる名前（商品名・別注）と `brand_ignore` は足さない。
   Yahoo! のブランド名は登録されたブランドなので、ほかのブランド名で始まっていても足す（THE NORTH FACE と

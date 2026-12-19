@@ -186,7 +186,7 @@ class ShopResult:
     unknown_stock: int = 0
     new: int = 0  # まだ保存していない在庫ありの商品
     skipped_sold_out: int = 0  # まだ保存していない在庫切れの商品（保存しない）
-    unwanted: int = 0  # 不要ブランド（DB の unwanted_brands）の商品（保存しない）
+    unwanted: int = 0  # 不要ブランド（DB の brands.unwanted）の商品（保存しない）
     unlisted: int = 0  # 保存済みで在庫ありだが一覧に出なかった → 在庫切れにした（dry-run は対象数）
     truncated: bool = False  # 一覧を最後まで取れなかった（--limit・上限・エラー）
     stored: int = 0

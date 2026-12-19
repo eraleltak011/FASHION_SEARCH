@@ -6,7 +6,7 @@
 - brand_policy: all / exclude（exclude_brands を除く） / include（include_brands だけ）
   取得後に Python で判定する（API の条件ではない）。API の条件で絞るのは request_brands だけ
 - enabled: false で収集を止める
-ブランドはマスタ（brands.yaml）の name で書く。判定はブランドID・正規化した名前・別名で行い、
+ブランドはマスタ（DB の brands）の name で書く。判定はブランドID・正規化した名前・別名で行い、
 除外では商品名の部分一致を使わない（誤って除外しないため）。
 """
 
@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from app.brand_master import load_brands
 from app.categories import CategoryNode, load_categories
 from app.masters import NO_BRAND, NameMatcher, brand_key
 
@@ -75,7 +76,7 @@ class ShopPolicy:
     name: str
     seller_id: str
     enabled: bool = True
-    # マスタにないブランドを brand_additions に足して表示する（カラーミー・Shopify と同じ）。
+    # マスタにないブランドを DB の brands に自動追加して表示する（カラーミー・Shopify と同じ）。
     # 2026-12-13 ユーザー判断で全店が既定（止める店だけ shops.yaml に add_brands: false）
     add_brands: bool = True
     verified: bool = False
@@ -184,7 +185,7 @@ def _resolve(names: Any, refs: dict[str, BrandRef], shop: str, key: str) -> tupl
     for n in names:
         ref = refs.get(brand_key(n))
         if ref is None:
-            raise ConfigError(f"{shop}: {key} の「{n}」が brands.yaml にありません")
+            raise ConfigError(f"{shop}: {key} の「{n}」がブランドマスタにありません")
         out.append(ref)
     return tuple(out)
 
@@ -256,8 +257,12 @@ def _walk(nodes: list[CategoryNode], children: dict[int, tuple[int, ...]], names
 def load_config(config_dir: Path = CONFIG_DIR) -> CollectionConfig:
     doc = yaml.safe_load((config_dir / "collection.yaml").read_text(encoding="utf-8")) or {}
     shops_doc = yaml.safe_load((config_dir / "shops.yaml").read_text(encoding="utf-8")) or {}
-    brands = yaml.safe_load((config_dir / "brands.yaml").read_text(encoding="utf-8"))["brands"]
-    refs = _brand_refs(brands)
+    # 店ごとのブランドの指定（include・exclude・request）があるときだけマスタ（DB）を読む
+    named = any(
+        (s.get("collection") or {}).keys() & {"include_brands", "exclude_brands", "request_brands"}
+        for s in shops_doc.get("shops") or []
+    )
+    refs = _brand_refs(load_brands(config_dir)) if named else {}
 
     page_size = int(doc.get("page_size", 50))
     verified = tuple(int(v) for v in doc.get("verified_page_sizes") or [])
