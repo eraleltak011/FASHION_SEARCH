@@ -13,11 +13,13 @@ from collection.colorme.collector import (
     ColormeShop,
     ColormeStore,
     ShopCollector,
+    reread_list_prices,
 )
-from collection.colorme.convert import clean_name, in_stock, to_hit
+from collection.colorme.convert import clean_name, in_stock, price_label, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
 from collection.colorme.parser import (
     decode,
+    list_price,
     listing,
     page_title,
     parse_product,
@@ -202,7 +204,7 @@ def listing_html(*items: tuple[int, bool]) -> str:
 
 
 @respx.mock
-def test_sitemap_fallback_stores_raw_and_sizes(db):
+def test_sitemap_fallback_stores_raw(db):
     site({"sitemap": httpx.Response(200, text=sitemap(1, 2)), "pid1": page_resp(1)})
     cdb = CollectionRepository(db)
     store = ColormeStore(cdb)
@@ -486,3 +488,58 @@ def test_products_dropped_from_listing_are_checked_and_marked_gone(db):
     capped = dataclasses.replace(cfg, max_list_pages=1)
     res = ShopCollector(SHOP, capped, store, None, fetcher=fetcher()).run()
     assert res.truncated and res.unlisted == 0
+
+
+def test_list_price_from_page():
+    """定価はページの表示から読む（埋め込み JSON にない）。価格より高いときだけ priceLabel にする。"""
+    base = product_html(10, "テスト パンツ")
+    troupe = base.replace(
+        "<nav>", '<span class="teika">22,000円</span><span class="sale">11,000円</span><nav>'
+    )
+    page = parse_product(troupe)
+    assert page.list_price == 22000 and price_label(page, 11000) == {"fixedPrice": 22000}
+    hit = to_hit(page, seller_id="cm-test", shop_name="t", base_url=BASE, condition="new",
+                 category_name="PANTS")  # fmt: skip
+    assert hit["priceLabel"] == {"fixedPrice": 22000}
+    row = "<table><tr><th>定価</th><td>99,000円(税込)</td></tr></table>"
+    assert list_price(row) == 99000
+    # 定価が価格と同じ・数字がない・書き方がない → 入れない
+    same = parse_product(base.replace("<nav>", '<div id="teika">11,000円</div><nav>'))
+    assert same.list_price == 11000 and price_label(same, 11000) is None
+    assert list_price('<div id="teika"></div>') is None
+    assert parse_product(base).list_price is None
+
+
+def test_reread_list_prices_updates_only_same_fetch(db, tmp_path):
+    """保存した HTML から定価を読み直す。RAW の価格と違う（古い）HTML では直さない。"""
+    import gzip
+    from datetime import datetime
+
+    cdb = CollectionRepository(db)
+    teika = '<span class="teika">22,000円</span><nav>'
+    rows = []
+    for pid, raw_price in ((1, 11000), (2, 9900)):  # 2 は HTML より後に価格が変わった RAW
+        html = product_html(pid, f"P{pid}").replace("<nav>", teika)
+        (tmp_path / "cm-test").mkdir(exist_ok=True)
+        (tmp_path / "cm-test" / f"{pid}.html.gz").write_bytes(gzip.compress(html.encode()))
+        hit = to_hit(parse_product(html), seller_id="cm-test", shop_name="t", base_url=BASE,
+                     condition="new", category_name="PANTS")  # fmt: skip
+        hit.pop("priceLabel")  # 定価を読む前に保存した RAW
+        rows.append(raw_row_from_hit({**hit, "price": raw_price}, datetime.now()))
+    cdb.upsert_raw("colorme", rows)
+    before = {r["product_id"]: r["market_hash"] for r in rows}
+
+    assert reread_list_prices(cdb, "cm-test", tmp_path) == {
+        "pages": 2, "same_fetch": 1, "updated": 1,
+    }  # fmt: skip
+    with db.connect() as conn:
+        got = dict(
+            (pid, (label, mh))
+            for pid, label, mh in conn.execute(
+                "SELECT product_id, price_label, market_hash FROM raw_products ORDER BY 1"
+            ).fetchall()
+        )
+    assert got["cm-test_1"][0] == {"fixedPrice": 22000}
+    assert got["cm-test_1"][1] != before["cm-test_1"]  # 次の process で価格の欄を同期する
+    assert got["cm-test_2"] == (None, before["cm-test_2"])
+    assert reread_list_prices(cdb, "cm-test", tmp_path)["updated"] == 0  # 2回目は何もしない

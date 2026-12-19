@@ -22,11 +22,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from psycopg.types.json import Jsonb
+
 from app.brand_master import hidden_keys
 from app.config_files import read_yaml
 from app.masters import Masters, brand_key
+from app.variants import to_int
 from collection.colorme.brands import RULES
-from collection.colorme.convert import to_hit
+from collection.colorme.convert import price_label, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
 from collection.colorme.parser import (
     feed_pids,
@@ -37,7 +40,7 @@ from collection.colorme.parser import (
     top_categories,
 )
 from collection.config import CONFIG_DIR, ConfigError
-from collection.processors.common import raw_row_from_hit
+from collection.processors.common import market_hash, raw_row_from_hit
 from collection.repository import CollectionRepository
 from collection.shop_common import run_parallel
 
@@ -490,3 +493,51 @@ def collect(
         )
 
     return run_parallel(shops, cfg.max_parallel, one)
+
+
+def reread_list_prices(db: CollectionRepository, shop_id: str, html_dir: Path) -> dict[str, int]:
+    """保存した商品ページの HTML から定価を読み直し、RAW の priceLabel だけを直す。
+
+    ネットワークは使わない。
+
+    HTML の価格が RAW の価格と同じ（同じ取得の HTML）商品だけ。在庫・カテゴリなど一覧から
+    決まる値は触らない。直した商品は market_hash が変わるので、次の process で価格の欄が同期される。
+    """
+    out = {"pages": 0, "same_fetch": 0, "updated": 0}
+    d = html_dir / shop_id
+    if not d.is_dir():
+        return out
+    pages: dict[str, tuple[int | None, dict[str, int] | None]] = {}
+    for f in sorted(d.glob("*.html.gz")):
+        try:
+            page = parse_product(gzip.decompress(f.read_bytes()).decode("utf-8", "replace"))
+        except (OSError, EOFError):
+            continue
+        if page is None:
+            continue
+        out["pages"] += 1
+        price = to_int(page.data.get("sales_price_including_tax"))
+        pages[f"{shop_id}_{page.pid}"] = (price, price_label(page, price))
+    if not pages:
+        return out
+    with db.connect() as conn, conn.transaction():
+        rows = conn.execute(
+            "SELECT product_id, price, raw_json FROM raw_products "
+            "WHERE provider = %s AND product_id = ANY(%s)",
+            (PROVIDER, list(pages)),
+        ).fetchall()
+        for pid, price, raw in rows:
+            html_price, label = pages[pid]
+            if html_price is None or html_price != price:
+                continue
+            out["same_fetch"] += 1
+            if raw.get("priceLabel") == label:
+                continue
+            raw = {**raw, "priceLabel": label}
+            conn.execute(
+                "UPDATE raw_products SET raw_json = %s, price_label = %s, market_hash = %s "
+                "WHERE provider = %s AND product_id = %s",
+                (Jsonb(raw), Jsonb(label), market_hash(raw), PROVIDER, pid),
+            )
+            out["updated"] += 1
+    return out

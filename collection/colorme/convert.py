@@ -3,6 +3,9 @@
 加工（collection/processors）は Yahoo! の hit の形を前提にしているので、同じ形に写す。
 写せない項目は入れない（推測しない）。元の JSON は `_colorme` に残す。
 - 価格: 税込（sales_price_including_tax）。会員価格は使わない
+- 定価: ページに出ている定価（parser.list_price）が価格より高ければ、Yahoo! と同じ
+  priceLabel.fixedPrice にする（加工で「定価より安い」セール。2026-12-19）。
+  定価が価格以下・読めないときは入れない
 - 在庫: オプション管理なら各オプションの在庫数、商品単位なら商品の在庫数。在庫管理なし・不明は None
 - ブランド: カラーミーにはブランド項目がない。カテゴリ名・商品名にマスタのブランドがあればその表記、
   なければ店舗の読み方（brand_from。collection/colorme/brands.py）で読んだ名前。読めなければ空欄
@@ -48,6 +51,14 @@ def in_stock(page: ProductPage) -> bool | None:
     return None
 
 
+def price_label(page: ProductPage, price: int | None) -> dict[str, int] | None:
+    """定価が価格より高いときだけ {"fixedPrice": 定価}（Yahoo! の priceLabel と同じ形）。"""
+    lp = page.list_price
+    if lp is None or price is None or not 0 < price < lp:
+        return None
+    return {"fixedPrice": lp}
+
+
 def to_hit(
     page: ProductPage,
     *,
@@ -65,6 +76,7 @@ def to_hit(
     genre = None
     if category_name and is_wear_genre([category_name]):
         genre = {"id": to_int((d.get("category") or {}).get("id_big")), "name": category_name}
+    price = to_int(d.get("sales_price_including_tax"))
     return {
         "code": page.pid,
         "name": name,
@@ -73,7 +85,8 @@ def to_hit(
         "url": f"{base_url.rstrip('/')}/?pid={page.pid}",
         "condition": condition,
         "inStock": in_stock(page),
-        "price": to_int(d.get("sales_price_including_tax")),
+        "price": price,
+        "priceLabel": price_label(page, price),
         "exImage": {"url": page.image_url} if page.image_url else None,
         "genreCategory": genre,
         "parentGenreCategories": [],

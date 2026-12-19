@@ -29,6 +29,7 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 | `group [--force]` | 重複まとめ（入力が同じなら価格帯の更新だけ） | 呼ばない |
 | `run [--shop ID…] [--force]` | collect → process → group（Yahoo! だけ） | 呼ぶ |
 | `colorme [--shop ID…] [--limit N] [--dry-run] [--refetch-days N]` | カラーミーの店舗の商品ページを取り、加工・重複まとめまで | 店舗ページ |
+| `colorme --reread-prices [--shop ID…]` | 保存した商品ページの HTML から定価を読み直して加工（取り直さない） | なし |
 | `shopify [--shop ID…] [--limit N] [--dry-run] [--start-page N] [--reconvert]` | Shopify の店舗の `/products.json` を取り、加工・重複まとめまで（`--reconvert` は残した JSON から作り直す） | 店舗ページ |
 | `details [--limit N] [--dry-run]` | 実寸が取れなかった商品の商品詳細（説明文・サイズ別在庫） | 呼ぶ |
 | `reindex` | 検索用の列・行を products.product から書き直す（加工はしない） | 呼ばない |

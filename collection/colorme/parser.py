@@ -183,6 +183,27 @@ class ProductPage:
     title: str | None
     # ページ内のカテゴリリンク {cbid: 名前}
     categories: dict[str, str] = field(default_factory=dict)
+    # ページに出ている定価（円。埋め込み JSON にはない。読めなければ None）
+    list_price: int | None = None
+
+
+# 定価の表示。テンプレートは店ごとに違うので、見つけた書き方だけ（2026-12-19）:
+# TROUPE <span class="teika">46,200円</span>・Revolution <div id="teika">・
+# CHANTILLY-2F <th>定価</th><td>99,000円(税込)</td>
+_LIST_PRICE_RES = (
+    re.compile(r'<(?:span|div|p|td|dd|del|s)\b[^>]*\b(?:class|id)="teika"[^>]*>([^<]*)<', re.I),
+    re.compile(r"<th[^>]*>\s*定価\s*</th>\s*<td[^>]*>([^<]*)<", re.I),
+)
+_YEN_RE = re.compile(r"([0-9][0-9,]{2,})\s*円")
+
+
+def list_price(html: str) -> int | None:
+    """ページの定価（円）。書き方が見つからない・数字がないときは None。"""
+    for pat in _LIST_PRICE_RES:
+        if m := pat.search(html):
+            y = _YEN_RE.search(m.group(1))
+            return int(y.group(1).replace(",", "")) if y else None
+    return None
 
 
 _OG_DESC_RE = re.compile(r'<meta\s+property="og:description"\s+content="([^"]*)"', re.IGNORECASE)
@@ -224,6 +245,7 @@ def parse_product(html: str) -> ProductPage | None:
         image_url=p.meta.get("og:image") or None,
         title=title,
         categories=cats,
+        list_price=list_price(html),
     )
 
 

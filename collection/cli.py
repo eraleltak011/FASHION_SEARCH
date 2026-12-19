@@ -6,7 +6,7 @@
   process [--all]           未加工・変更分の機械加工（--all は全件）
   group [--force]           重複まとめ
   run [--shop ID ...]       collect → process → group
-  colorme [--shop ID ...] [--limit N] [--dry-run] [--refetch-days N]
+  colorme [--shop ID ...] [--limit N] [--dry-run] [--refetch-days N] [--reread-prices]
                             カラーミーショップの店舗の商品ページを取る
                             （config/colorme_shops.yaml。店舗ごとに並列・同じ店舗へは1秒以上あける）
   shopify [--shop ID ...] [--limit N] [--dry-run] [--start-page N] [--reconvert]
@@ -105,6 +105,11 @@ def _parser() -> argparse.ArgumentParser:
         "--refetch-days",
         type=float,
         help="この日数より前に取った商品も取り直す（読み取りを直したとき。0 で全件）",
+    )
+    cm.add_argument(
+        "--reread-prices",
+        action="store_true",
+        help="保存した HTML から定価を読み直す（ネットワークなし）→ 加工",
     )
     sp_ = sub.add_parser("shopify")
     sp_.add_argument("--shop", nargs="*", help="店舗ID（省略時は enabled の全店舗）")
@@ -281,6 +286,7 @@ def do_colorme(
     limit: int | None,
     dry_run: bool,
     refetch_days: float | None = None,
+    reread_prices: bool = False,
 ) -> tuple[int, dict]:
     """カラーミーの店舗を取り、加工・重複まとめまで。終了コードは shop_exit_code。"""
     from app import brand_master
@@ -294,6 +300,14 @@ def do_colorme(
     from collection.shop_common import failed_shops, shop_exit_code
 
     cfg = load_colorme_config()
+    if reread_prices:  # ネットワークを使わない
+        from app.config import get_settings
+        from collection.colorme.collector import reread_list_prices
+
+        html_dir = Path(get_settings().raw_dir) / "colorme"
+        shops = cfg.select(shop_ids)
+        out_r = {s.id: reread_list_prices(ctx.db, s.id, html_dir) for s in shops}
+        return 0, {"reread_prices": out_r, "process": do_process(ctx)}
     if refetch_days is not None:
         cfg = dataclasses.replace(cfg, refetch_days=max(0.0, refetch_days))
     shops = cfg.select(shop_ids)
@@ -681,7 +695,9 @@ def _dispatch(ctx: Context, args: argparse.Namespace) -> int:
             out(do_process(ctx, force=args.all, limit=args.limit))
             return 0
         if cmd == "colorme":
-            code, result = do_colorme(ctx, args.shop, args.limit, args.dry_run, args.refetch_days)
+            code, result = do_colorme(
+                ctx, args.shop, args.limit, args.dry_run, args.refetch_days, args.reread_prices
+            )
             if code == 5:
                 result["next"] = STOPPED_SHOPS
             out(result)

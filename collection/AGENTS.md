@@ -43,6 +43,9 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
 - 取った商品ページの HTML は `data/raw/colorme/<店舗ID>/<pid>.html.gz` に残す（最新の1つ。Git 管理外。
   読み取りを直したとき、取り直さずに確かめるため）。取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は RAW（商品ページの JSON）から加工で読む
+- 定価（2026-12-19）: 埋め込み JSON には売値しかないので、ページの定価の表示（`class="teika"`・`id="teika"`・
+  `<th>定価</th>`）を読み、売値より高ければ「定価より安い」セールにする（`collection/colorme/parser.py` の `list_price`）。
+  書き方の違う店を足したら、そこに書き方を足して `colorme --reread-prices` で読み直す（保存した HTML だけ。ネットワークなし）
 - ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brands`（origin = auto）に自動で追加して表示する
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
   不要ブランド（理由 not_brand）にする（`brands` の行を消すのはユーザーに確認してから）
