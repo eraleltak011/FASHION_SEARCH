@@ -151,14 +151,14 @@ products（加工済みマスター） → Web アプリ（app/。変更なし�
 3. `review apply`: ID の存在・入力ハッシュの一致・値の形と範囲・根拠（実寸・素材は `evidence` の原文に
    値の数字があること）・重複・人の判断の保護を機械的に確かめてから反映する
 
-## 定期実行（受け入れテストの後に登録する）
+## 定期実行（2026-12-20 から）
 
-```cron
-# 例: 毎時0分に、時期の来た店舗だけ収集 → 加工 → まとめ。毎日4時に保持期限の削除
-0 * * * * cd /path/to/fashion_search && docker compose run --rm -T app python -m collection run >> data/collection.log 2>&1
-0 4 * * * cd /path/to/fashion_search && docker compose run --rm -T app python -m collection maintenance --apply >> data/collection.log 2>&1
+```bash
+docker compose --profile scheduler up -d scheduler   # 毎日 日本時間 4時に collect-all（scripts/collect_daily.sh）
+docker compose --profile scheduler stop scheduler    # 止める
 ```
-重なって起動しても advisory lock で片方は終了コード 3 で止まる。LLM は cron から呼ばない。
+ログは `data/logs/collect-all.log`。重なって起動しても advisory lock で片方は終了コード 3 で止まる。
+終了コード 4（認証エラー）のあとは回さずに待つ。Shopify は入れない。LLM は定期実行から呼ばない。
 
 ## 旧データからの移行（終わった）
 2026-12-10 に旧データ（products.raw_hit）を RAW へ移した（検証済み）。移行のコマンド（`migrate`）と

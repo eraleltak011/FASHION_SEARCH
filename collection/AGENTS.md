@@ -3,7 +3,8 @@
 ## 守ること
 - 収集の前に `docs/local/collection-policy.md`（Git 管理外）を読む。ない環境では収集しない。
 - 認証情報（`YAHOO_CLIENT_ID` 等）を表示・記録しない。`cat .env` もしない。
-- API は直列・最低3秒間隔（コードが強制する）。並列にしない。大量の収集・定期実行の登録はユーザーの許可を得てから。
+- API は直列・最低3秒間隔（コードが強制する）。並列にしない。大量の収集・定期実行の登録はユーザーの許可を得てから
+  （2026-12-20 ユーザー判断で collect-all を毎日1回。下の「定期実行」）。
 - 401/403 が出たら（終了コード 4）再実行しない。Client ID・利用上限をユーザーに確認する。
 - 429・5xx で止まったら（終了コード 2）、15分以上あけて `resume`。
 - 取れない情報は推測しない（unknown のまま）。サイズ別の在庫を推測しない。
@@ -86,7 +87,19 @@ docker compose run --rm app python -m collection details             # 取得 �
 - 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`
   に出る（実寸 measurements は 2026-12-10 のユーザー判断で本文を渡す）。
 - 終了コード は collect と同じ（2 は 15分以上あけて再実行、4 は再実行しない）。
-- 定期実行: しない（2026-12-11 ユーザー判断: 収集は依頼されたときに回す。`--profile details` の常駐は起動しない）。
+- 定期実行: `scheduler` の collect-all に含まれる（下の「定期実行」）。
+
+## 定期実行（2026-12-20 ユーザー判断で始めた。それまでは依頼されたときだけ回していた）
+```bash
+docker compose --profile scheduler up -d scheduler     # 始める（毎日 日本時間 4時。起動した直後には回さない）
+docker compose --profile scheduler stop scheduler      # 止める
+tail -n 50 data/logs/collect-all.log                    # 結果（collect-all の JSON と終了コード）
+```
+- 回すのは `collect-all`（Yahoo! の時期の来た店・カラーミー・商品詳細 → 加工 → 重複まとめ）。Shopify は入れない
+  （全件・定期の収集はユーザーの許可を得てから）。Shopify は依頼されたときに `shopify` で回す。
+- 終了コード 4（401/403）が出たら、次の回からは回さずに待つ。Client ID を確かめてから `restart` する。
+- ほかの収集と同じロックを使うので、手で回しているときに重なっても片方は終了コード 3 で止まる（次の日に回る）。
+- ログを読んで、`next`・`shop_warnings`（止まった店・取り直しが古い店）・`review_pending` を見る。
 
 ## LLM の判断（機械で決められなかった項目だけ）
 ```bash
