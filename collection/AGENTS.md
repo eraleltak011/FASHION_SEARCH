@@ -134,6 +134,11 @@ python -m collection reindex                            # 検索用の列・行�
   （`brands:` に name・reason（`unneeded` / `not_brand`）・decided）に移し、シートの「非表示ブランド」タブにも同じ行を足す。非表示のブランドは
   マスタの読み込み（`app/brand_master.load_brands`）で除かれ、`publish` で `hidden_brand` として検索に出ない。
   自動追加（`add_brands`）でも足さない。消すのではなく非表示なので、戻すときは hidden_brands.yaml から外す。
+- 2026-12-19 から、不要ブランドの正は DB の `unwanted_brands`（デバッグ画面 `/debug/brands` で登録・解除）。
+  hidden_brands.yaml の行は読むときに DB へ取り込む（まだない名前だけ）。画面で解除した名前は yaml にあっても戻らないので、
+  yaml から外すだけでは戻らない（画面で解除する）。不要ブランドは収集の対象外: Yahoo!・Shopify は保存しない
+  （Yahoo! の除外理由 `brand_unwanted`）、カラーミーは保存済みの商品を取り直さない。ブランド欄が空の商品は商品名の
+  ブランド名（単語の区切りつき）で外す
 - 変えたら `process` → `group` をやり直す（ルールの版が変わるため）。
 
 ## 設定

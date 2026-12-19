@@ -461,6 +461,7 @@ const DEBUG_PAGES = [
   ["/debug/shops", "ショップ一覧", "取得元ごとのショップと件数（取得・在庫あり・掲載・非掲載の理由）、設定の有無・最終取得。ショップの全商品"],
   ["/debug/no-measurements", "採寸がない商品", "掲載中で実寸が読めていない商品（読み取りの改善候補）。カテゴリ・ショップ別の件数"],
   ["/debug/groups", "名寄せ（同じ商品）", "まとめた商品と出品。まとめの理由（型番・色違い・判断…）ごとに確認"],
+  ["/debug/brands", "ブランドと不要ブランド", "ブランドごとの掲載数。不要ブランドの登録・解除（検索に出さず、収集の対象外にする）"],
 ];
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 
@@ -672,6 +673,114 @@ const SHOP_GROUPS = [
   ["yahoo_other", "Yahoo!ショッピング（そのほか: キーワード検索などで取れた店）"],
   ["other", "そのほか"],
 ];
+
+// ---------------------------------------------------------------- デバッグ（ブランドと不要ブランド）
+// 2026-12-19 ユーザー要望: 不要ブランドを DB に持ち、画面から登録・解除する（/api/debug/unwanted-brands）
+const UNWANTED_REASON = { unneeded: "不要", not_brand: "ブランドではない" };
+const UNWANTED_SOURCE = { yaml: "設定", screen: "画面" };
+
+async function sendJSON(method, url, body) {
+  return getJSON(url, undefined, {
+    method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function renderDebugBrands() {
+  setTitle("デバッグ: ブランドと不要ブランド");
+  const params = new URLSearchParams(location.search);
+  root.replaceChildren(el("div", { class: "page-wrap" }, el("div", { class: "hero-skeleton" })));
+  let brands, unwanted;
+  try {
+    [brands, unwanted] = await Promise.all([
+      getJSON(`/api/debug/brands?${params}`), getJSON("/api/debug/unwanted-brands")]);
+  } catch (e) { loadingFailed(e, renderDebugBrands); return; }
+  const link = (changes) => {
+    const p = new URLSearchParams(location.search);
+    for (const [k, v] of Object.entries(changes)) { if (v === null || v === "") p.delete(k); else p.set(k, String(v)); }
+    return `/debug/brands${p.toString() ? `?${p}` : ""}`;
+  };
+  const busy = (btn, on) => { btn.disabled = on; };
+  const add = async (name, reason, note, btn) => {
+    if (!name) return;
+    if (!confirm(`「${name}」を不要ブランドにしますか？\n掲載中の商品をすぐ外し、これからの収集でも保存しません（商品データは消しません）。`)) return;
+    busy(btn, true);
+    try {
+      const r = await sendJSON("POST", "/api/debug/unwanted-brands", { name, reason, note: note || null });
+      showToast(`${r.name} を不要にしました（掲載中の ${num(r.removed)}点を外しました）`);
+      renderDebugBrands();
+    } catch (e) { busy(btn, false); showToast(e.message); }
+  };
+  const remove = async (name, btn) => {
+    if (!confirm(`「${name}」の不要を解除しますか？\n商品が画面に戻るのは次の加工（python -m collection process）のあとです。`)) return;
+    busy(btn, true);
+    try {
+      await sendJSON("DELETE", `/api/debug/unwanted-brands/${encodeURIComponent(name)}`);
+      showToast(`${name} を解除しました。次の加工で商品が戻ります`);
+      renderDebugBrands();
+    } catch (e) { busy(btn, false); showToast(e.message); }
+  };
+
+  // 登録フォーム（マスタにない名前もそのまま登録できる）
+  const nameIn = el("input", { type: "text", class: "page-search", placeholder: "ブランド名（別名でもよい）", maxlength: "100" });
+  const reasonIn = el("select", {}, ...Object.entries(UNWANTED_REASON).map(([v, t]) => el("option", { value: v }, t)));
+  const noteIn = el("input", { type: "text", class: "page-search", placeholder: "メモ（任意）", maxlength: "200" });
+  const addBtn = el("button", { type: "submit", class: "btn btn-primary" }, "不要にする");
+  const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); add(nameIn.value.trim(), reasonIn.value, noteIn.value.trim(), addBtn); } },
+    nameIn, reasonIn, noteIn, addBtn);
+
+  const on = unwanted.filter((u) => u.unwanted);
+  const off = unwanted.filter((u) => !u.unwanted);
+  const uRow = (u) => {
+    const btn = el("button", { type: "button", class: "btn btn-outline" }, u.unwanted ? "解除" : "もう一度不要にする");
+    btn.addEventListener("click", () => (u.unwanted ? remove(u.name, btn) : add(u.name, u.reason, u.note, btn)));
+    return el("tr", {},
+      el("td", {}, u.name, u.aliases.length ? el("span", { class: "debug-mute" }, ` ${u.aliases.join("・")}`) : null),
+      el("td", {}, u.reason === "not_brand" ? "非ブランド" : UNWANTED_REASON[u.reason] || u.reason),
+      el("td", { class: "num" }, num(u.hidden)),
+      el("td", {}, UNWANTED_SOURCE[u.source] || u.source),
+      el("td", {}, u.note || ""),
+      el("td", {}, fmtDate(u.updated_at)),
+      el("td", {}, btn));
+  };
+  const uTable = (list) => el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
+    el("thead", {}, el("tr", {}, ...["ブランド", "理由", "非掲載の商品", "登録元", "メモ", "更新", ""].map((t) => el("th", {}, t)))),
+    el("tbody", {}, ...list.map(uRow))));
+
+  // ブランド一覧（マスタ。不要ブランドは出ない）
+  const q = el("input", { type: "search", class: "page-search", value: params.get("q") || "", placeholder: "ブランド名・別名で絞る" });
+  const search = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); location.href = link({ q: q.value.trim(), page: null }); } },
+    q, el("button", { type: "submit", class: "btn btn-outline" }, "絞る"));
+  const nav = () => el("p", { class: "debug-nav" }, `${num(brands.total)}ブランド（${brands.page}/${brands.pages}ページ） `,
+    brands.page > 1 ? el("a", { href: link({ page: brands.page - 1 }) }, "← 前") : null, " ",
+    brands.page < brands.pages ? el("a", { href: link({ page: brands.page + 1 }) }, "次 →") : null);
+  const bRow = (b) => {
+    const btn = el("button", { type: "button", class: "btn btn-outline" }, "不要にする");
+    btn.addEventListener("click", () => add(b.name, "unneeded", null, btn));
+    return el("tr", {},
+      el("td", {}, el("a", { href: `/brands/${encodeURIComponent(brandSlug(b.name))}` }, b.name),
+        b.auto ? el("span", { class: "debug-mute" }, " 自動追加") : null),
+      el("td", { class: "num" }, num(b.shown)),
+      el("td", { class: "num" }, num(b.published)),
+      el("td", { class: "num" }, num(b.shops)),
+      el("td", {}, btn));
+  };
+
+  root.replaceChildren(el("div", { class: "page-wrap" },
+    breadcrumb(["デバッグ", "/debug"], ["ブランドと不要ブランド"]),
+    el("header", { class: "page-header" }, el("p", { class: "eyebrow" }, "Debug"), el("h1", { class: "page-title" }, "ブランドと不要ブランド")),
+    el("p", { class: "hint" }, "不要ブランドにすると、掲載中の商品をすぐ外し（商品データは消さない）、これからの収集で保存しません（Yahoo!・Shopify は保存しない、カラーミーは保存済みの商品を取り直さない）。解除した商品が画面に戻るのは次の加工のあとです。"),
+    el("h2", { class: "debug-h" }, "不要ブランドに登録"),
+    form,
+    el("h2", { class: "debug-h" }, `不要ブランド ${num(on.length)}件`),
+    on.length ? uTable(on) : el("p", { class: "hint" }, "登録はありません。"),
+    off.length ? el("details", { class: "debug-section" }, el("summary", { class: "debug-h" }, `解除したもの ${num(off.length)}件`), uTable(off)) : null,
+    el("h2", { class: "debug-h" }, "ブランド一覧（画面に出る商品の多い順）"),
+    search, nav(),
+    el("div", { class: "debug-scroll" }, el("table", { class: "debug-table" },
+      el("thead", {}, el("tr", {}, el("th", {}, "ブランド"), el("th", { class: "num" }, "画面に出る"), el("th", { class: "num" }, "掲載"), el("th", { class: "num" }, "店"), el("th", {}, ""))),
+      el("tbody", {}, ...brands.items.map(bRow)))),
+    nav()));
+}
 
 async function renderDebugShops() {
   setTitle("デバッグ: ショップ一覧");
@@ -1234,6 +1343,7 @@ function route() {
   if (path === "/debug") return renderDebugHome();
   if (path === "/debug/no-measurements") return renderDebugNoMeasure();
   if (path === "/debug/groups") return renderDebugGroups();
+  if (path === "/debug/brands") return renderDebugBrands();
   if (path === "/debug/shops") return renderDebugShops();
   if ((m = path.match(/^\/debug\/shops\/([a-z][a-z0-9_]*)\/([A-Za-z0-9_.-]+)$/))) return renderDebugShop(m[1], m[2]);
   return notFound("ページ", ["ホームへ", "/"]);

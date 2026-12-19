@@ -304,6 +304,22 @@ CREATE TABLE IF NOT EXISTS hidden_brands (
     finished_at  timestamptz
 );
 
+-- 不要ブランド（2026-12-19 ユーザー要望: DB に持ち、デバッグ画面 /debug/brands から登録・解除する）
+-- - 登録したブランドの商品は検索に出さない（publish_reason = hidden_brand。商品データは消さない）
+-- - 収集の対象外: Yahoo!・Shopify は保存しない、カラーミーは保存済みの商品を取り直さない
+-- - config/hidden_brands.yaml の行は読み込み時に取り込む（source = yaml）。解除した行は
+--   unwanted = false で残し、yaml から取り込み直さない
+CREATE TABLE IF NOT EXISTS unwanted_brands (
+    brand_name  text        PRIMARY KEY,                -- ブランド名（マスタの正式名か取得元のブランド名）
+    aliases     text[]      NOT NULL DEFAULT '{}',      -- 別名（yaml の aliases）
+    unwanted    boolean     NOT NULL DEFAULT true,      -- false = 解除した
+    reason      text        NOT NULL DEFAULT 'unneeded', -- unneeded（不要）/ not_brand（ブランドではない名前）
+    note        text,                                   -- 判断のメモ（yaml の decided など）
+    source      text        NOT NULL,                   -- yaml / screen（デバッグ画面）
+    removed     integer     NOT NULL DEFAULT 0,         -- 画面で登録したときに外した掲載中の商品の数
+    updated_at  timestamptz NOT NULL
+);
+
 -- 商品詳細（商品コード検索 API itemLookup。2026-12-10 ユーザー判断で導入）
 -- itemSearch の説明文にサイズ表がない店舗があるため、実寸が取れなかった商品だけ別に取る
 -- （python -m collection details）。RAW と同じく最終取得から保持期限（7日）で削除する

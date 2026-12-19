@@ -73,13 +73,83 @@ def hidden_doc(config_dir: Path = CONFIG) -> dict[str, Any]:
     return _yaml_doc(str(p), p.stat().st_mtime) or {"brands": []}
 
 
-def hidden_keys(config_dir: Path = CONFIG) -> frozenset[str]:
-    """非表示ブランド（config/hidden_brands.yaml）の名前・別名（brand_key 済み）。2026-12-13"""
-    return frozenset(
-        k
+# ------------------------------------------------------------ 不要ブランド（DB）
+# 2026-12-19 ユーザー要望: 不要ブランドを DB（unwanted_brands）に持ち、
+# デバッグ画面から登録・解除する。config/hidden_brands.yaml の行は読むときに DB へ取り込む
+# （まだない名前だけ。解除した行は戻さない）。
+# DB に繋がらないとき（テスト・DB なしの起動）は hidden_brands.yaml だけを使う。
+_unwanted_cache: dict[str, Any] = {"at": -1e9, "rows": None}
+
+
+def yaml_unwanted(config_dir: Path = CONFIG) -> list[tuple[str, list[str]]]:
+    """hidden_brands.yaml の [(名前, 別名)]。"""
+    return [
+        (b["name"], list(b.get("aliases") or []))
         for b in hidden_doc(config_dir).get("brands") or []
-        for a in [b["name"], *(b.get("aliases") or [])]
-        if (k := brand_key(a))
+        if b.get("name")
+    ]
+
+
+def sync_unwanted_yaml(conn: Any, config_dir: Path = CONFIG) -> None:
+    """hidden_brands.yaml の行のうち、DB にまだない名前を足す（source = yaml）。"""
+    rows = [
+        (
+            b["name"],
+            list(b.get("aliases") or []),
+            b.get("reason") or "unneeded",
+            str(b["decided"]) if b.get("decided") else None,
+        )
+        for b in hidden_doc(config_dir).get("brands") or []
+        if b.get("name")
+    ]
+    if not rows:
+        return
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO unwanted_brands (brand_name, aliases, reason, note, source, updated_at) "
+            "VALUES (%s, %s, %s, %s, 'yaml', now()) ON CONFLICT (brand_name) DO NOTHING",
+            rows,
+        )
+
+
+def _query_unwanted() -> list[tuple[str, list[str]]] | None:
+    import psycopg
+
+    from app.config import get_settings
+
+    try:
+        with psycopg.connect(get_settings().database_conninfo(), connect_timeout=3) as conn:
+            sync_unwanted_yaml(conn)
+            rows = conn.execute(
+                "SELECT brand_name, aliases FROM unwanted_brands WHERE unwanted ORDER BY brand_name"
+            ).fetchall()
+    except Exception as e:  # noqa: BLE001  DB なし・表がまだない → hidden_brands.yaml だけ
+        logger.debug("unwanted_brands unavailable: %s", type(e).__name__)
+        return None
+    return [(n, list(a or [])) for n, a in rows]
+
+
+def unwanted(config_dir: Path = CONFIG) -> list[tuple[str, list[str]]]:
+    """不要ブランドの [(名前, 別名)]。DB（30秒ごとに読み直す）、なければ hidden_brands.yaml。"""
+    if config_dir != CONFIG:  # テスト用の別ディレクトリは yaml だけ
+        return yaml_unwanted(config_dir)
+    now = time.monotonic()
+    if now - _unwanted_cache["at"] > TTL_SEC:
+        _unwanted_cache["rows"] = _query_unwanted()
+        _unwanted_cache["at"] = now
+    rows = _unwanted_cache["rows"]
+    return yaml_unwanted(config_dir) if rows is None else rows
+
+
+def clear_unwanted_cache() -> None:
+    """画面で登録・解除したあと、すぐ読み直す。"""
+    _unwanted_cache["at"] = -1e9
+
+
+def hidden_keys(config_dir: Path = CONFIG) -> frozenset[str]:
+    """不要（非表示）ブランドの名前・別名（brand_key 済み）。2026-12-13、2026-12-19 から DB。"""
+    return frozenset(
+        k for name, aliases in unwanted(config_dir) for a in [name, *aliases] if (k := brand_key(a))
     )
 
 

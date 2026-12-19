@@ -1048,6 +1048,116 @@ class Repository:
             out.setdefault(c, []).append((size, n))
         return out
 
+    # ------------------------------------------------------------ 不要ブランド
+    # 2026-12-19 ユーザー要望: DB の unwanted_brands をデバッグ画面から登録・解除する
+    def unwanted_brand_rows(self) -> list[dict[str, Any]]:
+        """不要ブランド（解除したものも含む）と、いま非掲載になっている商品の数。"""
+        from app.brand_master import sync_unwanted_yaml
+
+        with self.connect() as conn:
+            sync_unwanted_yaml(conn)
+            rows = conn.execute(
+                "SELECT brand_name, aliases, unwanted, reason, note, source, removed, updated_at "
+                "FROM unwanted_brands ORDER BY unwanted DESC, updated_at DESC, brand_name"
+            ).fetchall()
+        keys = ("name", "aliases", "unwanted", "reason", "note", "source", "removed", "updated_at")
+        return [dict(zip(keys, r, strict=True)) for r in rows]
+
+    def add_unwanted_brand(
+        self, name: str, aliases: list[str], reason: str, note: str | None
+    ) -> int:
+        """不要ブランドに登録し、その掲載中の商品をすぐ外す。外した件数を返す。
+
+        - ブランド（products.master_brand）か、取得元のブランド名（products.brand。別名も見る）が
+          当たる商品を products から外し、加工状態を publish=false（理由 hidden_brand）にする。
+          商品データ（raw_products）は消さない。次の加工でも非掲載のまま
+        - 外した商品を含むグループの件数・価格帯を数え直し、出品のなくなったグループは消す。
+          外した商品を含む未確定の候補（group_candidates）は消す。判断記録は残す
+        """
+        from app.masters import brand_key
+
+        keys = {k for a in [name, *aliases] if (k := brand_key(a))}
+        with self.connect() as conn, conn.transaction():
+            conn.execute(
+                "INSERT INTO unwanted_brands (brand_name, aliases, unwanted, reason, note, source, "
+                "updated_at) VALUES (%s, %s, true, %s, %s, 'screen', now()) "
+                "ON CONFLICT (brand_name) DO UPDATE SET unwanted = true, "
+                "aliases = EXCLUDED.aliases, reason = EXCLUDED.reason, note = EXCLUDED.note, "
+                "source = 'screen', updated_at = now()",
+                (name, aliases, reason, note),
+            )
+            # 取得元のブランド名は表記が揺れるので、比較用キー（brand_key）で当てる
+            raw_names = [
+                b
+                for (b,) in conn.execute(
+                    "SELECT DISTINCT brand FROM products WHERE brand IS NOT NULL AND brand <> ''"
+                )
+                if brand_key(b) in keys
+            ]
+            rows = conn.execute(
+                "DELETE FROM products WHERE master_brand = %s OR brand = ANY(%s) "
+                "RETURNING source, source_product_id, group_id",
+                (name, raw_names),
+            ).fetchall()
+            sources = [r[0] for r in rows]
+            ids = [r[1] for r in rows]
+            pkeys = [f"{src}:{sid}" for src, sid in zip(sources, ids, strict=True)]
+            gids = sorted({r[2] for r in rows if r[2] is not None})
+            conn.execute(
+                "UPDATE product_processing s SET publish = false, publish_reason = 'hidden_brand', "
+                "processed_at = now() FROM unnest(%s::text[], %s::text[]) k(src, sid) "
+                "WHERE s.source = k.src AND s.source_product_id = k.sid",
+                (sources, ids),
+            )
+            if gids:
+                conn.execute(
+                    """
+                    UPDATE product_groups g SET offer_count = c.n, shop_count = c.shops,
+                        min_price = c.lo, max_price = c.hi, updated_at = now()
+                    FROM (SELECT group_id, count(*) AS n, count(DISTINCT shop_id) AS shops,
+                                 min(price) AS lo, max(price) AS hi
+                          FROM products WHERE group_id = ANY(%s) GROUP BY group_id) c
+                    WHERE g.id = c.group_id
+                    """,
+                    (gids,),
+                )
+                conn.execute(
+                    "DELETE FROM product_groups g WHERE g.id = ANY(%s) AND NOT EXISTS "
+                    "(SELECT 1 FROM products p WHERE p.group_id = g.id)",
+                    (gids,),
+                )
+            if pkeys:
+                conn.execute(
+                    "DELETE FROM group_candidates WHERE a_key = ANY(%s) OR b_key = ANY(%s)",
+                    (pkeys, pkeys),
+                )
+            conn.execute(
+                "UPDATE unwanted_brands SET removed = %s WHERE brand_name = %s",
+                (len(rows), name),
+            )
+        return len(rows)
+
+    def remove_unwanted_brand(self, name: str) -> bool:
+        """不要ブランドを解除する（unwanted = false で残す）。外した商品は再加工の対象に戻す。
+
+        product_processing にブランド名はないので、理由 hidden_brand の商品をすべて再加工の
+        対象にする（ほかの不要ブランドの商品は、加工でまた非掲載になる）。
+        商品が画面に戻るのは次の加工（python -m collection process）のあと。
+        """
+        with self.connect() as conn, conn.transaction():
+            row = conn.execute(
+                "UPDATE unwanted_brands SET unwanted = false, updated_at = now() "
+                "WHERE brand_name = %s AND unwanted RETURNING brand_name",
+                (name,),
+            ).fetchone()
+            if row is None:
+                return False
+            conn.execute(
+                "UPDATE product_processing SET needs_process = true "
+                "WHERE publish_reason = 'hidden_brand'"
+            )
+        return True
+
     def master_brand_counts(self) -> dict[str, int]:
         with self.connect() as conn:
             rows = conn.execute(

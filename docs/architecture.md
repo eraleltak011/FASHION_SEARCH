@@ -104,6 +104,12 @@ app/
 - `/debug`: 管理用のページの一覧（`pages.js` の `DEBUG_PAGES` に足していく）と、データの状態（`/api/debug/overview`: 取得元ごとの件数・実寸/素材/色/生産国の読み取り割合・名寄せの理由ごとの数・判断待ち・Yahoo! の収集の実行）
   - ショップ一覧（`/debug/shops`）: カラーミー（colorme_shops.yaml）／Yahoo! 店舗マスタ（shops.yaml）／Yahoo! そのほか、に分けて件数・見たページ数・最終取得。設定にあって未取得の店・停止中の店も出す。ショップの全商品
   - 名寄せ（`/debug/groups`）: 出品が2つ以上のグループと出品（取得元・まとめの理由・キーワードで絞る）
+  - ブランドと不要ブランド（`/debug/brands`。2026-12-19 ユーザー要望）: ブランドごとの掲載数・店の数と、不要ブランドの登録・解除。
+    不要ブランドは DB の `unwanted_brands` に持つ（`config/hidden_brands.yaml` の行は読むときに取り込む。解除した行は `unwanted = false` で残し、取り込み直さない）。
+    登録すると掲載中の商品をすぐ外し（`publish_reason = hidden_brand`。商品データは消さない）、グループの件数を数え直す。
+    これからの収集では、Yahoo!・Shopify は保存せず（Yahoo! の除外理由 `brand_unwanted`）、カラーミーは保存済みの商品を取り直さない（新しい商品はブランドが分からないので一度だけ取る）。
+    解除すると非掲載（hidden_brand）の商品を再加工の対象に戻し、次の `python -m collection process` で画面に戻る。
+    書き込みはこのページの登録・解除だけ（`DEBUG_PAGES=true` のときだけ使える）
   - 採寸がない商品（`/debug/no-measurements`）: 掲載中で実寸を扱う商品（not_applicable 以外）のうち実寸が読めていないもの。在庫・取得元（カラーミー／Yahoo!）・状態・カテゴリ・ショップで絞れる。「ショップごとにまとめて表示」で、一覧の上にショップ別の集計（件数・状態別・在庫あり）を出し、件数の多いショップから見出しをはさんで並べる（見出しで折りたたみ）
 - DB を読むだけ（外部のサイト・API は呼ばない）
 
@@ -225,6 +231,7 @@ collection/
 | `search_requests` / `search_results` | 旧方式の検索キャッシュ（廃止。書き込みはない。残りは7日で消える） | 7日 |
 | `legacy_migration` | 旧データの移行の記録（コピー・照合・初期化の状態、raw_hit の md5、旧データの取得日時） | 商品と一緒 |
 | `migration_snapshots` | 移行前後の比較（商品ごとの項目のハッシュだけ） | 7日 |
+| `unwanted_brands` | 不要ブランド（デバッグ画面で登録・解除。収集の対象外・検索に出さない。hidden_brands.yaml から取り込み） | 消さない（解除は unwanted = false） |
 | `hidden_brands` | 旧・非表示ブランド（使っていない。表だけ残っている） | 2026-12-11 ユーザー判断でデータを削除（各ブラウザへの取り込み後） |
 | `data/backups/*.dump` | pg_dump のバックアップ（ローカルだけ） | 7日 |
 

@@ -5,10 +5,15 @@ GET /api/debug/shops/{source}/{shop_id}   そのショップの全商品（掲�
 GET /api/debug/no-measurements            採寸（実寸）が読めていない掲載中の商品
 GET /api/debug/overview                   データの状態（件数・読み取りの割合・名寄せ・収集）
 GET /api/debug/groups                     名寄せ（同じ商品のまとめ）とその出品
+GET /api/debug/brands                     ブランドごとの掲載数・ショップ数（不要ブランドの登録用）
+GET /api/debug/unwanted-brands            不要ブランド（DB の unwanted_brands）と非掲載の商品数
+POST /api/debug/unwanted-brands           不要ブランドに登録する（掲載中の商品をすぐ外す）
+DELETE /api/debug/unwanted-brands/{name}  不要ブランドを解除する（次の加工で商品が戻る）
 
 DEBUG_PAGES=true（.env）のときだけ使える（オフのときは API もページも 404。app/main.py）。
 
-画面のほかの API と同じく DB だけを読む。Yahoo! API・店舗のサイトは呼ばない。
+画面のほかの API と同じく DB だけを使う。Yahoo! API・店舗のサイトは呼ばない。
+書き込むのは不要ブランドの登録・解除だけ（2026-12-19 ユーザー要望）。
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 def require_debug() -> None:
@@ -628,3 +633,148 @@ def debug_no_measurements(
         shop_groups=shop_groups,
         items=[DebugNoMeasureItem(**dict(zip(keys, r[:-1], strict=True))) for r in rows],
     )
+
+
+# ================================================================= 不要ブランド
+# 2026-12-19 ユーザー要望: 不要ブランドを DB に持ち、画面から登録・解除する。収集の対象外にする
+# （Yahoo!・Shopify は保存しない、カラーミーは保存済みの商品を取り直さない。collection/）
+class DebugBrand(BaseModel):
+    name: str
+    auto: bool  # 自動で追加したブランド（brands.yaml にない）
+    published: int  # 掲載（products にある）
+    shown: int  # 掲載かつ在庫あり（画面に出る）
+    shops: int  # 掲載している店の数
+
+
+class DebugBrands(BaseModel):
+    total: int
+    page: int
+    pages: int
+    items: list[DebugBrand]
+
+
+@router.get("/brands", response_model=DebugBrands)
+def debug_brands(
+    q: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1, le=1000),
+) -> DebugBrands:
+    """マスタのブランド（不要ブランドは除く）と掲載数。多い順。q は名前・別名の部分一致。"""
+    from app.brand_master import load_brands
+    from app.masters import brand_key
+
+    counts = {
+        r[0]: r[1:]
+        for r in _rows(
+            "SELECT master_brand, count(*), count(*) FILTER (WHERE in_stock IS TRUE), "
+            "count(DISTINCT shop_id) FROM products WHERE master_brand IS NOT NULL GROUP BY 1"
+        )
+    }
+    key = brand_key(q) if q else ""
+    items = [
+        DebugBrand(name=b["name"], auto=bool(b.get("auto")), published=c[0], shown=c[1], shops=c[2])
+        for b in load_brands()
+        if not key or any(key in brand_key(a) for a in [b["name"], *(b.get("aliases") or [])])
+        for c in [counts.get(b["name"], (0, 0, 0))]
+    ]
+    items.sort(key=lambda x: (-x.shown, -x.published, x.name))
+    pages = max(1, -(-len(items) // PAGE_SIZE))
+    page = min(page, pages)
+    return DebugBrands(
+        total=len(items),
+        page=page,
+        pages=pages,
+        items=items[(page - 1) * PAGE_SIZE : page * PAGE_SIZE],
+    )
+
+
+class UnwantedBrand(BaseModel):
+    name: str
+    aliases: list[str]
+    unwanted: bool  # false = 解除した（記録として残す）
+    reason: str  # unneeded（不要）/ not_brand（ブランドではない名前）
+    note: str | None
+    source: str  # yaml（config/hidden_brands.yaml から取り込み）/ screen（画面で登録）
+    removed: int  # 画面で登録したときに外した掲載中の商品の数
+    hidden: int  # いま非掲載（理由 hidden_brand）の商品のうち、ブランド名が当たるもの
+    updated_at: datetime
+
+
+@router.get("/unwanted-brands", response_model=list[UnwantedBrand])
+def debug_unwanted_brands() -> list[UnwantedBrand]:
+    from app.main import _db_call, get_service
+    from app.masters import brand_key
+
+    rows = _db_call(lambda: get_service().repo.unwanted_brand_rows())
+    hidden: dict[str, int] = {}
+    for brand, n in _rows(
+        "SELECT r.brand_name, count(*) FROM product_processing pp JOIN raw_products r "
+        "ON r.provider = pp.source AND r.product_id = pp.source_product_id "
+        "WHERE pp.publish IS FALSE AND pp.publish_reason = 'hidden_brand' GROUP BY 1"
+    ):
+        k = brand_key(brand)
+        hidden[k] = hidden.get(k, 0) + n
+    out = []
+    for r in rows:
+        keys = {k for a in [r["name"], *r["aliases"]] if (k := brand_key(a))}
+        out.append(UnwantedBrand(**r, hidden=sum(hidden.get(k, 0) for k in keys)))
+    return out
+
+
+class UnwantedBrandIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    reason: Literal["unneeded", "not_brand"] = "unneeded"
+    note: str | None = Field(None, max_length=200)
+
+
+class UnwantedBrandResult(BaseModel):
+    name: str  # 登録した名前（マスタにあれば正式名）
+    removed: int  # 掲載から外した商品の数
+
+
+def _after_change() -> None:
+    """登録・解除のあと、ブランドの一覧・集計をすぐ読み直す。"""
+    from app.brand_master import clear_unwanted_cache
+    from app.main import clear_summary_cache
+
+    clear_unwanted_cache()
+    clear_summary_cache()
+
+
+@router.post("/unwanted-brands", response_model=UnwantedBrandResult)
+def debug_add_unwanted_brand(body: UnwantedBrandIn) -> UnwantedBrandResult:
+    """不要ブランドに登録する。マスタの名前・別名に当たれば正式名と別名で登録する。"""
+    from app.brand_master import load_brands
+    from app.main import _db_call, get_service
+    from app.masters import brand_key
+
+    text = body.name.strip()
+    key = brand_key(text)
+    if not key:
+        raise HTTPException(422, "ブランド名を入れてください")
+    hit = next(
+        (
+            b
+            for b in load_brands()
+            if key in {brand_key(a) for a in [b["name"], *(b.get("aliases") or [])]}
+        ),
+        None,
+    )
+    name = hit["name"] if hit else text
+    aliases = [a for a in (hit.get("aliases") or []) if a != name] if hit else []
+    note = (body.note or "").strip() or None
+    removed = _db_call(
+        lambda: get_service().repo.add_unwanted_brand(name, aliases, body.reason, note)
+    )
+    _after_change()
+    return UnwantedBrandResult(name=name, removed=removed)
+
+
+@router.delete("/unwanted-brands/{name:path}")
+def debug_remove_unwanted_brand(name: str) -> dict[str, bool]:
+    """不要ブランドを解除する。商品が画面に戻るのは次の加工（collection process）のあと。"""
+    from app.main import _db_call, get_service
+
+    if not _db_call(lambda: get_service().repo.remove_unwanted_brand(name)):
+        raise HTTPException(404, "登録されていません")
+    _after_change()
+    return {"ok": True}

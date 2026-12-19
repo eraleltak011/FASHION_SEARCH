@@ -24,7 +24,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.masters import is_wear_genre
+from app.brand_master import hidden_keys
+from app.masters import brand_key, is_wear_genre
 from app.models.product import Product
 from app.providers.base import (
     AuthenticationError,
@@ -143,6 +144,11 @@ class Collector:
         self.now = now
         self.stats = CollectStats()
         self._inherited_gap: dict[str, int] = {}
+        # 不要ブランド（DB の unwanted_brands。2026-12-19 ユーザー要望）の商品は保存しない
+        self.unwanted = hidden_keys()
+        self._unwanted_seen: set[str] = (
+            set()
+        )  # 一覧に出た不要ブランドの商品（在庫切れの判定から外す）
 
     # ------------------------------------------------------------ 1ページ
     def fetch(
@@ -206,6 +212,10 @@ class Collector:
             ok, reason = shop.allows(hit)
             if not ok:
                 return reason
+        if brand_key((hit.get("brand") or {}).get("name")) in self.unwanted:
+            seller = (hit.get("seller") or {}).get("sellerId")
+            self._unwanted_seen.add(f"{seller}_{hit.get('code')}")
+            return "brand_unwanted"
         if hit_filter is not None and not hit_filter(hit):
             return "filtered"
         return None
@@ -383,7 +393,11 @@ class Collector:
         started = datetime.fromisoformat(self.stats.started_at)
         scope = category_scope(self.cfg)
         rows = [r for r in self.db.in_stock_rows(PROVIDER_NAME, sid) if scope & set(r[1])]
-        gone = [pid for pid, _, seen in rows if seen is not None and seen < started]
+        gone = [
+            pid
+            for pid, _, seen in rows
+            if seen is not None and seen < started and pid not in self._unwanted_seen
+        ]
         if not gone:
             self.stats.stock_out[sid] = 0
             return

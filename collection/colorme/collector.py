@@ -26,7 +26,8 @@ from typing import Any
 import yaml
 from psycopg.types.json import Jsonb
 
-from app.masters import Masters
+from app.brand_master import hidden_keys
+from app.masters import Masters, brand_key
 from collection.colorme.brands import RULES
 from collection.colorme.convert import size_rows, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
@@ -143,6 +144,18 @@ class ColormeStore:
     def count_due(self, shop_id: str, pids: list[str], refetch_days: float) -> int:
         return len(self.due(shop_id, pids, refetch_days, len(pids) or 1))
 
+    def stored_unwanted(self, shop_id: str, keys: frozenset[str]) -> set[str]:
+        """保存済みで、ブランドが不要ブランド（brand_key 済みの keys）の商品。"""
+        if not keys:
+            return set()
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT external_product_code, brand_name FROM raw_products WHERE provider = %s "
+                "AND external_shop_id = %s AND coalesce(brand_name, '') <> ''",
+                (PROVIDER, shop_id),
+            ).fetchall()
+        return {pid for pid, brand in rows if pid and brand_key(brand) in keys}
+
     def stored_sold_out(self, shop_id: str, pids: list[str]) -> set[str]:
         """保存済みで在庫切れになっている商品。"""
         if not pids:
@@ -253,6 +266,7 @@ class ShopResult:
     truncated: bool = False  # 一覧のページ数の上限で、載っている商品を全部は見られなかった
     listing_stock: bool = True  # 一覧で在庫が分かるか（売り切れの印が1つもない店は False）
     known_sold_out: int = 0  # 在庫が一覧で分からず、保存済みで在庫切れ → 取り直さない
+    unwanted: int = 0  # 保存済みで不要ブランド（DB の unwanted_brands）→ 取り直さない
     due: int = 0
     fetched: int = 0
     stored: int = 0
@@ -276,6 +290,7 @@ class ShopResult:
             "gone": self.gone,
             "truncated": self.truncated,
             "known_sold_out": self.known_sold_out,
+            "unwanted": self.unwanted,
             "listing_stock": self.listing_stock,
             "due": self.due,
             "fetched": self.fetched,
@@ -329,14 +344,23 @@ class ShopCollector:
             )
             res.known_sold_out = len(known)
             candidates = [p for p in candidates if p not in known]
-            gone = self.store.stored_in_stock(self.shop.id, [p for p, v in sold.items() if v])
+            # 不要ブランド（2026-12-19 ユーザー要望: 収集の対象外）の保存済みの商品は取り直さない。
+            # ブランドは商品ページを見ないと分からないので、新しい商品は一度だけ取る
+            unwanted = self.store.stored_unwanted(self.shop.id, hidden_keys())
+            res.unwanted = sum(1 for p in sold if p in unwanted)
+            candidates = [p for p in candidates if p not in unwanted]
+            gone = self.store.stored_in_stock(
+                self.shop.id, [p for p, v in sold.items() if v and p not in unwanted]
+            )
             res.refresh = len(gone)
             # 一覧（・sitemap・RSS）から消えた在庫ありの商品は、商品ページで確かめる
             # （ページがなくなっていれば在庫切れ）。一覧を全部見られなかったときは見ない
             unlisted = []
             if not res.truncated and sold:
                 unlisted = [
-                    p for p in self.store.stored_in_stock_all(self.shop.id) if p not in sold
+                    p
+                    for p in self.store.stored_in_stock_all(self.shop.id)
+                    if p not in sold and p not in unwanted
                 ]
             res.unlisted = len(unlisted)
             gone += unlisted

@@ -28,11 +28,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.brand_master import hidden_keys
+from app.brand_master import hidden_keys, unwanted
 from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
-from app.masters import Masters, brand_key, is_wear_genre, load_masters
+from app.masters import Masters, NameMatcher, brand_key, is_wear_genre, load_masters
 from app.models.product import (
     CategoryAssignment,
     Evidence,
@@ -447,6 +447,9 @@ class Processor:
         self.master = master or get_master()
         self.masters = masters or load_masters(CONFIG_DIR)
         self.hidden = hidden_keys(CONFIG_DIR)
+        # ブランド欄が空の商品は、商品名の不要ブランド名（単語の区切りつき）で外す（2026-12-19）
+        names = [a for n, al in unwanted(CONFIG_DIR) for a in [n, *al]]
+        self.hidden_names = NameMatcher(dict.fromkeys(names, ""), frozenset(names))
         self.version = rules_version(cfg)
 
     # -- 1件 ---------------------------------------------------------------
@@ -466,7 +469,10 @@ class Processor:
         if not any(genres) and self.master.is_non_wear_name(hit.get("name")):
             return False, "non_wear"
         # 非表示ブランド（config/hidden_brands.yaml。2026-12-13 ユーザー判断）は載せない
-        if brand_key((hit.get("brand") or {}).get("name")) in self.hidden:
+        brand = (hit.get("brand") or {}).get("name")
+        if brand_key(brand) in self.hidden:
+            return False, "hidden_brand"
+        if not brand and self.hidden_names.find(hit.get("name")) is not None:
             return False, "hidden_brand"
         if self.masters.keep_hit(hit):
             return True, None

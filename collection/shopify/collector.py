@@ -27,8 +27,9 @@ from typing import Any
 import yaml
 from psycopg.types.json import Jsonb
 
+from app.brand_master import hidden_keys
 from app.category_master import CategoryMaster
-from app.masters import Masters
+from app.masters import Masters, brand_key
 from collection.colorme.collector import load_colorme_config
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
@@ -185,6 +186,7 @@ class ShopResult:
     unknown_stock: int = 0
     new: int = 0  # まだ保存していない在庫ありの商品
     skipped_sold_out: int = 0  # まだ保存していない在庫切れの商品（保存しない）
+    unwanted: int = 0  # 不要ブランド（DB の unwanted_brands）の商品（保存しない）
     unlisted: int = 0  # 保存済みで在庫ありだが一覧に出なかった → 在庫切れにした（dry-run は対象数）
     truncated: bool = False  # 一覧を最後まで取れなかった（--limit・上限・エラー）
     stored: int = 0
@@ -205,6 +207,7 @@ class ShopResult:
             "unknown_stock": self.unknown_stock,
             "new": self.new,
             "skipped_sold_out": self.skipped_sold_out,
+            "unwanted": self.unwanted,
             "unlisted": self.unlisted,
             "truncated": self.truncated,
             "stored": self.stored,
@@ -243,6 +246,7 @@ class ShopCollector:
         )
         self.result = ShopResult(shop.id)
         self._got: dict[str, dict[str, Any]] = {}  # 取れたページの商品（429 で止まったときに使う）
+        self.unwanted = hidden_keys()  # 不要ブランド（2026-12-19 ユーザー要望: 収集の対象外）
 
     def run(
         self, limit: int | None = None, *, dry_run: bool = False, start_page: int = 1
@@ -296,6 +300,9 @@ class ShopCollector:
                     used_vendors=self.shop.used_vendors,
                     tax_excluded=self.shop.tax_excluded,
                 )
+                if brand_key((hit.get("brand") or {}).get("name")) in self.unwanted:
+                    res.unwanted += 1
+                    continue  # 一覧には出ている（listed）ので、在庫切れにもしない
                 row = raw_row_from_hit(hit, fetched_at)
                 if row is None:
                     continue
