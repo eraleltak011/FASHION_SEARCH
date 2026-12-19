@@ -199,3 +199,20 @@ def test_processing_hides_unwanted_brand_in_name_when_brand_is_empty(db, cdb):  
     assert proc.publish(hit("k2", brand=(9100, "Kaku"), name="シャツ")) == (False, "hidden_brand")
     # 単語の区切りがないものは外さない（KAKUTEI のような別の語）
     assert proc.publish(hit("k3", brand=None, name="KAKUTEI シャツ"))[1] != "hidden_brand"
+
+
+def test_name_rule_skips_not_brand_and_common_words(db, cdb):  # noqa: F811
+    """商品名から探すのは不要（unneeded）のブランド名だけ。ブランドではない名前（not_brand）と
+    ふつうの語（CHROME など）は探さない（「NYLON CAMP SHIRT」を外していた。2026-12-19）。"""
+    for name in ("CAMP", "CHROME"):
+        _unwanted(db, name, [])
+    with db.connect() as conn:
+        conn.execute("UPDATE brands SET unwanted_reason = 'not_brand' WHERE name = 'CAMP'")
+    from app.brand_master import clear_unwanted_cache
+
+    clear_unwanted_cache()
+    proc = processor(cdb)
+    assert proc.publish(hit("c1", brand=None, name="NYLON CAMP SHIRT"))[1] != "hidden_brand"
+    assert proc.publish(hit("c2", brand=None, name="CHROME ECO HORSE JACKET"))[1] != "hidden_brand"
+    # ブランド欄に入っていれば、今までどおり外す
+    assert proc.publish(hit("c3", brand=(9100, "CAMP"), name="シャツ")) == (False, "hidden_brand")

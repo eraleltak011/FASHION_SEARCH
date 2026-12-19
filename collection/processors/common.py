@@ -28,11 +28,19 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.brand_master import hidden_keys, unwanted
+from app.brand_master import hidden_keys
+from app.brand_master import rows as brand_rows
 from app.brand_master import signature as brand_signature
 from app.category_master import FALLBACK_ID, CategoryMaster, get_master
 from app.extraction import clean_text
-from app.masters import Masters, NameMatcher, brand_key, is_wear_genre, load_masters
+from app.masters import (
+    AUTO_NO_NAME_SEARCH,
+    Masters,
+    NameMatcher,
+    brand_key,
+    is_wear_genre,
+    load_masters,
+)
 from app.models.product import (
     CategoryAssignment,
     Evidence,
@@ -446,8 +454,16 @@ class Processor:
         self.master = master or get_master()
         self.masters = masters or load_masters(CONFIG_DIR)
         self.hidden = hidden_keys(CONFIG_DIR)
-        # ブランド欄が空の商品は、商品名の不要ブランド名（単語の区切りつき）で外す（2026-12-19）
-        names = [a for n, al in unwanted(CONFIG_DIR) for a in [n, *al]]
+        # ブランド欄が空の商品は、商品名の不要ブランド名（単語の区切りつき）で外す（2026-12-19）。
+        # ブランドではない名前（not_brand の CAMP・BIKE など）とふつうの語（CHROME など）は
+        # 商品名から探さない（「NYLON CAMP SHIRT」を外していた）
+        names = [
+            a
+            for r in brand_rows(CONFIG_DIR)
+            if r["unwanted"] and r["unwanted_reason"] != "not_brand"
+            for a in [r["name"], *(r["aliases"] or [])]
+            if brand_key(a) not in AUTO_NO_NAME_SEARCH
+        ]
         self.hidden_names = NameMatcher(dict.fromkeys(names, ""), frozenset(names))
         self.version = rules_version(cfg)
 
