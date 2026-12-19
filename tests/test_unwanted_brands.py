@@ -147,6 +147,8 @@ def test_processing_hides_unwanted_brand_in_name_when_brand_is_empty(db, cdb):  
     assert proc.publish(hit("k2", brand=(9100, "Kaku"), name="シャツ")) == (False, "hidden_brand")
     # 単語の区切りがないものは外さない（KAKUTEI のような別の語）
     assert proc.publish(hit("k3", brand=None, name="KAKUTEI シャツ"))[1] != "hidden_brand"
+    # マスタのブランドも名前にあれば載せる（コラボ・ライセンス商品。2026-12-19 ユーザー判断）
+    assert proc.publish(hit("k4", brand=None, name="ALPHA × KAKU シャツ"))[1] != "hidden_brand"
 
 
 def test_name_rule_skips_not_brand_and_common_words(db, cdb):  # noqa: F811

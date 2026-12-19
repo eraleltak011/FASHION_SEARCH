@@ -456,7 +456,8 @@ class Processor:
         self.hidden = hidden_keys(CONFIG_DIR)
         # ブランド欄が空の商品は、商品名の不要ブランド名（単語の区切りつき）で外す（2026-12-19）。
         # ブランドではない名前（not_brand の CAMP・BIKE など）とふつうの語（CHROME など）は
-        # 商品名から探さない（「NYLON CAMP SHIRT」を外していた）
+        # 商品名から探さない（「NYLON CAMP SHIRT」を外していた）。
+        # マスタのブランドも名前にあれば載せる（_unwanted_name_only）
         names = [
             a
             for r in brand_rows(CONFIG_DIR)
@@ -466,6 +467,16 @@ class Processor:
         ]
         self.hidden_names = NameMatcher(dict.fromkeys(names, ""), frozenset(names))
         self.version = rules_version(cfg)
+
+    def _unwanted_name_only(self, name: str | None) -> bool:
+        """商品名に不要ブランドの名前があり、マスタのブランドの名前がないか。
+
+        マスタのブランドが名前にあれば載せる（2026-12-19 ユーザー判断。「NEW ERA ... MLB」の
+        キャップや「Santa Cruz × SEDAN ALL-PURPOSE」のようなコラボを外さないため）。
+        """
+        if self.hidden_names.find(name) is None:
+            return False
+        return self.masters.matcher().find(name) is None
 
     # -- 1件 ---------------------------------------------------------------
     def publish(self, hit: dict[str, Any]) -> tuple[bool, str | None]:
@@ -487,7 +498,7 @@ class Processor:
         brand = (hit.get("brand") or {}).get("name")
         if brand_key(brand) in self.hidden:
             return False, "hidden_brand"
-        if not brand and self.hidden_names.find(hit.get("name")) is not None:
+        if not brand and self._unwanted_name_only(hit.get("name")):
             return False, "hidden_brand"
         if self.masters.keep_hit(hit):
             return True, None
