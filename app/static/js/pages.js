@@ -700,15 +700,33 @@ async function renderDebugBrands() {
     return `/debug/brands${p.toString() ? `?${p}` : ""}`;
   };
   const busy = (btn, on) => { btn.disabled = on; };
-  const add = async (name, reason, note, btn) => {
+  // 不要にする前に、対象の商品を検索で確かめられるようにする（2026-12-19 ユーザー要望）。
+  // ブランド名（マスタの名前・別名）と、商品名などのキーワードの両方で開ける（新しいタブ）
+  const confirmBox = el("div", { class: "debug-confirm", hidden: true, role: "dialog", "aria-live": "polite" });
+  const add = (name, reason, note) => {
     if (!name) return;
-    if (!confirm(`「${name}」を不要ブランドにしますか？\n掲載中の商品をすぐ外し、これからの収集でも保存しません（商品データは消しません）。`)) return;
-    busy(btn, true);
-    try {
-      const r = await sendJSON("POST", "/api/debug/unwanted-brands", { name, reason, note: note || null });
-      showToast(`${r.name} を不要にしました（掲載中の ${num(r.removed)}点を外しました）`);
-      renderDebugBrands();
-    } catch (e) { busy(btn, false); showToast(e.message); }
+    const q = encodeURIComponent(name);
+    const ok = el("button", { type: "button", class: "btn btn-primary" }, "不要にする");
+    const cancel = el("button", { type: "button", class: "btn btn-outline" }, "やめる");
+    cancel.addEventListener("click", () => { confirmBox.hidden = true; confirmBox.replaceChildren(); });
+    ok.addEventListener("click", async () => {
+      busy(ok, true); busy(cancel, true);
+      try {
+        const r = await sendJSON("POST", "/api/debug/unwanted-brands", { name, reason, note: note || null });
+        showToast(`${r.name} を不要にしました（掲載中の ${num(r.removed)}点を外しました）`);
+        renderDebugBrands();
+      } catch (e) { busy(ok, false); busy(cancel, false); showToast(e.message); }
+    });
+    confirmBox.replaceChildren(
+      el("p", {}, el("b", {}, `「${name}」を不要ブランドにしますか？`)),
+      el("p", { class: "debug-mute" }, `理由: ${UNWANTED_REASON[reason] || reason}${note ? ` ／ メモ: ${note}` : ""}。掲載中の商品をすぐ外し、これからの収集でも保存しません（商品データは消しません）。`),
+      el("p", {}, "先に対象の商品を確かめる（新しいタブ）: ",
+        el("a", { href: `/search?brand=${q}&gender=all`, target: "_blank", rel: "noopener" }, "このブランドで検索"), " ／ ",
+        el("a", { href: `/search?q=${q}&gender=all`, target: "_blank", rel: "noopener" }, "キーワードで検索")),
+      el("div", { class: "debug-form" }, ok, cancel));
+    confirmBox.hidden = false;
+    confirmBox.scrollIntoView({ behavior: "smooth", block: "center" });
+    ok.focus({ preventScroll: true });
   };
   const remove = async (name, btn) => {
     if (!confirm(`「${name}」の不要を解除しますか？\n商品が画面に戻るのは次の加工（python -m collection process）のあとです。`)) return;
@@ -725,14 +743,14 @@ async function renderDebugBrands() {
   const reasonIn = el("select", {}, ...Object.entries(UNWANTED_REASON).map(([v, t]) => el("option", { value: v }, t)));
   const noteIn = el("input", { type: "text", class: "page-search", placeholder: "メモ（任意）", maxlength: "200" });
   const addBtn = el("button", { type: "submit", class: "btn btn-primary" }, "不要にする");
-  const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); add(nameIn.value.trim(), reasonIn.value, noteIn.value.trim(), addBtn); } },
+  const form = el("form", { class: "debug-form", onsubmit: (e) => { e.preventDefault(); add(nameIn.value.trim(), reasonIn.value, noteIn.value.trim()); } },
     nameIn, reasonIn, noteIn, addBtn);
 
   const on = unwanted.filter((u) => u.unwanted);
   const off = unwanted.filter((u) => !u.unwanted);
   const uRow = (u) => {
     const btn = el("button", { type: "button", class: "btn btn-outline" }, u.unwanted ? "解除" : "もう一度不要にする");
-    btn.addEventListener("click", () => (u.unwanted ? remove(u.name, btn) : add(u.name, u.reason, u.note, btn)));
+    btn.addEventListener("click", () => (u.unwanted ? remove(u.name, btn) : add(u.name, u.reason, u.note)));
     return el("tr", {},
       el("td", {}, u.name, u.aliases.length ? el("span", { class: "debug-mute" }, ` ${u.aliases.join("・")}`) : null),
       el("td", {}, u.reason === "not_brand" ? "非ブランド" : UNWANTED_REASON[u.reason] || u.reason),
@@ -755,7 +773,7 @@ async function renderDebugBrands() {
     brands.page < brands.pages ? el("a", { href: link({ page: brands.page + 1 }) }, "次 →") : null);
   const bRow = (b) => {
     const btn = el("button", { type: "button", class: "btn btn-outline" }, "不要にする");
-    btn.addEventListener("click", () => add(b.name, "unneeded", null, btn));
+    btn.addEventListener("click", () => add(b.name, "unneeded", null));
     return el("tr", {},
       el("td", {}, el("a", { href: `/brands/${encodeURIComponent(brandSlug(b.name))}` }, b.name),
         b.auto ? el("span", { class: "debug-mute" }, " 自動追加") : null),
@@ -771,6 +789,7 @@ async function renderDebugBrands() {
     el("p", { class: "hint" }, "不要ブランドにすると、掲載中の商品をすぐ外し（商品データは消さない）、これからの収集で保存しません（Yahoo!・Shopify は保存しない、カラーミーは保存済みの商品を取り直さない）。解除した商品が画面に戻るのは次の加工のあとです。"),
     el("h2", { class: "debug-h" }, "不要ブランドに登録"),
     form,
+    confirmBox,
     el("h2", { class: "debug-h" }, `不要ブランド ${num(on.length)}件`),
     on.length ? uTable(on) : el("p", { class: "hint" }, "登録はありません。"),
     off.length ? el("details", { class: "debug-section" }, el("summary", { class: "debug-h" }, `解除したもの ${num(off.length)}件`), uTable(off)) : null,
