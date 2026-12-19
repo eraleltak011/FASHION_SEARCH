@@ -3,7 +3,6 @@
 - PoliteFetcher: 同じ店舗へ min_interval 秒以上あける・robots.txt（ClaudeBot 向けの規則も守る・
   Crawl-delay があればその秒数あける）。やり直しの決まりは取得元ごとに違うので、
   `_get` は各 fetcher に置く
-- save_sizes: オプション（バリエーション）別の在庫（product_sizes）を商品ごとに入れ直す
 - run_parallel: 店舗ごとに並列（店舗の中は直列）
 - shop_exit_code / failed_shops: 店舗の結果から終了コードと止まった店を出す
 """
@@ -13,11 +12,9 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from typing import Any
 
 import httpx
-from psycopg.types.json import Jsonb
 
 from collection.robots import STRICT_AGENTS, Robots
 
@@ -67,33 +64,6 @@ class PoliteFetcher:
         if self.robots is None:
             return False
         return self.robots.allows_all((self.ua, *STRICT_AGENTS), url)
-
-
-def save_sizes(
-    conn: Any, provider: str, product_id: str, sizes: list[dict[str, Any]], fetched_at: datetime
-) -> None:
-    """商品のオプション別の在庫を入れ直す（前の行は消す）。"""
-    key = (provider, product_id)
-    conn.execute("DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key)
-    for z in sizes:
-        conn.execute(
-            """
-            INSERT INTO product_sizes (provider, product_id, sub_code, position,
-                size_label, options, availability, quantity, fetched_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (provider, product_id, sub_code) DO NOTHING
-            """,
-            (
-                *key,
-                z["sub_code"],
-                z["position"],
-                z["size_label"],
-                Jsonb(z["options"]),
-                z["availability"],
-                z["quantity"],
-                fetched_at,
-            ),
-        )
 
 
 def run_parallel[S, R](shops: Iterable[S], max_parallel: int, one: Callable[[S], R]) -> list[R]:

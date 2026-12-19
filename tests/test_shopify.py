@@ -21,7 +21,7 @@ from collection.shopify.collector import (
     ShopifyStore,
     exit_code,
 )
-from collection.shopify.convert import price_of, size_rows, to_hit, vendor_brand
+from collection.shopify.convert import price_of, to_hit, vendor_brand
 from collection.shopify.fetcher import (
     BlockedError,
     ForbiddenError,
@@ -231,17 +231,6 @@ def test_vendor_brand_strips_note_and_ignores():
     assert vendor_brand("", (), None, None) == ""
 
 
-def test_size_rows_use_option_names():
-    coat = page1()["products"][0]
-    rows = size_rows(coat)
-    assert [(r["size_label"], r["availability"], r["quantity"]) for r in rows] == [
-        ("1", "outofstock", None),
-        ("2", "instock", None),
-    ]
-    assert rows[0]["options"] == {"サイズ": "1", "カラー": "NAVY"}
-    assert size_rows(page1()["products"][2])[0]["options"] == {}  # Default Title
-
-
 def test_variants_and_colors_from_shopify_hit():
     from app.colors import shopify_option_colors
     from app.models.product import Product
@@ -269,7 +258,7 @@ def _run(db, pages, *, limit=None, dry_run=False, raw_dir=None, calls=None):
 
 
 @respx.mock
-def test_collect_stores_in_stock_and_sizes_until_empty_page(db, tmp_path):
+def test_collect_stores_in_stock_until_empty_page(db, tmp_path):
     calls: list = []
     res = _run(db, {1: httpx.Response(200, json=page1())}, raw_dir=tmp_path, calls=calls)
     assert res.status == "completed" and not res.truncated
@@ -281,16 +270,11 @@ def test_collect_stores_in_stock_and_sizes_until_empty_page(db, tmp_path):
             "SELECT external_product_code, in_stock, price, condition, first_seen_at "
             "FROM raw_products WHERE provider = 'shopify' ORDER BY 1"
         ).fetchall()
-        sizes = conn.execute(
-            "SELECT size_label, availability FROM product_sizes WHERE provider = 'shopify' "
-            "AND product_id = 'sp-test_9001' ORDER BY position"
-        ).fetchall()
     assert [(r[0], r[1], r[2], r[3]) for r in rows] == [
         ("9001", True, 60500, "new"),
         ("9003", True, 15400, "used"),
     ]
     assert rows[0][4] == datetime.fromisoformat("2026-12-01T10:00:00+09:00")  # 新着 = 公開日時
-    assert sizes == [("1", "outofstock"), ("2", "instock")]
     kept = json.loads(gzip.decompress((tmp_path / "sp-test" / "products.json.gz").read_bytes()))
     assert len(kept["products"]) == 3 and kept["truncated"] is False
 

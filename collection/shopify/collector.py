@@ -6,7 +6,7 @@
    HTML の商品ページは読まない。一覧に在庫（variants[].available）も入っているので、これで済む
 3. 在庫ありの商品と、保存済みの商品（在庫切れになったことを反映するため）を、Yahoo! と同じ形の
    hit にして RAW（raw_products, provider = shopify）へ。未保存の在庫切れの商品は保存しない
-   （一覧は在庫ありだけ。2026-12-11 ユーザー判断）。バリエーションごとの在庫は product_sizes
+   （一覧は在庫ありだけ。2026-12-11 ユーザー判断）。
 4. 一覧を最後まで取れた店で、保存済みで在庫ありなのに一覧に出なかった商品は在庫切れにする
    （raw_json._stock_update.reason = not_listed）。最後まで取れなかった店（truncated）ではしない
 5. 取った JSON は data/raw/shopify/<店舗ID>/products.json.gz に残す（最新の1つ。Git 管理外）
@@ -31,9 +31,9 @@ from collection.colorme.collector import load_colorme_config
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
-from collection.shop_common import run_parallel, save_sizes, shop_exit_code
+from collection.shop_common import run_parallel, shop_exit_code
 from collection.shopify import parser
-from collection.shopify.convert import size_rows, to_hit
+from collection.shopify.convert import to_hit
 from collection.shopify.fetcher import (
     BlockedError,
     ForbiddenError,
@@ -145,14 +145,10 @@ class ShopifyStore:
             PROVIDER, ids, seen_before, datetime.now(UTC), reason="not_listed"
         )
 
-    def save(self, rows: list[tuple[dict[str, Any], list[dict[str, Any]]]]) -> None:
-        """rows: [(RAW の行, バリエーションごとの在庫)]"""
-        if not rows:
-            return
-        self.db.upsert_raw(PROVIDER, [r for r, _ in rows])
-        with self.db.connect() as conn, conn.transaction():
-            for row, sizes in rows:
-                save_sizes(conn, PROVIDER, row["product_id"], sizes, row["fetched_at"])
+    def save(self, rows: list[dict[str, Any]]) -> None:
+        """rows: RAW の行"""
+        if rows:
+            self.db.upsert_raw(PROVIDER, rows)
 
 
 # ---------------------------------------------------------------------- 収集
@@ -251,7 +247,7 @@ class ShopCollector:
                 return res
             stored = self.store.stored(self.shop.id)
             fetched_at = datetime.now(UTC)
-            batch: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+            batch: list[dict[str, Any]] = []
             listed = set()
             for p in items:
                 code = str(p["id"])
@@ -291,7 +287,7 @@ class ShopCollector:
                     continue
                 if (pub := hit["_shopify"].get("published_at")) is not None:
                     row["first_seen_at"] = datetime.fromisoformat(pub)  # 新着 = 店に出た日時
-                batch.append((row, size_rows(p)))
+                batch.append(row)
                 if len(batch) >= BATCH:
                     self._flush(batch)
                     batch = []
@@ -369,11 +365,11 @@ class ShopCollector:
         self.result.listed = len(items)
         return items or None
 
-    def _flush(self, batch: list[tuple[dict[str, Any], list[dict[str, Any]]]]) -> None:
+    def _flush(self, batch: list[dict[str, Any]]) -> None:
         if not batch:
             return
         self.store.save(batch)
-        for row, _ in batch:
+        for row in batch:
             self.result.stored += 1
             self.result.keys.append((PROVIDER, row["product_id"]))
 
@@ -461,10 +457,10 @@ def reconvert(
             continue
         if (pub := hit["_shopify"].get("published_at")) is not None:
             row["first_seen_at"] = datetime.fromisoformat(pub)
-        batch.append((row, size_rows(p)))
+        batch.append(row)
     store.save(batch)
     res.stored = len(batch)
-    res.keys = [(PROVIDER, r["product_id"]) for r, _ in batch]
+    res.keys = [(PROVIDER, r["product_id"]) for r in batch]
     return res
 
 

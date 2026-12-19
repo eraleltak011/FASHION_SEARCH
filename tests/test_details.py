@@ -81,7 +81,7 @@ class FakeLookup:
 @pytest.fixture
 def cdb(db):
     with db.connect() as conn:
-        conn.execute("TRUNCATE item_details, product_sizes")
+        conn.execute("TRUNCATE item_details")
     return CollectionRepository(db)
 
 
@@ -131,7 +131,6 @@ def test_details_fill_measurements_and_sizes(db, cdb):
     stats = DetailCollector(cdb, fake).collect(targets)
     assert stats.found == 1 and stats.not_found == 1 and stats.requests == 1
     assert stats.keys == [("yahoo", "shop-a_shop-a_p1")]
-    assert one(db, "SELECT count(*) FROM product_sizes")[0] == 2
 
     # 文章が変わった商品だけ加工し直し、説明文のサイズ表から実寸が取れる
     Processor(cdb, make_cfg(), masters=MASTERS).run(keys=stats.keys)

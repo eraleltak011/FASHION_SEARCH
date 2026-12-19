@@ -42,7 +42,7 @@ docker compose run --rm app python -m collection colorme --shop cm-troupe cm-fre
 - 頻度（2026-12-10 ユーザー判断）: 同じ店舗へは1秒以上、店舗ごとに並列（`max_parallel`）。robots.txt に従い、
   `?mode=srh` は使わない。扱いの根拠は `docs/terms-of-use.md`、ページの作りは `docs/api-specification.md`
 - 取った商品ページの HTML は `data/raw/colorme/<店舗ID>/<pid>.html.gz` に残す（最新の1つ。Git 管理外。
-  読み取りを直したとき、取り直さずに確かめるため）。取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は `product_sizes`
+  読み取りを直したとき、取り直さずに確かめるため）。取った商品ページの記録は `colorme_pages`（商品データと同じく自動では削除しない）。オプション別の在庫は RAW（商品ページの JSON）から加工で読む
 - ブランド: 店ごとの読み方（`brand_from`）で読み、マスタになければ `brands`（origin = auto）に自動で追加して表示する
   （2026-12-10 ユーザー判断）。ブランドでない名前が入ったら、その店の `brand_ignore` に足して
   不要ブランド（理由 not_brand）にする（`brands` の行を消すのはユーザーに確認してから）
@@ -57,7 +57,7 @@ docker compose run --rm app python -m collection shopify --shop sp-maiden --limi
   空のページで終わり。robots.txt（ワイルドカード・Crawl-delay・ClaudeBot 向けの規則）に従う
 - 頻度: 同じ店へ1秒以上（今の設定は3秒。MAIDEN で 429 が続いたため）、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、
   続いたらその店を止める（終了コード 2。15分以上あけて再実行）。401/403 は終了コード 4（再実行しない）
-- 在庫: variants[].available（どれか1つ true で在庫あり。個数は分からないので product_sizes の quantity は空）。
+- 在庫: variants[].available（どれか1つ true で在庫あり。個数は分からない）。
   まだ保存していない在庫切れの商品は保存しない。一覧を最後まで取れた店で、一覧に出なくなった在庫ありの商品は
   在庫切れ（`unlisted`、raw_json._stock_update.reason = not_listed）。`--limit`・エラーで一覧が途中（`truncated`）なら何もしない
 - ブランド: `vendor`。マスタになければ `brands`（origin = auto、source = shopify）に自動で追加。ブランドでない vendor
@@ -73,8 +73,8 @@ docker compose run --rm app python -m collection details             # 取得 �
 ```
 - 対象: 掲載中で実寸が取れていない、`details.categories`（今の設定は outer・tops・pants・onepiece。書かなければ pants）の商品。取って
   一度取った詳細は取り直さない（`details.refetch_days: 0`。2026-12-11 ユーザー判断）。20件で1リクエスト・最低3秒間隔・直列。
-- 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit）と
-  `product_sizes`（サイズ別在庫。API の値だけ）。RAW と同じく自動では消さない。
+- 保存先: `item_details`（説明文 Caption・SpAdditional・Additional1〜3、Hit。サイズ別在庫の Inventories も Hit の中）。
+  RAW と同じく自動では消さない。
 - 加工では、説明文に詳細の文章を足して実寸・素材を読む。読めなかったものは `review list --type extraction`
   に出る（実寸 measurements は 2026-12-10 のユーザー判断で本文を渡す）。
 - 終了コード は collect と同じ（2 は 15分以上あけて再実行、4 は再実行しない）。

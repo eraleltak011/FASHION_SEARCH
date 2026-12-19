@@ -51,7 +51,7 @@ def db():
             conn.execute(
                 "TRUNCATE products, product_variants, product_measurements, raw_products, "
                 "product_processing, product_overrides, collection_runs, collection_tasks, "
-                "collection_meta, colorme_pages, item_details, product_sizes, brands, brand_changes"
+                "collection_meta, colorme_pages, item_details, brands, brand_changes"
             )
     except (psycopg.OperationalError, MissingCredentialsError) as e:
         pytest.skip(f"test DB unavailable: {type(e).__name__}")

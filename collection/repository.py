@@ -597,28 +597,6 @@ class CollectionRepository:
                         fetched_at,
                     ),
                 )
-                conn.execute(
-                    "DELETE FROM product_sizes WHERE provider = %s AND product_id = %s", key
-                )
-                for z in r.get("sizes") or []:
-                    conn.execute(
-                        """
-                        INSERT INTO product_sizes (provider, product_id, sub_code, position,
-                            size_label, options, availability, quantity, fetched_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (provider, product_id, sub_code) DO NOTHING
-                        """,
-                        (
-                            *key,
-                            z["sub_code"],
-                            z["position"],
-                            z["size_label"],
-                            Jsonb(z["options"]),
-                            z["availability"],
-                            z["quantity"],
-                            fetched_at,
-                        ),
-                    )
                 if (prev[0] if prev else None) != h:
                     changed.append(key)
             if changed:

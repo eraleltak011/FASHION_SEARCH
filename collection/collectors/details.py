@@ -100,7 +100,6 @@ def detail_row(hit: dict[str, Any]) -> dict[str, Any]:
         "abstract": texts["Abstract"],
         "raw_json": hit,
         "detail_hash": stable_hash({**texts, "_stock": stock} if stock else texts, n=32),
-        "sizes": sizes,
     }
 
 
@@ -111,7 +110,6 @@ class DetailStats:
     found: int = 0
     not_found: int = 0
     changed: int = 0  # 文章が新しい・変わった（加工し直す）
-    sizes: int = 0
     keys: list[tuple[str, str]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -121,7 +119,6 @@ class DetailStats:
             "found": self.found,
             "not_found": self.not_found,
             "changed": self.changed,
-            "size_rows": self.sizes,
         }
 
 
@@ -166,13 +163,10 @@ class DetailCollector:
             hit = hits.get(code)
             if hit is None:
                 self.stats.not_found += 1
-                rows.append(
-                    {"provider": provider, "product_id": pid, "status": "not_found", "sizes": []}
-                )
+                rows.append({"provider": provider, "product_id": pid, "status": "not_found"})
                 continue
             self.stats.found += 1
             row = detail_row(hit)
-            self.stats.sizes += len(row["sizes"])
             rows.append({"provider": provider, "product_id": pid, **row})
         changed = self.db.save_details(rows, fetched)
         self.stats.changed += len(changed)

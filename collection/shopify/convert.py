@@ -7,7 +7,6 @@
   税込かどうかは店の設定による（公開の JSON からは分からない）。税抜きの店（設定の tax_excluded）は
   10% を足して1円未満を切り捨てる。円の整数にする
 - 在庫: variants[].available。どれか1つでも true なら在庫あり。available が1つもなければ None
-- サイズ別在庫: variants → product_sizes（available しか分からないので個数は入れない）
 - ブランド: vendor（マスタのブランドならその表記。店ごとの brand_ignore にある名前は空欄）
 - ジャンル: tags・product_type のうち服の種類の名前（「アウター」「ジャケット」）があるときだけ。
   いちばん具体的なもの（カテゴリ判定の genre_rules で上にあるもの）
@@ -28,7 +27,6 @@ from app.masters import Masters, brand_key, is_wear_genre
 from collection.colorme.brands import clean as clean_brand
 from collection.shopify import parser
 
-SIZE_OPTION_RE = re.compile(r"サイズ|SIZE|寸法|ウエスト|WAIST|INCH", re.I)
 GENDER_TAG_RE = re.compile(
     r"^(?:MEN'?S|WOMEN'?S|MEN|WOMEN|LADIES|LADY'?S|UNISEX|KIDS|メンズ|レディース|ウィメンズ|キッズ|ユニセックス)$",
     re.I,
@@ -112,37 +110,6 @@ def published(p: dict[str, Any]) -> datetime | None:
             except ValueError:
                 continue
     return None
-
-
-def size_rows(p: dict[str, Any]) -> list[dict[str, Any]]:
-    """バリエーションごとの在庫（available だけ。個数は分からないので None）。"""
-    names = parser.option_names(p)
-    rows = []
-    for i, v in enumerate(parser.variants_of(p)):
-        if v.get("id") is None:
-            continue
-        opts = {}
-        size = None
-        for n in range(3):
-            val = v.get(f"option{n + 1}")
-            if not val or val == "Default Title":
-                continue
-            key = names[n] if n < len(names) and names[n] else f"option{n + 1}"
-            opts[key] = str(val)
-            if size is None and SIZE_OPTION_RE.search(key):
-                size = str(val)
-        a = v.get("available")
-        rows.append(
-            {
-                "sub_code": str(v["id"]),
-                "position": i,
-                "size_label": size,
-                "options": opts,
-                "availability": {True: "instock", False: "outofstock"}.get(a),
-                "quantity": None,
-            }
-        )
-    return rows
 
 
 def to_hit(

@@ -26,7 +26,7 @@ from app.brand_master import hidden_keys
 from app.config_files import read_yaml
 from app.masters import Masters, brand_key
 from collection.colorme.brands import RULES
-from collection.colorme.convert import size_rows, to_hit
+from collection.colorme.convert import to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
 from collection.colorme.parser import (
     feed_pids,
@@ -39,7 +39,7 @@ from collection.colorme.parser import (
 from collection.config import CONFIG_DIR, ConfigError
 from collection.processors.common import raw_row_from_hit
 from collection.repository import CollectionRepository
-from collection.shop_common import run_parallel, save_sizes
+from collection.shop_common import run_parallel
 
 logger = logging.getLogger(__name__)
 PROVIDER = "colorme"
@@ -205,23 +205,20 @@ class ColormeStore:
         now = datetime.now(UTC)
         return self.db.mark_out_of_stock(PROVIDER, ids, now, now, reason="page_not_found")
 
-    def save(self, shop_id: str, results: list[tuple[str, str, dict | None, list]]) -> None:
-        """results: [(pid, status, RAW の行 or None, オプション別在庫)]"""
+    def save(self, shop_id: str, results: list[tuple[str, str, dict | None]]) -> None:
+        """results: [(pid, status, RAW の行 or None)]"""
         now = datetime.now(UTC)
-        rows = [r for _, _, r, _ in results if r is not None]
+        rows = [r for _, _, r in results if r is not None]
         if rows:
             self.db.upsert_raw(PROVIDER, rows)
         with self.db.connect() as conn, conn.transaction():
-            for pid, status, row, sizes in results:
+            for pid, status, _ in results:
                 conn.execute(
                     "INSERT INTO colorme_pages (shop_id, pid, status, checked_at) "
                     "VALUES (%s, %s, %s, %s) ON CONFLICT (shop_id, pid) DO UPDATE "
                     "SET status = EXCLUDED.status, checked_at = EXCLUDED.checked_at",
                     (shop_id, pid, status, now),
                 )
-                if row is None:
-                    continue
-                save_sizes(conn, PROVIDER, row["product_id"], sizes, row["fetched_at"])
 
 
 # ---------------------------------------------------------------------- 収集
@@ -347,7 +344,7 @@ class ShopCollector:
             due = self.store.due(self.shop.id, candidates, self.cfg.refetch_days, n)
             due += [p for p in gone if p not in set(due)][: max(0, n - len(due))]
             res.due = len(due)
-            batch: list[tuple[str, str, dict | None, list]] = []
+            batch: list[tuple[str, str, dict | None]] = []
             for pid in due:
                 batch.append(self._fetch(pid))
                 if len(batch) >= BATCH:
@@ -404,13 +401,13 @@ class ShopCollector:
             return dict.fromkeys(sold)
         return sold
 
-    def _flush(self, batch: list[tuple[str, str, dict | None, list]]) -> None:
+    def _flush(self, batch: list[tuple[str, str, dict | None]]) -> None:
         if not batch:
             return
         self.store.save(self.shop.id, batch)
         self.result.gone += self.store.mark_gone(self.shop.id, self._gone_pids)
         self._gone_pids = []
-        for _, _, row, _ in batch:
+        for _, _, row in batch:
             if row is not None:
                 self.result.stored += 1
                 self.result.keys.append((PROVIDER, row["product_id"]))
@@ -447,12 +444,12 @@ class ShopCollector:
             # ページがなくなった（404・410）ことが分かったときだけ在庫切れにする（5xx 等は変えない）
             if r.status in (404, 410):
                 self._gone_pids.append(pid)
-            return pid, "not_found", None, []
+            return pid, "not_found", None
         self._keep_html(pid, r.text)
         page = parse_product(r.text)
         if page is None:
             self.result.pages["no_data"] += 1
-            return pid, "no_data", None, []
+            return pid, "no_data", None
         cbid = str((page.data.get("category") or {}).get("id_big") or "")
         hit = to_hit(
             page,
@@ -467,9 +464,9 @@ class ShopCollector:
         row = raw_row_from_hit(hit, datetime.now(UTC))
         if row is None:
             self.result.pages["no_data"] += 1
-            return pid, "no_data", None, []
+            return pid, "no_data", None
         self.result.pages["stored"] += 1
-        return pid, "stored", row, size_rows(page)
+        return pid, "stored", row
 
 
 def collect(

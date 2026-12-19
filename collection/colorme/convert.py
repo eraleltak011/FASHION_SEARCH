@@ -48,29 +48,6 @@ def in_stock(page: ProductPage) -> bool | None:
     return None
 
 
-def size_rows(page: ProductPage) -> list[dict[str, Any]]:
-    """オプション（サイズ・色など）ごとの在庫。オプションで在庫管理している店だけ（値はそのまま）。"""
-    if page.inventory_control != "option":
-        return []
-    rows = []
-    for i, v in enumerate(page.data.get("variants") or []):
-        if not isinstance(v, dict) or v.get("id") is None:
-            continue
-        opts = {k: str(v[k]) for k in ("option1_value", "option2_value") if v.get(k)}
-        q = to_int(v.get("stock_num"))
-        rows.append(
-            {
-                "sub_code": str(v["id"]),
-                "position": i,
-                "size_label": None,  # どのオプションがサイズかはページの JSON からは分からない
-                "options": opts,
-                "availability": None if q is None else ("instock" if q > 0 else "outofstock"),
-                "quantity": q,
-            }
-        )
-    return rows
-
-
 def to_hit(
     page: ProductPage,
     *,

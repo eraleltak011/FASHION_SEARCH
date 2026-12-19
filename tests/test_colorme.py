@@ -14,7 +14,7 @@ from collection.colorme.collector import (
     ColormeStore,
     ShopCollector,
 )
-from collection.colorme.convert import clean_name, in_stock, size_rows, to_hit
+from collection.colorme.convert import clean_name, in_stock, to_hit
 from collection.colorme.fetcher import BlockedError, ShopFetcher
 from collection.colorme.parser import (
     decode,
@@ -84,10 +84,6 @@ def test_parse_product_and_hit():
     assert "ウエスト 80cm" in page.description and "var x" not in page.description
     assert page.categories == {"501": "PANTS"} and page.image_url.endswith("/10.jpg")
     assert in_stock(page) is True
-    assert [(r["options"], r["availability"]) for r in size_rows(page)] == [
-        ({"option1_value": "S"}, "outofstock"),
-        ({"option1_value": "M"}, "instock"),
-    ]
     hit = to_hit(page, seller_id="cm-test", shop_name="テスト店", base_url=BASE + "/",
                  condition="new", category_name="Pants(パンツ)")  # fmt: skip
     assert hit["name"] == "SALEテスト イージーパンツ" and hit["price"] == 11000
@@ -100,7 +96,7 @@ def test_parse_product_and_hit():
     assert other["genreCategory"] is None
     # 在庫管理なしは不明（推測しない）
     page.inventory_control = None
-    assert in_stock(page) is None and size_rows(page) == []
+    assert in_stock(page) is None
 
 
 def test_sitemap_pids_and_missing_json():
@@ -217,8 +213,7 @@ def test_sitemap_fallback_stores_raw_and_sizes(db):
         name, price = conn.execute(
             "SELECT name, price FROM raw_products WHERE provider = 'colorme'"
         ).fetchone()
-        sizes = conn.execute("SELECT count(*) FROM product_sizes").fetchone()[0]
-    assert (name, price, sizes) == ("P1", 11000, 2)
+    assert (name, price) == ("P1", 11000)
     # 見たばかりの商品は refetch_days まで取り直さない
     assert store.due("cm-test", ["1", "2", "3"], 5, 10) == ["3"]
 

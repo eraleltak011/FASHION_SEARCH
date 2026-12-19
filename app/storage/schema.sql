@@ -248,20 +248,6 @@ CREATE TABLE IF NOT EXISTS item_details (
 );
 CREATE INDEX IF NOT EXISTS item_details_fetched ON item_details (fetched_at);
 
--- サイズ別の在庫（itemLookup の Inventories。API の値だけ。推測しない）
-CREATE TABLE IF NOT EXISTS product_sizes (
-    provider        text        NOT NULL,
-    product_id      text        NOT NULL,
-    sub_code        text        NOT NULL,  -- SubCode（サイズ・色ごとのコード）
-    position        integer     NOT NULL,  -- API の並び順
-    size_label      text,                  -- オプション「サイズ」の値（なければ NULL）
-    options         jsonb       NOT NULL DEFAULT '{}',  -- {オプション名: 値}（色など）
-    availability    text,                  -- instock / outofstock
-    quantity        integer,               -- 在庫数（空 = 無制限・不明は NULL）
-    fetched_at      timestamptz NOT NULL,
-    PRIMARY KEY (provider, product_id, sub_code)
-);
-
 -- カラーミーショップの商品ページの取得状況（python -m collection colorme。2026-12-10 ユーザー判断で導入）
 -- 商品の中身は raw_products（provider = 'colorme'）。ここは「いつ見たか・結果」だけ（7日で削除）
 CREATE TABLE IF NOT EXISTS colorme_pages (
