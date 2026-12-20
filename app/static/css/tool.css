@@ -51,8 +51,11 @@
 .card-foot .palette-compact { flex: none; margin: 0; flex-wrap: nowrap; }
 .grid[data-density="3"] .card-measure, .grid[data-density="3"] .card-foot { display: none; }
 @media (max-width: 599px) {
-  .grid[data-density="2"] .card-measure { display: none; }
   .grid { gap: var(--sp-4) 10px; }
+  /* スマホの2列でも、サイズ・実寸・素材は本文に出す（画像に重ねる印は3列だけ） */
+  .grid[data-density="2"] .card-stock, .grid[data-density="2"] .card-tags, .grid[data-density="2"] .card-measure { display: flex; }
+  .grid[data-density="2"] .card-badges, .grid[data-density="2"] .card-flags .flag-feat { display: none; }
+  .grid[data-density="2"] .card-tags { max-height: 2.9em; overflow: hidden; }
 }
 @media (min-width: 600px) {
   .grid[data-density] .card-body { padding: 8px 2px 0; }
