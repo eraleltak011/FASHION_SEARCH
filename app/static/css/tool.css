@@ -157,3 +157,9 @@
   .console-label { padding-top: 8px; }
   .console-chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
 }
+
+/* ---------- 商品ページ: 見出しは短い題、ショップの付けた題は小さく全文 */
+.product-rawname { margin-top: 4px; font-size: var(--fs-xs); color: var(--c-muted); line-height: 1.5; overflow-wrap: anywhere; }
+
+/* ---------- スマホの検索結果の見出しを詰める */
+.results-head .eyebrow { display: none; }

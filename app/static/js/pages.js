@@ -6,7 +6,7 @@ import {
   productCard, productHref, productImage, priceNodes, activeSale, brandSlug, brandName, skeletonCards,
   notice, emptyState, favStar, hiddenBrands, hideBrandButton, showToast, initChrome, refreshFavButtons, savedSearches,
   MATERIALS, FABRICS, TABLE_COLUMNS,
-  SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay, paletteNode, decodeEntities,
+  tidyName, SALE_BASIS, platformOf, shopPlatform, variantSizeLabel, monthDay, paletteNode, decodeEntities,
 } from "./core.js";
 
 const root = $("#main");
@@ -1145,7 +1145,10 @@ async function renderProduct(source, id) {
       el("div", { class: "product-info" },
         el("p", { class: "product-brand" }, p.master_brand ? el("a", { href: `/brands/${encodeURIComponent(brandSlug(p.master_brand))}` }, p.master_brand) : (name || "ブランド不明"),
           p.master_brand ? productHideBrand(p.master_brand) : null),
-        el("h1", { class: "product-name" }, decodeEntities(p.product_name) || "（商品名なし）"),
+        // 見出しはブランド名と読みを省いた短い題。ショップの付けた題はすぐ下に全文で残す
+        el("h1", { class: "product-name" }, tidyName(p.product_name, p.master_brand) || "（商品名なし）"),
+        tidyName(p.product_name, p.master_brand) !== decodeEntities(p.product_name).trim()
+          ? el("p", { class: "product-rawname" }, decodeEntities(p.product_name)) : null,
         el("p", { class: "product-price" }, priceNodes(p, { basis: true })),
         priceRange ? el("p", { class: "hint" }, `色・出品によって ${priceRange}（下の「取扱ショップと価格」）`) : null,
         s && s.period_end ? el("p", { class: "hint" }, `セール期間: ${new Date(s.period_end).toLocaleDateString("ja-JP")} まで`) : null,

@@ -18,6 +18,10 @@ MIN_SHARE = 0.1  # ブランド名のある題のうち、この割合以上で�
 # その語が出てくる商品のうち、このブランドの商品が占める割合。低い語はアイテムの名前
 # （「ダウンジャケット」「レザージャケット」はどのブランドの題にも出る）
 MIN_OWN = 0.6
+# 題に読みしかないブランド向け（ブランド名のそばに限らない）。条件を厳しくする
+SOLO_PRODUCTS = 5
+SOLO_SHARE = 0.5
+SOLO_OWN = 0.8
 # 読みではなくアイテムの名前（「STORMY パーカー …」のパーカーを省かない）
 _ITEMS = (
     "パーカー パーカ ジャケット パンツ シャツ スウェット スエット コート "
@@ -31,6 +35,7 @@ _ITEMS = (
     "トップス ボトムス セットアップ スラックス チノ カーゴ オーバーオール"
 )
 ITEM_WORDS = frozenset(_ITEMS.split())
+_ITEM_ENDS = tuple(ITEM_WORDS)
 _AFTER = re.compile(r"^[\s/・:|()\[\]【】「」『』.,-]*([ァ-ヶー・]{3,})(?=[\s)\]】」』/|,]|$)")
 _WORD = re.compile(r"[ァ-ヶー・]{3,}")
 _BEFORE = re.compile(r"(?:^|[\s(\[【「『/|,])([ァ-ヶー・]{3,})[\s/・:|()\[\]【】「」『』.,-]*$")
@@ -45,8 +50,10 @@ def readings(rows: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     seen: dict[str, int] = defaultdict(int)
     after: dict[str, Counter[str]] = defaultdict(Counter)
     used: dict[str, Counter[str]] = defaultdict(Counter)  # 語 → ブランドごとの商品数
+    total: dict[str, int] = defaultdict(int)
     for brand, name in rows:
         key, text = _norm(brand), _norm(name)
+        total[brand] += 1
         for word in {w.strip("・") for w in _WORD.findall(text)}:
             used[word][brand] += 1
         at = text.find(key) if key else -1
@@ -61,11 +68,30 @@ def readings(rows: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     out = {}
     for brand, words in after.items():
         need = max(MIN_PRODUCTS, seen[brand] * MIN_SHARE)
+        top = words.most_common(1)[0][1]
         hit = [
             w
-            for w, n in words.most_common(2)
-            if n >= need and used[w][brand] >= used[w].total() * MIN_OWN
+            for i, (w, n) in enumerate(words.most_common(2))
+            if n >= need
+            and used[w][brand] >= used[w].total() * MIN_OWN
+            # 2つめは表記違い（ノースフェイス / ザ・ノース・フェイス）だけを拾いたいので厳しくする
+            and (i == 0 or (n >= top / 2 and not w.endswith(_ITEM_ENDS)))
         ]
         if hit:
             out[brand] = hit
+    # 題に読みしか書かれていないブランド（「パーカー ラーキングクラス Look Back …」）:
+    # そのブランドの商品の半分以上に出て、ほかのブランドの題にはほとんど出ない語
+    for word, brands in used.items():
+        if not brands:  # 上の照合で作られた空の欄
+            continue
+        (brand, n), all_n = brands.most_common(1)[0], brands.total()
+        if (
+            n >= max(SOLO_PRODUCTS, total[brand] * SOLO_SHARE)
+            and n >= all_n * SOLO_OWN
+            # 「デニムヤードコート」のようにアイテムの名前で終わる語は、商品の名前のことが多い
+            and not word.endswith(_ITEM_ENDS)
+            and word not in out.get(brand, [])
+            and len(out.get(brand, [])) < 2
+        ):
+            out.setdefault(brand, []).append(word)
     return out

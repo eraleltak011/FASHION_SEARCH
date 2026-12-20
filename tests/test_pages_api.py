@@ -236,6 +236,11 @@ def test_brand_readings_from_product_names():
     rows += [("Acy", f"エーシーワイ Acy COAT {i}") for i in range(3)]
     # どのブランドの題にも出る語（アイテムの名前）は読みにしない
     rows += [(b, f"{b} レザージャケット {i}") for b in ("Bootes", "NAKED SUN") for i in range(3)]
+    # 題に読みしかないブランド。商品の半分以上に出て、ほかのブランドには出ない語だけ
+    rows += [("LURKING CLASS", f"パーカー ラーキングクラス HOOD {i}") for i in range(5)]
+    rows += [("LURKING CLASS", "トレーナー スケーター CREW"), ("ROARK", "スケーター CAP")]
+    rows += [("destin", f"バンダナシャツ {i}") for i in range(6)]  # 商品の名前
     assert readings(rows) == {
         "POLAR SKATE CO.": ["ポーラースケートカンパニー"], "NOID": ["ノイド"], "Acy": ["エーシーワイ"],
+        "LURKING CLASS": ["ラーキングクラス"],
     }  # fmt: skip
