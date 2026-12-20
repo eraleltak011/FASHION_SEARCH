@@ -228,6 +228,8 @@ def test_price_compare_and_unknown_stock():
 def test_vendor_brand_strips_note_and_ignores():
     assert vendor_brand("PH.D.(常設委託)", (), None, None) == "PH.D."
     assert vendor_brand("used&vintage", ("USED&VINTAGE",), None, None) == ""
+    # 括弧の注記が付いた名前も、外した名前で brand_ignore に当てる
+    assert vendor_brand("現地仕入 (BRIMFIELD / NY)", ("現地仕入",), None, None) == ""
     assert vendor_brand("", (), None, None) == ""
 
 
@@ -462,7 +464,8 @@ def test_config_loads():
     from collection.shopify.collector import load_shopify_config
 
     cfg = load_shopify_config()
-    assert [s.id for s in cfg.select(None)] == ["sp-maiden"]
+    ids = [s.id for s in cfg.select(None)]
+    assert "sp-maiden" in ids and len(ids) == len(set(ids))  # 店が増えても壊れない
     assert cfg.user_agent.startswith("fashion-search-personal")
 
 

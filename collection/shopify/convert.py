@@ -95,11 +95,16 @@ def gender_tags(p: dict[str, Any]) -> list[str]:
 def vendor_brand(vendor: Any, ignore: tuple[str, ...], masters: Masters | None, name: str | None):
     """vendor → ブランド名。マスタにあればその表記、ブランドでない名前（brand_ignore）は空欄。"""
     v = str(vendor or "").strip()
-    if not v or brand_key(v) in {brand_key(x) for x in ignore}:
+    ignored = {brand_key(x) for x in ignore}
+    if not v or brand_key(v) in ignored:
+        return ""
+    # 括弧を外した名前でも見る（「現地仕入 (BRIMFIELD / NY)」→「現地仕入」。2026-12-21）
+    cleaned = clean_brand(v) or ""
+    if cleaned and brand_key(cleaned) in ignored:
         return ""
     if masters is not None and (found := masters.matcher().find(v)):
         return found
-    return clean_brand(v) or ""
+    return cleaned
 
 
 def published(p: dict[str, Any]) -> datetime | None:
