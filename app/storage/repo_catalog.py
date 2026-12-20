@@ -30,10 +30,11 @@ class CatalogQueries:
             ).fetchall()
             covers = dict(
                 conn.execute(
-                    "SELECT DISTINCT ON (master_brand) master_brand, product->>'image_url' "
-                    "FROM products WHERE master_brand IS NOT NULL AND product->>'image_url' "
-                    "LIKE 'https://%' ORDER BY master_brand, in_stock IS TRUE DESC, "
-                    "condition = 'new' DESC, fetched_at DESC"
+                    "SELECT DISTINCT ON (master_brand) master_brand, s_image "
+                    "FROM products WHERE master_brand IS NOT NULL AND s_image IS NOT NULL "
+                    "ORDER BY master_brand, in_stock IS TRUE DESC, "
+                    # 同じ時刻に取った商品が多いので、最後は ID で決める（代表画像が入れ替わらない）
+                    "condition = 'new' DESC, fetched_at DESC, source, source_product_id"
                 ).fetchall()
             )
         return {
@@ -54,8 +55,8 @@ class CatalogQueries:
         with self.connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT shop_id, mode() WITHIN GROUP (ORDER BY product->'shop'->>'name'),
-                       mode() WITHIN GROUP (ORDER BY product->'shop'->>'url'),
+                SELECT shop_id, mode() WITHIN GROUP (ORDER BY s_shop_name),
+                       mode() WITHIN GROUP (ORDER BY s_shop_url),
                        count(DISTINCT {GROUP_KEY}) FILTER (WHERE {LISTED}),
                        count(DISTINCT master_brand) FILTER (WHERE {LISTED}),
                        count(DISTINCT {GROUP_KEY}) FILTER (
@@ -99,10 +100,11 @@ class CatalogQueries:
         """
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT c, url FROM (SELECT c, product->>'image_url' url, row_number() OVER ("  # noqa: S608
+                "SELECT c, url FROM (SELECT c, s_image url, row_number() OVER ("  # noqa: S608
                 "PARTITION BY c ORDER BY in_stock IS TRUE DESC, condition = 'new' DESC, "
-                "fetched_at DESC) n FROM products, unnest(own_category_ids) c "
-                "WHERE product->>'image_url' LIKE 'https://%%') x WHERE n <= %s ORDER BY c, n",
+                "fetched_at DESC, source, source_product_id) n "
+                "FROM products, unnest(own_category_ids) c "
+                "WHERE s_image IS NOT NULL) x WHERE n <= %s ORDER BY c, n",
                 (per,),
             ).fetchall()
         out: dict[str, list[str]] = {}

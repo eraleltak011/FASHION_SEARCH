@@ -65,6 +65,10 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_text           text NOT NU
 -- キーワード検索用（商品名・ブランド・マスタのブランドを小文字でつないだもの。JSON から毎回
 -- 取り出して ILIKE すると全件で1秒かかる。2026-12-21）
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_text                 text;
+-- 集計で使う画像（https のものだけ。ほかは NULL）と店の名前・URL（JSON から取り出すと集計が遅い。2026-12-21）
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_image                text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_shop_name            text;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_shop_url             text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_families       text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette           text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette_estimated boolean;

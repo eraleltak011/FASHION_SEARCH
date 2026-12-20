@@ -32,6 +32,9 @@ COLUMNS = (
     "s_colors",  # 色の表記（商品の色＋色×サイズの在庫の色）
     "s_color_text",  # 色の文字列検索用（色・系統・商品名を小文字でつないだもの）
     "s_text",  # キーワード検索用（商品名・ブランド・マスタのブランドを小文字でつないだもの）
+    "s_image",  # 画像の URL（https のものだけ。ブランド・カテゴリの代表画像に使う）
+    "s_shop_name",  # 店の名前・URL（ショップの集計・絞り込みの表示名に使う）
+    "s_shop_url",
     "s_color_families",  # 色の系統
     "s_silhouette",  # シルエット（ない商品は NULL）
     "s_silhouette_estimated",
@@ -70,6 +73,8 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
     variants = [v for v in p.get("variants") or [] if isinstance(v, dict)]
     measures = [m for m in p.get("measurements") or [] if isinstance(m, dict)]
     stock = _texts(p.get("stock_sizes"))
+    image = str(p.get("image_url") or "")
+    shop = p.get("shop") if isinstance(p.get("shop"), dict) else {}
     found = (p.get("variants_status") or "unknown") == "found" and bool(
         stock
     )  # 在庫のあるサイズがある
@@ -119,6 +124,9 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
         "s_colors": colors,
         "s_color_text": "\n".join([*colors, *families, str(p.get("product_name") or "")]).lower(),
         "s_text": search_text(p.get("product_name"), p.get("brand"), p.get("master_brand")),
+        "s_image": image if image.startswith("https://") else None,
+        "s_shop_name": shop.get("name") or None,
+        "s_shop_url": shop.get("url") or None,
         "s_color_families": families,
         "s_silhouette": sil.get("value") if sil else None,
         "s_silhouette_estimated": (sil.get("estimated") is not False) if sil else None,

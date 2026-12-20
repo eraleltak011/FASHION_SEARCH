@@ -448,7 +448,7 @@ class SearchQueries:
             ("material", "x", "NULL", " CROSS JOIN LATERAL unnest(m.s_materials) AS u(x)", ""),
             ("blend", "s_material_label", "NULL", "", " WHERE s_material_label IS NOT NULL"),
             ("blend", "f", "NULL", " CROSS JOIN LATERAL unnest(m.s_features) AS u(f)", ""),
-            ("shop", "shop_id", "max(product->'shop'->>'name')", "", " WHERE shop_id IS NOT NULL"),
+            ("shop", "shop_id", "max(s_shop_name)", "", " WHERE shop_id IS NOT NULL"),
             # 在庫のあるサイズ（色×サイズの在庫が取れている服だけ）と色の系統
             (
                 "size",
@@ -460,7 +460,10 @@ class SearchQueries:
             ("color", "x", "NULL", " CROSS JOIN LATERAL unnest(m.s_color_families) AS u(x)", ""),
         ]
         sql = (
-            f"WITH m AS MATERIALIZED (SELECT * FROM ({judged}) j WHERE v = 0) "  # noqa: S608
+            # 数えるのに使う列だけを持つ（SELECT * だと商品の JSON まで抱えて遅い。2026-12-21）
+            "WITH m AS MATERIALIZED (SELECT gk, master_brand, own_category_ids, s_materials, "  # noqa: S608
+            "s_material_label, s_features, shop_id, s_shop_name, s_stock_sizes, s_sizes_known, "
+            f"s_color_families FROM ({judged}) j WHERE v = 0) "
             "SELECT 'total', NULL, NULL, count(DISTINCT gk) FROM m UNION ALL "
             + " UNION ALL ".join(
                 part.format(v=v, label=label, join=join, where=where)
