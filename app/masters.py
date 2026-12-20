@@ -71,6 +71,7 @@ AUTO_NO_NAME_SEARCH = frozenset(
         "sublime", "supplier", "story", "noname", "666", "cece", "bie", "c17", "ccu", "htc",
         "lee", "ichi", "cloche", "neutral", "mother", "dip", "craft", "woven", "munich",
         "beyond", "onestar", "dragon", "fox", "own", "higher", "coal", "soil", "addict",
+        "mind",  # 2026-12-21:「HELLUVA MIND」「MIND MASSAGE」に当たっていた
     }
 )  # fmt: skip
 

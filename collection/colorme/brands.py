@@ -55,7 +55,22 @@ STOP = {
 # ブランドではないのに Yahoo! のブランド項目に入っている名前（2026-12-11）。マスタに足さない
 # - ブランド登録なし: Yahoo! の「ブランドなし」の表示
 # - OLD SKOOL（VANS）・SUPERSTAR（adidas）: 品番・モデル名。MILITARY: 一般語
-NOT_BRANDS = {"ブランド登録なし", "OLD SKOOL", "SUPERSTAR", "MILITARY", "VINTAGE", "ジーンズ"}
+# - VINTAGE CLOTHING・現地仕入・USED・古着: 古着の区分（2026-12-21。MAIDEN の vendor から足して、
+#   商品名に「VINTAGE CLOTHING」のあるブランド欄が空の商品 117点に付いてしまった）
+NOT_BRANDS = {
+    "ブランド登録なし", "OLD SKOOL", "SUPERSTAR", "MILITARY", "VINTAGE", "ジーンズ",
+    "VINTAGE CLOTHING", "現地仕入", "USED", "USED&VINTAGE", "古着",
+}  # fmt: skip
+# 季節の名前（25AW・26SS・2025 秋冬 など）もブランドではない（品番の「ACY-25AW-003」に当たっていた）
+SEASON_NAME_RE = re.compile(r"^(?:20)?\d{2}\s*(?:AW|SS|FW|SP|SU|FA|春夏|秋冬)$", re.I)
+
+
+def not_brand(name: str) -> bool:
+    """マスタに自動で足さない名前か（ブランドでない一般語・古着の区分・季節）。"""
+    text = unicodedata.normalize("NFKC", name or "").strip()
+    return brand_key(text) in NOT_BRAND_KEYS or bool(SEASON_NAME_RE.match(text))
+
+
 READING_RE = re.compile(r"\s*[\[(（［][^\])）］]*[\])）］]\s*$")  # 末尾の［カナ］・(カナ)
 GENDER_RE = re.compile(r"(?:\s+[-–]\s*|\s+)(?:men'?s|women'?s|unisex|mens|womens|men|women)$", re.I)
 SEASON_RE = re.compile(r"\s+(?:SS|AW|FW|S/S|A/W|F/W)\s?\d{2,4}$", re.I)
@@ -219,8 +234,8 @@ def register_brands(
     for shop, brand, name, genre in rows:
         if brand_key(brand) in masters.brand_names:
             continue
-        skip = {brand_key(x) for x in ignore.get(shop, ())} | NOT_BRAND_KEYS | hidden
-        if brand_key(brand) in skip:
+        skip = {brand_key(x) for x in ignore.get(shop, ())} | hidden
+        if brand_key(brand) in skip or not_brand(brand):
             continue
         k = brand_key(brand)  # 大文字・小文字・空白・記号の違いは同じブランド
         spell[k][brand] += 1

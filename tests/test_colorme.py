@@ -543,3 +543,20 @@ def test_reread_list_prices_updates_only_same_fetch(db, tmp_path):
     assert got["cm-test_1"][1] != before["cm-test_1"]  # 次の process で価格の欄を同期する
     assert got["cm-test_2"] == (None, before["cm-test_2"])
     assert reread_list_prices(cdb, "cm-test", tmp_path)["updated"] == 0  # 2回目は何もしない
+
+
+def test_not_brand_rejects_seasons_and_vintage_labels():
+    from collection.colorme.brands import not_brand
+
+    for name in (
+        "25AW",
+        "26ss",
+        "２５ＡＷ",
+        "2025 秋冬",
+        "VINTAGE CLOTHING",
+        "現地仕入",
+        "Used & Vintage",
+    ):
+        assert not_brand(name), name
+    for name in ("430", "20/80", "AW", "SSZ", "VINTAGE WORKS", "25"):
+        assert not not_brand(name), name
