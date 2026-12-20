@@ -23,8 +23,10 @@ shops:
   #   価格は税抜き（2026-12-11 ユーザー確認）→ tax_excluded: true
   #   2026-12-11 ユーザー判断: THE STORE BY MAIDENS（店のオリジナル）はブランドとして載せる。
   #   UNION MAGAZINE（雑誌）・SPERRY TOPSIDER × COLBO（コラボ表記）はブランドにしない
+  #   2026-12-21: 現地仕入・VINTAGE CLOTHING（古着の区分）・25AW（季節）もブランドにしない
   - {id: sp-maiden, name: MAIDEN, url: "https://store-maiden.com/", condition: new,
-     brand_ignore: ["USED&VINTAGE", "UNION MAGAZINE", "SPERRY TOPSIDER × COLBO"],
+     brand_ignore: ["USED&VINTAGE", "UNION MAGAZINE", "SPERRY TOPSIDER × COLBO",
+                    "現地仕入", "VINTAGE CLOTHING", "25AW"],
      used_vendors: ["USED&VINTAGE"], tax_excluded: true}
   # C.E.L.STORE（2026-12-19 shop-probe）: カラーミー（celstore.shop-pro.jp）から移転。robots.txt は
   #   /products.json を許可・Crawl-delay なし。vendor はブランド名（30種類。THRIFTY LOOK・TOWNCRAFT・
