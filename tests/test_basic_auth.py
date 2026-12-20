@@ -27,3 +27,15 @@ def test_auth_required_when_configured(monkeypatch):
     assert c.get("/", headers={"Authorization": "Basic !!!"}).status_code == 401
     assert c.get("/", headers=_hdr("guest", "dummy-pass-for-test")).status_code == 200
     assert c.get("/health").status_code != 401  # ヘルスチェックは除外
+
+
+def test_responses_are_gzipped_with_security_headers(monkeypatch):
+    monkeypatch.delenv("BASIC_AUTH_USER", raising=False)
+    monkeypatch.delenv("BASIC_AUTH_PASSWORD", raising=False)
+    r = TestClient(app).get("/", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip"
+    assert r.headers["x-content-type-options"] == "nosniff"  # 縮めても安全用のヘッダは付く
+    assert "<html" in r.text.lower()
+    # 縮められないクライアントにはそのまま返す
+    plain = TestClient(app).get("/", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers

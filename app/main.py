@@ -16,6 +16,7 @@ from pathlib import Path
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
@@ -59,6 +60,8 @@ from app.debug import router as debug_router  # noqa: E402
 
 app.include_router(debug_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# 応答を gzip で縮める（ブランド一覧 493KB・選択肢 298KB などの JSON と、JS・CSS。2026-12-21）
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 CSP = (
