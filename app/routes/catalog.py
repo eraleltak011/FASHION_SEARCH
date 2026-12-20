@@ -113,7 +113,7 @@ def api_brand(slug: str = PathParam(max_length=200)) -> BrandDetail:
     if me is None:
         raise HTTPException(404, "ブランドが見つかりません")
     repo = _db_call(lambda: get_service().repo)
-    shops = _db_call(repo.shop_stats)
+    shops = _shop_stats()
     shop_counts = _db_call(repo.brand_shop_counts, me.name)
     registered = {x["seller_id"]: x["name"] for x in shop_master()}
     names = {b.name: b for b in brands}
@@ -140,8 +140,13 @@ def _shop_summaries() -> list[ShopSummary]:
     return [s.model_copy() for s in _cached("shops", _shop_summaries_uncached)]
 
 
+def _shop_stats() -> dict[str, dict]:
+    """店ごとの集計（全件を数えるので約2秒かかる。ブランド・ショップのページでも同じものを使う）。"""
+    return _cached("shop_stats", lambda: _db_call(lambda: get_service().repo.shop_stats()))
+
+
 def _shop_summaries_uncached() -> list[ShopSummary]:
-    stats = _db_call(lambda: get_service().repo.shop_stats())
+    stats = _shop_stats()
     registered = {s["seller_id"]: s for s in shop_master()}
     out = []
     for sid in [*registered, *sorted(set(stats) - set(registered))]:
@@ -169,7 +174,7 @@ def api_shop(seller_id: str = PathParam(max_length=64, pattern=r"^[a-z0-9\-]+$")
     me = next((s for s in _shop_summaries() if s.seller_id == seller_id), None)
     if me is None:
         raise HTTPException(404, "ショップが見つかりません")
-    stats = _db_call(lambda: get_service().repo.shop_stats()).get(seller_id, {})
+    stats = _shop_stats().get(seller_id, {})
     return ShopDetail(
         **me.model_dump(),
         brands=[

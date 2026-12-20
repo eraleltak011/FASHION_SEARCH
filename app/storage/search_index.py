@@ -31,6 +31,7 @@ COLUMNS = (
     "s_fabrics_known",
     "s_colors",  # 色の表記（商品の色＋色×サイズの在庫の色）
     "s_color_text",  # 色の文字列検索用（色・系統・商品名を小文字でつないだもの）
+    "s_text",  # キーワード検索用（商品名・ブランド・マスタのブランドを小文字でつないだもの）
     "s_color_families",  # 色の系統
     "s_silhouette",  # シルエット（ない商品は NULL）
     "s_silhouette_estimated",
@@ -41,6 +42,11 @@ COLUMNS = (
     "s_variant_colors",  # 色×サイズの在庫が取れていて、色の区別があり、在庫のある行がある
     "s_measures_on_variants",  # 実寸のサイズがすべて在庫の表のサイズに当たる
 )
+
+
+def search_text(*parts: Any) -> str:
+    """キーワード検索用の文字列（小文字）。検索する言葉も同じく小文字にして LIKE で当てる。"""
+    return "\n".join(str(x) for x in parts if x).lower()
 
 
 def _texts(v: Any) -> list[str]:
@@ -112,6 +118,7 @@ def build(product: dict[str, Any]) -> tuple[dict[str, Any], list[tuple], list[tu
         "s_fabrics_known": (p.get("fabric_structure_status") or "unknown") == "found",
         "s_colors": colors,
         "s_color_text": "\n".join([*colors, *families, str(p.get("product_name") or "")]).lower(),
+        "s_text": search_text(p.get("product_name"), p.get("brand"), p.get("master_brand")),
         "s_color_families": families,
         "s_silhouette": sil.get("value") if sil else None,
         "s_silhouette_estimated": (sil.get("estimated") is not False) if sil else None,

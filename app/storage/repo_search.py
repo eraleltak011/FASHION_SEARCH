@@ -120,15 +120,15 @@ class SearchQueries:
             if cats:
                 extra += " OR own_category_ids && %s::text[]"
             where.append(
-                "(product->>'product_name' ILIKE %s OR brand ILIKE %s"  # noqa: S608  extra は固定の文字列
-                " OR master_brand ILIKE %s"
+                # 商品名・ブランドは検索用の列（小文字）から。まだ書かれていない行だけ JSON から読む
+                "(coalesce(s_text, lower(product->>'product_name')) LIKE %s"  # noqa: S608  extra は固定の文字列
                 # キャッチコピーは RAW から
                 # （raw_products に source・source_product_id 列はないので、外側の商品を指す）
                 " OR EXISTS (SELECT 1 FROM raw_products r WHERE r.provider = source"
                 " AND r.product_id = source_product_id AND r.headline ILIKE %s)" + extra + ")"
             )
             like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            args += [like, like, like, like]
+            args += [like.lower(), like]
             if brands_t:
                 args.append(brands_t)
             args += [x for x in (mats, fabs, cats) if x]
@@ -370,13 +370,20 @@ class SearchQueries:
         )
         target = {"match": 0, "unknown": 1}[verdict]
         pick = "rn = 1 AND gv = %s" if grouped else "v = %s"
-        count_by = "rn = 1 AND gv" if grouped else "v"
+        # 件数は並べ替えずに数える（一覧と同じ ranked から数えると、全件を窓関数で並べるぶん遅い。
+        # 2026-12-21）。まとめるときはグループの最良の判定（gv）で1つと数える
+        if grouped:
+            counted = (
+                "SELECT count(*) FILTER (WHERE gv = 0), count(*) FILTER (WHERE gv = 1), max(fa) "  # noqa: S608
+                f"FROM (SELECT min(v) AS gv, max(fetched_at) AS fa FROM ({judged}) j GROUP BY gk) g"
+            )
+        else:
+            counted = (
+                "SELECT count(*) FILTER (WHERE v = 0), count(*) FILTER (WHERE v = 1), "  # noqa: S608
+                f"max(fetched_at) FROM ({judged}) j"
+            )
         with self.connect() as conn:
-            n_match, n_unknown, latest = conn.execute(
-                f"SELECT count(*) FILTER (WHERE {count_by} = 0), "  # noqa: S608
-                f"count(*) FILTER (WHERE {count_by} = 1), max(fetched_at) FROM ({ranked}) r",
-                base_args,
-            ).fetchone()
+            n_match, n_unknown, latest = conn.execute(counted, base_args).fetchone()
             rows = conn.execute(
                 f"SELECT r.product, r.source, r.source_product_id, r.group_id, r.offers, "  # noqa: S608
                 # グループの店数・出品数は表示する行だけ主キーで引く（JOIN にすると件数の

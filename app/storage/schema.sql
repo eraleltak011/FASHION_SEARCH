@@ -62,6 +62,9 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics              text[] NOT 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_fabrics_known        boolean NOT NULL DEFAULT false;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_colors               text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_text           text NOT NULL DEFAULT '';
+-- キーワード検索用（商品名・ブランド・マスタのブランドを小文字でつないだもの。JSON から毎回
+-- 取り出して ILIKE すると全件で1秒かかる。2026-12-21）
+ALTER TABLE products ADD COLUMN IF NOT EXISTS s_text                 text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_color_families       text[] NOT NULL DEFAULT '{}';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette           text;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS s_silhouette_estimated boolean;

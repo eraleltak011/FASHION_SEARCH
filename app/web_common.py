@@ -32,8 +32,9 @@ def db_call(fn, *args):
         raise HTTPException(503, "DBに接続できません") from None
 
 
-# 集計（ブランド・ショップ・カテゴリの件数など）のキャッシュ。不要ブランドの登録などで空にする
-SUMMARY_TTL_SEC = float(os.environ.get("SUMMARY_TTL_SEC", "120"))
+# 集計（ブランド・ショップ・カテゴリの件数など）のキャッシュ。不要ブランドの登録などで空にする。
+# 中身が変わるのは収集（1日1回）と確認画面からの変更だけなので 10分（2026-12-21。それまで 2分）
+SUMMARY_TTL_SEC = float(os.environ.get("SUMMARY_TTL_SEC", "600"))
 _summary_cache: dict[str, tuple[float, Any]] = {}
 _summary_lock = threading.Lock()
 

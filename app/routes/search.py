@@ -118,7 +118,8 @@ def options() -> Options:
     shops = config_yaml("shops.yaml").get("shops") or []
     try:
         repo = get_service().repo
-        counts = repo.master_brand_counts()  # 保存済みの商品がある（選択肢に出す）ブランド
+        # 保存済みの商品があるブランド（選択肢に出す）。全件を数えるのでキャッシュする
+        counts = _cached("master_brand_counts", repo.master_brand_counts)
         # 表示する件数は、検索の既定（新品・在庫あり・同じ商品は1件）と同じ数え方
         listed = {b.name: b.count for b in _brand_summaries()[0]}
         stock_sizes = stock_size_options()
