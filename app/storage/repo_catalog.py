@@ -12,6 +12,14 @@ from app.storage.queries import (
 class CatalogQueries:
     """画面の一覧・選択肢に出す件数。"""
 
+    def brand_name_rows(self) -> list[tuple[str, str]]:
+        """（ブランド名, 商品名）。掲載中の商品だけ（題に書かれた読みを見つけるのに使う）。"""
+        with self.connect() as conn:
+            return conn.execute(
+                "SELECT master_brand, product->>'product_name' FROM products "  # noqa: S608
+                f"WHERE master_brand IS NOT NULL AND {LISTED}"
+            ).fetchall()
+
     def brand_stats(self) -> dict[str, dict]:
         """ブランドごとの掲載件数・セール件数・取扱ショップ・代表画像。
 

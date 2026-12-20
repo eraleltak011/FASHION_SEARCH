@@ -374,6 +374,7 @@ function renderActiveChips() {
     onclick: () => { const q = cloneQuery(S.query); c.remove(q); applyQuery(q); },
   }, c.label, el("span", { "aria-hidden": "true" }, "×")))));
   $("#active-filters").hidden = !conds.length;
+  renderTabCounts(S.query);
   renderSaved();
   const badge = $("#filter-count");
   badge.hidden = !conds.length;
@@ -630,6 +631,47 @@ function syncFilterMode() {
     if (S.query) writeForm(S.query);
   } else if (d.open && !modal) {
     d.close();
+  }
+}
+
+// PC の検索条件は上の帯。項目を押すと下に開く（開くのは1つだけ。外を押す・Esc で閉じる）。
+// スマホのドロワーでは見出しのまま（押しても何もしない）
+function closeFilterPops(except = null) {
+  for (const s of $$(".filter-section[data-open]")) {
+    if (s === except) continue;
+    delete s.dataset.open;
+    $(".filter-tab", s).setAttribute("aria-expanded", "false");
+  }
+}
+function toggleFilterPop(tab) {
+  if (!DESKTOP.matches) return;
+  const section = tab.closest(".filter-section");
+  if (tab.parentElement.id === "fs-brand") { closeFilterPops(); openBrandDialog(); return; }
+  const open = !("open" in section.dataset);
+  closeFilterPops(section);
+  if (!open) { delete section.dataset.open; tab.setAttribute("aria-expanded", "false"); return; }
+  delete section.dataset.align;
+  section.dataset.open = "";
+  tab.setAttribute("aria-expanded", "true");
+  // 右端からはみ出すときは右寄せで開く
+  if ($(".filter-pop", section).getBoundingClientRect().right > window.innerWidth - 8) section.dataset.align = "right";
+}
+// 項目ごとの選択中の数（帯の項目名の横に出す）
+function renderTabCounts(q) {
+  const n = {
+    "fs-category": q.categories.length + (q.gender !== "men") + (q.length ? 1 : 0) + q.silhouettes.length,
+    "fs-brand": q.brands.size,
+    "fs-stock-size": q.stock_sizes.length,
+    "fs-fit": new Set(Object.keys(q.measures).map((k) => k.replace(/_(min|max)$/, ""))).size,
+    "fs-material": (q.material ? 1 : 0) + (q.fabric ? 1 : 0) + (q.color ? 1 : 0) + q.blends.length + q.color_families.length + q.origins.length,
+    "fs-price": (q.price_from || q.price_to ? 1 : 0) + (q.sale ? 1 : 0),
+    "fs-shop": (q.seller_id ? 1 : 0) + (q.condition !== "new") + (q.sources.size < SOURCES.length) + (!q.grouped),
+  };
+  for (const [id, count] of Object.entries(n)) {
+    const b = $(`#${id} .filter-tab-n`);
+    b.hidden = !count;
+    b.textContent = String(count);
+    b.closest(".filter-tab").classList.toggle("is-set", Boolean(count));
   }
 }
 
@@ -1142,6 +1184,19 @@ function bindEvents() {
     writeForm(q);
     onFormChange(true);
   });
+  for (const tab of $$(".filter-tab")) tab.addEventListener("click", () => toggleFilterPop(tab));
+  document.addEventListener("click", (e) => { 
+    // 押した部品が描き直されて消えていても判定できるよう、通った経路で見る
+    const inside = e.composedPath().some((n) => n instanceof Element && n.matches(".filter-section[data-open]"));
+    if (!inside) closeFilterPops();
+  });
+  document.addEventListener("keydown", (e) => {
+    const open = e.key === "Escape" && $(".filter-section[data-open]");
+    if (!open) return;
+    closeFilterPops();
+    $(".filter-tab", open).focus();
+  });
+  DESKTOP.addEventListener("change", () => closeFilterPops());
   $("#filters-open").addEventListener("click", openFilters);
   $("#filters-close").addEventListener("click", () => $("#filters").close());
   $("#clear-all").addEventListener("click", clearAll);

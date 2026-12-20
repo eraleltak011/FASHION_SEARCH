@@ -9,14 +9,15 @@
   <link rel="icon" href="/static/img/klep/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/img/klep/favicon.ico" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/img/klep/icon-192.png">
-  <script src="/static/js/theme.js?v=20261219-d3"></script>
-  <link rel="stylesheet" href="/static/css/tokens.css?v=20261219-d3">
-  <link rel="stylesheet" href="/static/css/base.css?v=20261219-d3">
-  <link rel="stylesheet" href="/static/css/components.css?v=20261219-d3">
-  <link rel="stylesheet" href="/static/css/layout.css?v=20261219-d3">
-  <link rel="stylesheet" href="/static/css/editorial.css?v=20261219-d3">
-  <link rel="stylesheet" href="/static/css/responsive.css?v=20261219-d3">
-  <script type="module" src="/static/js/search.js?v=20261219-d3"></script>
+  <script src="/static/js/theme.js?v=20261221-t1"></script>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/base.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/components.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/layout.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/editorial.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/responsive.css?v=20261221-t1">
+  <link rel="stylesheet" href="/static/css/tool.css?v=20261221-t1">
+  <script type="module" src="/static/js/search.js?v=20261221-t1"></script>
 </head>
 <body class="search-body">
   <a class="skip-link" href="#main">本文へ移動</a>
@@ -49,7 +50,7 @@
   </header>
 
   <div class="layout" id="view-search">
-    <!-- 検索条件。PC は左に常設（非モーダル）、スマホは左から出るドロワー（モーダル） -->
+    <!-- 検索条件。PC は上に横並びの帯（項目を押すと下に開く。非モーダル）、スマホは左から出るドロワー（モーダル） -->
     <dialog class="filters" id="filters" aria-labelledby="filters-title">
       <form id="filter-form" class="filter-form" autocomplete="off">
         <div class="filters-header">
@@ -59,12 +60,15 @@
 
         <div class="filters-body">
           <section class="filter-section saved-section" id="saved-section" aria-labelledby="fs-saved" hidden>
-            <h3 id="fs-saved">保存した条件</h3>
+            <h3 id="fs-saved"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-saved-pop" title="保存した条件">保存した条件<b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-saved-pop">
             <ul class="saved-list" id="saved-list"></ul>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-category">
-            <h3 id="fs-category">カテゴリ</h3>
+            <h3 id="fs-category"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-category-pop" title="カテゴリ">カテゴリ<b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-category-pop">
             <div class="field-grid">
               <label class="field"><span>性別</span>
                 <select name="gender">
@@ -99,29 +103,37 @@
                 <label class="check"><input type="checkbox" name="silhouette_estimated" checked> 推定を含める（裾幅の実寸がなく、商品名・わたり幅で決めたもの）</label>
               </fieldset>
             </div>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-brand">
-            <h3 id="fs-brand">ブランド</h3>
+            <h3 id="fs-brand"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-brand-pop" title="ブランド">ブランド<b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-brand-pop">
             <div class="selected-brands" id="selected-brands"></div>
             <button type="button" class="btn btn-outline btn-block" id="brand-open">ブランドを選ぶ</button>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-stock-size" id="stock-size-field" hidden>
-            <h3 id="fs-stock-size">在庫のあるサイズ</h3>
+            <h3 id="fs-stock-size"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-stock-size-pop" title="在庫のあるサイズ"><span class="tab-long">在庫のあるサイズ</span><span class="tab-short">サイズ</span><b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-stock-size-pop">
             <div class="check-list" id="stock-size-chips"></div>
             <p class="hint">複数選ぶと、どれかのサイズに在庫がある商品。サイズ別の在庫が分からない商品は「判定不可」に分けます（Yahoo! は商品詳細を取った時点の在庫）。</p>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-fit">
-            <h3 id="fs-fit">実寸（cm）</h3>
+            <h3 id="fs-fit"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-fit-pop" title="実寸（cm）"><span class="tab-long">実寸（cm）</span><span class="tab-short">実寸</span><b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-fit-pop">
             <p class="hint" id="measure-hint">カテゴリで「パンツ」「トップス」「アウター」を選ぶと、実寸で絞り込めます。</p>
             <div class="measure-fields" id="measure-fields"></div>
             <p class="hint">複数の項目を入れると、同じサイズがすべての条件に合う商品を探します。</p>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-material">
-            <h3 id="fs-material">素材・生地・カラー・特徴・生産国</h3>
+            <h3 id="fs-material"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-material-pop" title="素材・生地・カラー・特徴・生産国"><span class="tab-long">素材・生地・カラー・特徴・生産国</span><span class="tab-short">素材・色・特徴</span><b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-material-pop">
             <div class="field-grid">
               <label class="field"><span>素材</span>
                 <select name="material" id="material-select"><option value="">指定なし</option></select>
@@ -142,10 +154,12 @@
               <legend>生産国（複数選ぶと、どれかに当たる商品。説明文に記載があるものだけ）</legend>
               <div class="check-list" id="origin-chips"></div>
             </fieldset>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-price">
-            <h3 id="fs-price">価格・セール</h3>
+            <h3 id="fs-price"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-price-pop" title="価格・セール">価格・セール<b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-price-pop">
             <div class="field-grid">
               <label class="field"><span>下限（円）</span>
                 <input type="number" name="price_from" min="0" step="1000" inputmode="numeric">
@@ -161,10 +175,12 @@
                 </select>
               </label>
             </div>
+          </div>
           </section>
 
           <section class="filter-section" aria-labelledby="fs-shop">
-            <h3 id="fs-shop">ショップ・状態</h3>
+            <h3 id="fs-shop"><button type="button" class="filter-tab" aria-expanded="false" aria-controls="fs-shop-pop" title="ショップ・状態">ショップ・状態<b class="filter-tab-n" hidden></b></button></h3>
+            <div class="filter-pop" id="fs-shop-pop">
             <div class="field-grid">
               <label class="field field-wide"><span>ショップ</span>
                 <select name="seller_id" id="shop-select"><option value="">すべてのショップ</option></select>
@@ -184,6 +200,7 @@
               <label class="check"><input type="checkbox" name="source" value="yahoo"> Yahoo!</label>
             </fieldset>
             <label class="check"><input type="checkbox" name="grouped"> 同じ商品をまとめる</label>
+          </div>
           </section>
         </div>
 

@@ -118,6 +118,65 @@ export function displayName(name) {
   return s.length >= 4 ? s : full;
 }
 
+// ---------------------------------------------------------------- カードの短い商品名
+// ショップの付けた題は「【STORMY（ストーミー）】STORMY ORIGINAL …」のようにブランド名と読みで始まる。
+// カードはブランドを別の行に出すので、題からブランド名・別名（/api/brand-aliases）を省いて
+// 「何の服か」を先に見せる。全文はリンクの title と商品ページに残す。
+const ALIAS_KEY = "fs:brand-aliases";
+const ALIAS_TTL = 24 * 3600 * 1000;
+let ALIASES = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(ALIAS_KEY) || "null");
+  if (saved && saved.map) ALIASES = saved.map;
+} catch { /* 保存できない環境では毎回読み込む */ }
+
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NAME_RE = new Map();
+// ブランド名の正規表現（空白・中点・ピリオドの有無は問わない。英数字の途中には当てない）
+function brandNameRe(brand) {
+  if (NAME_RE.has(brand)) return NAME_RE.get(brand);
+  const names = [...new Set([brand, ...(ALIASES[brand] || [])]
+    .map((n) => n.normalize("NFKC").replace(/[\s・.]/g, "")).filter((n) => n.length >= 2))]
+    .sort((a, b) => b.length - a.length);
+  const alt = names.map((n) => [...n].map(escRe).join("[\\s・.]*")).join("|");
+  // 名前のすぐあとの「(カタカナ)」は読みなので一緒に省く
+  const re = alt ? new RegExp(`(?<![A-Za-z0-9])(?:${alt})(?![A-Za-z0-9])[.]?(?:\\s*\\([ァ-ヶー・\\s]+\\))?`, "giu") : null;
+  NAME_RE.set(brand, re);
+  return re;
+}
+const BRACKET_RE = /[【\[(「『<]([^【\[(「『<】\])」』>]*)[】\])」』>]/g;
+const SEP_ONLY = /^[\s/・:|,、×x&+-]*$/i;
+
+export function tidyName(name, brand) {
+  const full = displayName(name);
+  const re = brand ? brandNameRe(brand) : null;
+  if (!re) return full;
+  let s = full.normalize("NFKC");
+  for (let guard = 0; guard < 4; guard += 1) {
+    const before = s;
+    // ブランド名だけが入ったかっこ（【STORMY(ストーミー)】など）を外す
+    s = s.replace(BRACKET_RE, (m, inner) => (inner.trim() && SEP_ONLY.test(inner.replace(re, "")) ? " " : m));
+    if (s === before) break;
+  }
+  s = s.replace(re, " ").replace(/[【\[(「『<]\s*[】\])」』>]/g, " ")
+    .replace(/\s+/g, " ").replace(/^[\s/・:|,、×&+-]+/, "").trim();
+  return s.length >= 4 ? s : full;
+}
+
+// 別名は1日に1回だけ読み込む。初めての表示では、届いたあとに出ているカードの題を直す
+export async function loadBrandAliases() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ALIAS_KEY) || "null");
+    if (saved && Date.now() - saved.t < ALIAS_TTL) return;
+  } catch { /* 読み込み直す */ }
+  try {
+    ALIASES = await getJSON("/api/brand-aliases");
+    NAME_RE.clear();
+    try { localStorage.setItem(ALIAS_KEY, JSON.stringify({ t: Date.now(), map: ALIASES })); } catch { /* 容量不足は無視 */ }
+    for (const a of $$(".card-name a[data-raw]")) a.textContent = tidyName(a.dataset.raw, a.dataset.brand) || "（商品名なし）";
+  } catch { /* 別名なしでも、ブランド名そのものは省ける */ }
+}
+
 // 検索用の正規化（全角半角・大小・ひらがな/カタカナ・記号の違いを無視）
 export function norm(s) {
   return (s || "").normalize("NFKC").toLowerCase()
@@ -449,13 +508,26 @@ function cardStock(p, hit = new Set()) {
   }
   const at = p.variants_as_of ? new Date(p.variants_as_of) : null;
   const old = at && p.source === "yahoo" && Date.now() - at.getTime() > 24 * 3600 * 1000;
-  const parts = [];
-  shown.forEach((x, i) => {
-    if (i) parts.push("・");
-    parts.push(x.hit ? el("strong", { class: "stock-hit", title: "検索条件に合ったサイズ" }, x.label) : x.label);
-  });
+  // サイズは1つずつ枠に入れて並べる（検索条件に合ったサイズは塗って強調）
   return el("p", { class: "card-stock", title: "在庫のあるサイズ（ショップの在庫は変わります）" },
-    "在庫 ", ...parts, old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
+    el("span", { class: "visually-hidden" }, "在庫のあるサイズ "),
+    ...shown.map((x) => el("span", { class: "size-chip" + (x.hit ? " stock-hit" : ""), title: x.hit ? "検索条件に合ったサイズ" : null }, x.label)),
+    old ? el("span", { class: "card-stock-asof" }, `${monthDay(p.variants_as_of)}時点`) : null);
+}
+
+// カードの実寸（1行）。サイズ表を読み取れた商品だけ。真ん中のサイズの、値がある項目を3つまで。
+// 読み取れなかった項目は出さない（推測しない）
+const CARD_MEASURES = ["chest_width_cm", "length_cm", "shoulder_cm", "waist_cm", "thigh_width_cm", "hem_width_cm", "inseam_cm", "rise_cm", "sleeve_cm"];
+const MEASURE_LABEL = Object.fromEntries(TABLE_COLUMNS);
+function cardMeasure(p) {
+  const rows = (p.measurements || []).filter((m) => CARD_MEASURES.some((k) => typeof m[k] === "number"));
+  if (!rows.length) return null;
+  const m = rows[Math.floor((rows.length - 1) / 2)];
+  const dims = CARD_MEASURES.filter((k) => typeof m[k] === "number").slice(0, 3);
+  const num = (v) => String(Math.round(v * 10) / 10);
+  return el("p", { class: "card-measure", title: `商品説明のサイズ表から読み取った実寸（cm）。${rows.length}サイズ分あります` },
+    el("span", { class: "measure-size" }, m.size || "実寸"),
+    ...dims.map((k) => el("span", {}, MEASURE_LABEL[k], el("b", {}, num(m[k])))));
 }
 
 // ---------------------------------------------------------------- 在庫のカラーパレット
@@ -550,15 +622,17 @@ export function productCard(p, opts = {}) {
     el("p", { class: "card-brand" }, brandNode, p.master_brand && opts.hideBrand !== false
       ? hideBrandButton(p.master_brand, opts.onHideBrand || hideBrandOnPage, "card-hide-btn")
       : null),
-    el("h3", { class: "card-name" }, el("a", { href, title: decodeEntities(p.product_name) || null }, displayName(p.product_name) || "（商品名なし）")),
+    el("h3", { class: "card-name" }, el("a", { href, title: decodeEntities(p.product_name) || null,
+      "data-raw": p.product_name || null, "data-brand": p.master_brand || null }, tidyName(p.product_name, p.master_brand) || "（商品名なし）")),
     el("p", { class: "card-price" }, priceNodes(p, { prefix: g && g.offers > 1 ? "最安 " : "", basis: opts.basis })),
-    el("p", { class: "card-shop" }, shopText),
-    paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }),
     cardStock(p, opts.hitSizes),
+    opts.fit ? el("p", { class: "card-fit" }, opts.fit) : cardMeasure(p),
     tags.length ? el("ul", { class: "card-tags" }, ...tags.map((t) => el("li", { class: `tag-${t.kind}`, title: t.title || null }, opts.onTag
       ? el("button", { type: "button", class: "tag-link", title: `${t.label}で絞り込む`, onclick: () => opts.onTag(t) }, t.label)
       : t.label))) : null,
-    opts.fit ? el("p", { class: "card-fit" }, opts.fit) : null));
+    el("div", { class: "card-foot" },
+      el("p", { class: "card-shop" }, shopText),
+      paletteNode(g && g.palette, { compact: true, label: "在庫のある色（同じ商品の出品を合わせた色）" }))));
   return card;
 }
 
@@ -628,6 +702,7 @@ export function initChrome() {
   if (q && window.matchMedia("(max-width: 599px)").matches) q.placeholder = "ブランド・アイテム";
   initThemeToggle();
   initDebugNav();
+  loadBrandAliases();
 }
 
 // メニューの「デバッグ」: DEBUG_PAGES=true のときだけ出す（/api/site。ページごとに1回）

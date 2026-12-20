@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi import Path as PathParam
 from pydantic import BaseModel
 
+from app.brand_readings import readings
 from app.catalog import brand_master, brand_slug, shop_master, similar_brands
 from app.category_master import get_master
 from app.models.product import Product
@@ -104,6 +105,26 @@ def _brand_summaries_uncached() -> tuple[list[BrandSummary], dict[str, dict]]:
 def api_brands() -> list[BrandSummary]:
     """ブランドマスタと保存データの件数（Yahoo! API は呼ばない）。"""
     return _brand_summaries()[0]
+
+
+@router.get("/api/brand-aliases")
+def api_brand_aliases() -> dict[str, list[str]]:
+    """商品のあるブランドの別名（カードの商品名から、ブランド名とその読みを省くのに使う）。
+
+    マスタの別名に、商品名でブランド名のすぐあとに続く読み（app/brand_readings.py）を足す。
+    """
+    return _cached("brand_aliases", _brand_aliases_uncached)
+
+
+def _brand_aliases_uncached() -> dict[str, list[str]]:
+    repo = _db_call(lambda: get_service().repo)
+    found = readings(_db_call(repo.brand_name_rows))
+    out = {}
+    for b in _brand_summaries()[0]:
+        names = list(dict.fromkeys([*b.aliases, *found.get(b.name, [])]))
+        if b.count and names:
+            out[b.name] = names
+    return out
 
 
 @router.get("/api/brands/{slug}", response_model=BrandDetail)

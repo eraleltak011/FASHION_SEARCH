@@ -63,68 +63,44 @@ async function renderHome() {
   const totalItems = data.item_total ?? data.brands.reduce((a, b) => a + b.count, 0);
   const hiddenCount = hiddenBrands.names().length;
 
-  // ヒーロー: 見出し・検索・よく使う条件。イラストは装飾（文字を重ねない）
-  const hero = el("section", { class: "hero", "aria-labelledby": "hero-title" },
-    el("div", { class: "hero-copy" },
-      el("p", { class: "hero-kicker" }, "Clothing Search Platform"),
-      el("h1", { id: "hero-title", class: "hero-title" }, "好きな服に、", el("br", { class: "only-narrow" }), "もっと出会う。"),
-      el("p", { class: "hero-lead" }, "ブランド・素材・生地・実寸から横断検索。"),
-      el("form", { class: "hero-search", action: "/search", method: "get", role: "search" },
-        icon("search", "icon hero-search-icon"),
-        el("label", { class: "visually-hidden", for: "hero-q" }, "キーワード"),
-        el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "ブランド・アイテム・素材で探す" }),
-        el("input", { type: "hidden", name: "gender", value: "all" }),
-        el("button", { type: "submit", class: "btn btn-primary" }, "検索")),
-      el("ul", { class: "quick-links", "aria-label": "よく使う条件" },
-        ...[["ストレートのパンツ", "/search?category=pants&silhouette=straight&gender=all"], ["裾幅20cm以下", "/search?category=pants&hem_max=20&gender=all"],
-          ["ウール", "/search?material=wool&gender=all"], ["リップストップ", "/search?fabric=ripstop&gender=all"],
-          ["カーゴパンツ", "/search?category=cargo&gender=all"], ["値引き中", "/sale"]].map(([t, h]) => el("li", {}, el("a", { class: "chip", href: h }, t))))),
-    el("figure", { class: "hero-art" },
-      el("img", { src: "/static/img/klep/hero-night.webp", alt: "", width: "455", height: "238", decoding: "async", fetchpriority: "low" }),
-      el("figcaption", { class: "hero-stats" },
-        el("dl", {},
-          el("div", {}, el("dt", {}, "Brands"), el("dd", {}, (data.brand_total ?? data.brands.length).toLocaleString())),
-          el("div", {}, el("dt", {}, "Shops"), el("dd", {}, (data.shop_total ?? data.shops.length).toLocaleString())),
-          el("div", {}, el("dt", {}, "Items"), el("dd", {}, totalItems.toLocaleString()))),
-        el("p", {}, data.latest_fetched_at ? `最新の取得: ${ageText(data.latest_fetched_at)}` : "",
-          hiddenCount ? el("a", { href: "/favorites#hidden" }, ` ・ 非表示 ${hiddenCount}ブランド`) : null))));
+  // 検索台: 検索窓と近道（カテゴリ・実寸・素材）だけ。すぐ下に商品を出す
+  const all = "gender=all";
+  const row = (label, links) => el("div", { class: "console-row" },
+    el("span", { class: "console-label" }, label),
+    el("ul", { class: "console-chips" }, ...links.map(([text, href, count]) => el("li", {}, el("a", { class: "chip", href },
+      text, typeof count === "number" ? el("small", {}, count.toLocaleString()) : null)))));
+  const consoleBox = el("section", { class: "console", "aria-labelledby": "hero-title" },
+    el("h1", { id: "hero-title", class: "visually-hidden" }, "服を探す"),
+    el("form", { class: "hero-search", action: "/search", method: "get", role: "search" },
+      icon("search", "icon hero-search-icon"),
+      el("label", { class: "visually-hidden", for: "hero-q" }, "キーワード"),
+      el("input", { type: "search", id: "hero-q", name: "q", maxlength: "100", placeholder: "ブランド・アイテム・素材で探す" }),
+      el("input", { type: "hidden", name: "gender", value: "all" }),
+      el("button", { type: "submit", class: "btn btn-primary" }, "検索")),
+    data.categories.length ? row("カテゴリ", data.categories.map((c) => [c.name, `/search?category=${encodeURIComponent(c.id)}&${all}`, c.count])) : null,
+    row("実寸", [
+      ["ストレートのパンツ", `/search?category=pants&silhouette=straight&${all}`], ["ワイドパンツ", `/search?category=pants&silhouette=wide&${all}`],
+      ["テーパード", `/search?category=pants&silhouette=tapered&${all}`], ["裾幅20cm以下", `/search?category=pants&hem_max=20&${all}`],
+      ["身幅60cm以上", `/search?category=tops&chest_min=60&${all}`], ["着丈68cm以下", `/search?category=tops&length_max=68&${all}`]]),
+    row("素材", [
+      ...Object.entries(MATERIALS).slice(0, 7).map(([id, name]) => [name, `/search?material=${id}&${all}`]),
+      ...Object.entries(FABRICS).slice(0, 4).map(([id, name]) => [name, `/search?fabric=${id}&${all}`]),
+      ["すべての素材・生地", "#materials"]]),
+    row("ほか", [["値引き中", "/sale"], ["ブランド一覧", "/brands"], ["ショップ一覧", "/shops"], ["消して探す", "/narrow"]]),
+    el("p", { class: "console-stats" },
+      `${(data.brand_total ?? data.brands.length).toLocaleString()}ブランド・${(data.shop_total ?? data.shops.length).toLocaleString()}ショップ・${totalItems.toLocaleString()}点`,
+      data.latest_fetched_at ? `（最新の取得: ${ageText(data.latest_fetched_at)}）` : "",
+      hiddenCount ? el("a", { href: "/favorites#hidden" }, ` 非表示 ${hiddenCount}ブランド`) : null));
 
-  // 探し方のガイド（小バナー）。文字は HTML で描く
-  const guides = el("nav", { class: "guides", "aria-label": "探し方" },
-    ...[["/brands", "brand-record", "Brand Index", "ブランドから探す"],
-      ["#materials", "material-texture", "Material Guide", "素材・生地から探す"],
-      ["#fit", "size-blueprint", "Size Guide", "実寸から探す"]].map(([href, img, en, ja]) => el("a", { class: "guide", href },
-      el("img", { src: `/static/img/klep/${img}.webp`, alt: "", width: "180", height: "123", loading: "lazy", decoding: "async" }),
-      el("span", { class: "guide-text" }, el("strong", {}, en), el("small", {}, ja, icon("arrow"))))));
-
-  const sections = [hero, guides];
+  const sections = [consoleBox];
 
   sections.push(el("section", { class: "home-section" },
     sectionHead("New Arrivals", "新着アイテム", { href: "/search", text: "すべて見る" }),
     data.new_items.length ? grid(data.new_items.slice(0, 12), { rail: true, groups: data.groups }) : emptyState("まだ商品がありません", "収集スクリプトで商品を取得すると表示されます。")));
 
-  if (data.categories.length) {
-    sections.push(el("section", { class: "home-section", id: "category" },
-      sectionHead("Category", "カテゴリから探す", { href: "/search?gender=all", text: "すべての商品" }),
-      el("div", { class: "category-grid" }, ...data.categories.map((c) => el("a", { class: "category-tile", href: `/search?category=${encodeURIComponent(c.id)}&gender=all` },
-        el("span", { class: "category-media" }, productImage(c.cover, "", { alts: c.covers || [] })),
-        el("span", { class: "category-name" }, c.name), el("span", { class: "category-count" }, `${c.count.toLocaleString()}点`))))));
-  }
-
-  // 実寸から探す（サイズ表を読み取った商品だけが当たる）
-  const fits = [
-    ["Straight", "ストレートのパンツ", "裾幅とわたり幅から判定", "/search?category=pants&silhouette=straight&gender=all"],
-    ["Wide", "ワイドパンツ", "裾幅24cm以上が目安", "/search?category=pants&silhouette=wide&gender=all"],
-    ["Tapered", "テーパードパンツ", "裾に向かって細くなる", "/search?category=pants&silhouette=tapered&gender=all"],
-    ["Hem ≤ 20", "裾幅20cm以下", "すっきりした裾", "/search?category=pants&hem_max=20&gender=all"],
-    ["Chest ≥ 60", "身幅60cm以上のトップス", "ゆったりした身幅", "/search?category=tops&chest_min=60&gender=all"],
-    ["Length ≤ 68", "着丈68cm以下のトップス", "短めの着丈", "/search?category=tops&length_max=68&gender=all"],
-  ];
-  sections.push(el("section", { class: "home-section", id: "fit" },
-    sectionHead("Size Guide", "実寸から探す", { href: "/search?category=pants&gender=all", text: "実寸で絞り込む" }),
-    el("p", { class: "hint" }, "商品説明のサイズ表から読み取った実寸（真ん中のサイズ）で探します。読み取れなかった商品は検索画面の「判定できない商品」に分けて表示します。"),
-    el("ul", { class: "fit-grid" }, ...fits.map(([en, ja, note, href]) => el("li", {}, el("a", { class: "fit-card", href },
-      el("span", { class: "fit-en" }, en), el("strong", {}, ja), el("small", {}, note)))))));
+  sections.push(el("section", { class: "home-section sale-band" },
+    sectionHead("Sale", "値引き中のアイテム", { href: "/sale", text: "セールをすべて見る" }),
+    data.sale_items.length ? grid(data.sale_items.slice(0, 12), { rail: true, basis: true, groups: data.groups }) : emptyState("現在、値引きが確認できる商品はありません", "")));
 
   // 素材・生地から探す
   sections.push(el("section", { class: "home-section", id: "materials" },
@@ -150,10 +126,6 @@ async function renderHome() {
             el("a", { class: "more-link", href: `/search?brand_tag=${encodeURIComponent(tag)}` }, "商品を見る", icon("arrow"))));
       }))));
   }
-
-  sections.push(el("section", { class: "home-section sale-band" },
-    sectionHead("Sale", "値引き中のアイテム", { href: "/sale", text: "セールをすべて見る" }),
-    data.sale_items.length ? grid(data.sale_items.slice(0, 12), { rail: true, basis: true, groups: data.groups }) : emptyState("現在、値引きが確認できる商品はありません", "")));
 
   const featured = data.brands.filter((b) => b.cover).slice(0, 12);
   if (featured.length) {

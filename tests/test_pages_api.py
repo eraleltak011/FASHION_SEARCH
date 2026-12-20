@@ -98,6 +98,10 @@ def test_brand_shop_home_apis(client, db):
 
     brands = {b["name"]: b for b in client.get("/api/brands").json()}
     assert brands["nanamica"]["count"] == 2 and brands["nanamica"]["sale_count"] == 1
+    # 別名は商品のあるブランドだけ（カードの商品名からブランド名と読みを省くのに使う）
+    aliases = client.get("/api/brand-aliases").json()
+    assert aliases["nanamica"] == brands["nanamica"]["aliases"] != []
+    assert all(brands[name]["count"] for name in aliases)
     detail = client.get("/api/brands/nanamica").json()
     assert detail["shops"] == [{"seller_id": "rococo", "name": "ROCOCO", "count": 2}]
     assert detail["description"] is None  # 紹介文は登録がなければ作らない
@@ -212,3 +216,26 @@ def test_home_rows_do_not_fill_with_one_brand():
              for i, b in enumerate(["A", "A", "A", "B", "A", "C"])]  # fmt: skip
     assert [p.source_product_id for p in _varied(items, limit=4)] == ["0", "1", "3", "5"]
     assert [p.source_product_id for p in _varied(items[:3], limit=4)] == ["0", "1", "2"]
+
+
+def test_brand_readings_from_product_names():
+    from app.brand_readings import readings
+
+    rows = [
+        ("POLAR SKATE CO.", f"POLAR SKATE CO. ポーラースケートカンパニー BIG BOY PANTS {i}")
+        for i in range(4)
+    ]
+    rows += [("POLAR SKATE CO.", "POLAR SKATE CO. パーカー DEFAULT HOODIE")]
+    # アイテムの名前・少ない商品にしか続かない語は読みにしない
+    rows += [("STORMY", f"STORMY パーカー BEAR {i}") for i in range(5)]
+    rows += [("ROARK", "ROARK ロアーク キャップ"), ("ROARK", "ROARK REVIVAL CAP")]
+    # 【STORMY（ストーミー）】のようにかっこの中に続く読み
+    rows += [("NOID", f"【NOID（ノイド）】SHIRT {i}") for i in range(3)]
+    # 読みが先に来る題（アップルバム パンツ APPLEBUM …）は、すぐ前の語がアイテムの名前なので拾わない
+    rows += [("APPLEBUM", f"アップルバム パンツ APPLEBUM Pants {i}") for i in range(3)]
+    rows += [("Acy", f"エーシーワイ Acy COAT {i}") for i in range(3)]
+    # どのブランドの題にも出る語（アイテムの名前）は読みにしない
+    rows += [(b, f"{b} レザージャケット {i}") for b in ("Bootes", "NAKED SUN") for i in range(3)]
+    assert readings(rows) == {
+        "POLAR SKATE CO.": ["ポーラースケートカンパニー"], "NOID": ["ノイド"], "Acy": ["エーシーワイ"],
+    }  # fmt: skip
