@@ -35,3 +35,9 @@ shops:
   #   価格は税込み（ページの表示 ¥9,350 と products.json の price が同じ。2026-12-20）
   #   2026-12-20 ユーザー判断で収集を始めた
   - {id: sp-celstore, name: C.E.L.STORE, url: "https://www.celstore.jp/", condition: new}
+  # COVERCHORD（2026-12-23 shop-probe。ユーザー判断で追加・収集）
+  #   robots: ok（* と adsbot-google だけ。Crawl-delay なし）。vendor 54種（AURALEE・A.PRESSE・Hender Scheme・COMOLI など）
+  #   カテゴリは tags（TOPS・トップス・JACKETS など）。product_type は店の記号（O・F・J）で読めない
+  #   価格は税込み（ページの表示「¥49,000（税込 ¥53,900）」と products.json の price 53900 が同じ。2026-12-23）
+  #   器・雑貨（tags: HOME）の作家名の vendor（あよお・戸塚佳奈・丙・馬場忠寛 など）がある
+  - {id: sp-coverchord, name: COVERCHORD, url: "https://coverchord.com/", condition: new}
