@@ -40,4 +40,9 @@ shops:
   #   カテゴリは tags（TOPS・トップス・JACKETS など）。product_type は店の記号（O・F・J）で読めない
   #   価格は税込み（ページの表示「¥49,000（税込 ¥53,900）」と products.json の price 53900 が同じ。2026-12-23）
   #   器・雑貨（tags: HOME）の作家名の vendor（あよお・戸塚佳奈・丙・馬場忠寛 など）がある
-  - {id: sp-coverchord, name: COVERCHORD, url: "https://coverchord.com/", condition: new}
+  #   2026-12-23: 全件を取ったら 1,913点のうち 652点が器・雑貨・酒・化粧品・キャンプ道具だった
+  #   → その tags の商品は取らない（exclude_tags）。vendor「COVERCHORD」（追加送料）はブランドにしない
+  - {id: sp-coverchord, name: COVERCHORD, url: "https://coverchord.com/", condition: new,
+     brand_ignore: ["COVERCHORD"],
+     exclude_tags: ["HOME", "BEAUTY", "LIQUOR", "FOOD", "BOOKS", "OUTDOOR GEAR",
+                    "OUTDOOR GEAR SELECTION", "CAMP GEAR", "CAMP KITCHEN"]}

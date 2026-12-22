@@ -252,10 +252,10 @@ def test_variants_and_colors_from_shopify_hit():
 
 
 # ---------------------------------------------------------------------- 収集（DB）
-def _run(db, pages, *, limit=None, dry_run=False, raw_dir=None, calls=None):
+def _run(db, pages, *, limit=None, dry_run=False, raw_dir=None, calls=None, shop=SHOP):
     site(pages, calls)
     store = ShopifyStore(CollectionRepository(db))
-    c = ShopCollector(SHOP, CFG, store, None, fetcher=fetcher(), raw_dir=raw_dir)
+    c = ShopCollector(shop, CFG, store, None, fetcher=fetcher(), raw_dir=raw_dir)
     return c.run(limit, dry_run=dry_run)
 
 
@@ -602,3 +602,28 @@ def test_shop_exit_code_and_failed_shops():
     assert failed_shops([ok, blocked]) == [
         {"shop": "b", "status": "blocked", "reason": "robots.txt"}
     ]
+
+
+@respx.mock
+def test_exclude_tags_skips_new_and_drops_stored(db):
+    """店の exclude_tags（器・雑貨の「HOME」など）: 新しい商品は保存せず、保存済みは在庫切れにする。"""
+    from dataclasses import replace
+
+    _run(db, {1: httpx.Response(200, json=page1())})  # 9001・9003 を保存
+    respx.reset()
+    data = page1()
+    data["products"][0]["tags"] = [*data["products"][0]["tags"], "HOME"]
+    cup = {"id": 9100, "title": "CUP", "vendor": "POTTER", "tags": ["HOME", "CUPS"],
+           "variants": [{"id": 1, "price": "3300", "available": True}]}  # fmt: skip
+    data["products"].append(cup)
+    shop = replace(SHOP, exclude_tags=("HOME",))
+    res = _run(db, {1: httpx.Response(200, json=data)}, shop=shop)
+    assert res.excluded_tags == 2 and res.unlisted == 0 and not res.stock_out_skipped
+    with db.connect() as conn:
+        rows = dict(
+            conn.execute(
+                "SELECT external_product_code, in_stock FROM raw_products "
+                "WHERE provider = 'shopify'"
+            ).fetchall()
+        )
+    assert rows == {"9001": False, "9003": True}  # 9100 は保存しない

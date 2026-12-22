@@ -62,6 +62,7 @@ docker compose run --rm app python -m collection shopify --dry-run --shop sp-mai
 docker compose run --rm app python -m collection shopify --shop sp-maiden --limit 20  # 少しだけ取る → 加工 → 重複まとめ
 ```
 - 店を足すとき: `shop-probe` → `.claude/skills/add-shopify-shop/SKILL.md` の手順。
+- 店ごとの `exclude_tags`: その tags が付いた商品は取らない（COVERCHORD の器・雑貨「HOME」など）。保存済みなら在庫切れにする
 - 店舗: `config/shopify_shops.yaml`。取るのは公開の `/products.json?limit=250&page=N` だけ（HTML は読まない）。
   空のページで終わり。robots.txt（ワイルドカード・Crawl-delay・ClaudeBot 向けの規則）に従う
 - 頻度: 同じ店へ1秒以上（今の設定は3秒。MAIDEN で 429 が続いたため）、店舗ごとに並列（`max_parallel`）。429 は Retry-After（なければ3分）待って続け、

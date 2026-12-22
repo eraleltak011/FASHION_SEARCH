@@ -57,6 +57,7 @@ class ShopifyShop:
     brand_ignore: tuple[str, ...] = ()  # vendor のうちブランドではない名前（店名など）
     used_vendors: tuple[str, ...] = ()  # この vendor の商品は中古（「USED&VINTAGE」など）
     tax_excluded: bool = False  # JSON の価格が税抜き（10% を足して税込みにする）
+    exclude_tags: tuple[str, ...] = ()  # この tags が付いた商品は取らない（器・雑貨の「HOME」など）
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,7 @@ def load_shopify_config(config_dir: Path = CONFIG_DIR) -> ShopifyConfig:
                 brand_ignore=tuple(str(x) for x in s.get("brand_ignore") or ()),
                 used_vendors=tuple(str(x) for x in s.get("used_vendors") or ()),
                 tax_excluded=bool(s.get("tax_excluded", False)),
+                exclude_tags=tuple(str(x) for x in s.get("exclude_tags") or ()),
             )
         )
     if len({s.id for s in shops}) != len(shops):
@@ -164,6 +166,7 @@ class ShopResult:
     new: int = 0  # まだ保存していない在庫ありの商品
     skipped_sold_out: int = 0  # まだ保存していない在庫切れの商品（保存しない）
     unwanted: int = 0  # 不要ブランド（DB の brands.unwanted）の商品（保存しない）
+    excluded_tags: int = 0  # 店の exclude_tags に当たる商品（保存しない。保存済みは在庫切れにする）
     unlisted: int = 0  # 保存済みで在庫ありだが一覧に出なかった → 在庫切れにした（dry-run は対象数）
     stock_out_skipped: bool = False  # 一覧から消えた商品が多すぎたので在庫切れにしなかった
     truncated: bool = False  # 一覧を最後まで取れなかった（--limit・上限・エラー）
@@ -186,6 +189,7 @@ class ShopResult:
             "new": self.new,
             "skipped_sold_out": self.skipped_sold_out,
             "unwanted": self.unwanted,
+            "excluded_tags": self.excluded_tags,
             "unlisted": self.unlisted,
             "stock_out_skipped": self.stock_out_skipped,
             "truncated": self.truncated,
@@ -249,9 +253,16 @@ class ShopCollector:
             fetched_at = datetime.now(UTC)
             batch: list[dict[str, Any]] = []
             listed = set()
+            skip_tags = set(self.shop.exclude_tags)
+            dropped: list[str] = []  # exclude_tags に当たる保存済みの在庫あり（在庫切れにする）
             for p in items:
                 code = str(p["id"])
                 listed.add(code)
+                if skip_tags and skip_tags & set(parser.tags_of(p)):
+                    res.excluded_tags += 1
+                    if stored.get(code):
+                        dropped.append(code)
+                    continue
                 res.vendors[str(p.get("vendor") or "")] += 1
                 avail = parser.available(p)
                 if avail is True:
@@ -308,6 +319,8 @@ class ShopCollector:
                     )
                 elif not dry_run:
                     res.unlisted = self.store.mark_unlisted(self.shop.id, gone, started)
+            if dropped and not dry_run:  # 設定で外した商品。件数が多くても異常ではない
+                self.store.mark_unlisted(self.shop.id, dropped, started)
             if not dry_run:
                 self._keep_json(items, fetched_at)
             if stopped is not None:
