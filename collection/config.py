@@ -100,6 +100,7 @@ class ShopPolicy:
 
     def policy_signature(self) -> dict[str, Any]:
         return {
+            "enabled": self.enabled,
             "brand_policy": self.brand_policy,
             "include": sorted(b.name for b in self.include),
             "exclude": sorted(b.name for b in self.exclude),
@@ -107,6 +108,10 @@ class ShopPolicy:
 
     def allows(self, hit: dict[str, Any]) -> tuple[bool, str | None]:
         """取得した商品をこの店舗の方針で残すか。(残すか, 残さない理由)"""
+        # 止めた店（enabled: false）は、保存済みの商品も載せない（2026-12-22 ユーザー判断。
+        # インポートセレクトmusee を丸ごと外すため。生データは消さず、戻せば次の加工で載る）
+        if not self.enabled:
+            return False, "shop_disabled"
         if self.brand_policy == "all":
             return True, None
         ids, keys, unregistered = hit_brand(hit)

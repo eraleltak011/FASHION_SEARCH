@@ -169,6 +169,6 @@ python -m collection reindex                            # 検索用の列・行�
 - 名前・別名・ブランドIDを変えたら `process` → `group` をやり直す（ルールの版が変わるため。不要の登録・解除は版を変えない）。
 
 ## 設定
-- 店舗: `config/shops.yaml`（`enabled`、`collection: {strategy, interval_hours, brand_policy, include_brands, exclude_brands, request_brands}`）
+- 店舗: `config/shops.yaml`（`enabled`。`false` にすると収集を止め、保存済みの商品も載せない＝`shop_disabled`。生データは消さない。2026-12-22 に インポートセレクトmusee を外した、`collection: {strategy, interval_hours, brand_policy, include_brands, exclude_brands, request_brands}`）
 - 収集全体: `config/collection.yaml`（取得件数・対象カテゴリ・掲載範囲・LLM に渡す範囲）
 - 店舗を足したら `plan` で確認してから `collect --shop <ID>`。

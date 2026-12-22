@@ -172,6 +172,9 @@ shops:
   focus: アウトドア・上質な日常着（OLDMAN'S TAILOR）
 - name: インポートセレクトmusee
   yahoo_seller_id: s-musee
+  # 2026-12-22 ユーザー判断: 丸ごと外す（海外の高級ブランドの並行輸入が中心で、掲載の4分の1を占めていた）。
+  # 収集を止め、保存済みの商品も載せない（shop_disabled）
+  enabled: false
   verified: null
   focus: STUDIO NICHOLSON
   added: 2026-12-10 ユーザー追加

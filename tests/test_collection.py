@@ -400,6 +400,14 @@ def _ref(name, ids=(), aliases=()):
     return BrandRef(name, frozenset(ids), frozenset(brand_key(a) for a in al), al)
 
 
+def test_disabled_shop_is_not_published():
+    # 止めた店は、保存済みの商品も載せない（生データは残る）
+    off = ShopPolicy("A", "shop-a", enabled=False)
+    assert off.allows(hit("a1")) == (False, "shop_disabled")
+    assert ShopPolicy("A", "shop-a").allows(hit("a1")) == (True, None)
+    assert off.policy_signature() != ShopPolicy("A", "shop-a").policy_signature()
+
+
 def test_shop_brand_policy_exclude_and_include(db, cdb, raw):
     alpha = _ref("ALPHA", (9001,))
     hits = [
