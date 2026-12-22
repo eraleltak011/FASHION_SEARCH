@@ -119,6 +119,9 @@ shops:
   focus: 機能服・アウトドア
 - name: SHIFFON
   yahoo_seller_id: spaccio-online
+  # 2026-12-22 ユーザー判断: 丸ごと外す（1PIU1UGUALE3 RELAX・AKM・phenix が中心。
+  # 「1 piu 1 uguale 3」「フェニックス（スポーツ）」は非表示にしたブランド）
+  enabled: false
   verified: null
 - name: CS STORE
   yahoo_seller_id: c-s-store
