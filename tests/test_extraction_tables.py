@@ -549,3 +549,73 @@ def test_same_composition_written_twice_is_kept_once():
     # 違う組成が混ざっているものは残す（判断に回る）
     e = extract_all("x", None, "綿100% ／ ポリエステル100%")
     assert sorted(m.material for m in e.materials) == ["cotton", "polyester"]
+
+
+def test_columns_we_do_not_store_keep_alignment():
+    """アームホール・袖口など保存しない列が混ざっても、ほかの列は正しい値で読む。"""
+    d = "サイズ 着丈 身幅 アームホール 肩幅 袖丈 S 68 52 24 44 60 M 70 54 25 46 61"
+    assert sizes(d) == {
+        "S": {"length_cm": 68, "chest_width_cm": 52, "shoulder_cm": 44, "sleeve_cm": 60},
+        "M": {"length_cm": 70, "chest_width_cm": 54, "shoulder_cm": 46, "sleeve_cm": 61},
+    }
+    # 先頭の列・数字のサイズ表記（次の行のサイズが値に見えるので、ずれやすい）
+    d2 = "サイズ バスト 着丈 肩幅 袖丈 46 104 68 44 60 48 108 70 46 61"
+    assert sizes(d2) == {
+        "46": {"length_cm": 68, "shoulder_cm": 44, "sleeve_cm": 60},
+        "48": {"length_cm": 70, "shoulder_cm": 46, "sleeve_cm": 61},
+    }
+    # 最後の列
+    d3 = "サイズ/着丈/身幅/袖口幅 1/68cm/52cm/12cm 2/70cm/54cm/13cm"
+    assert sizes(d3) == {
+        "1": {"length_cm": 68, "chest_width_cm": 52},
+        "2": {"length_cm": 70, "chest_width_cm": 54},
+    }
+
+
+def test_front_and_back_rise_columns():
+    """股上は前股上を採る（項目ごとの書き方と同じ）。後股上の列は保存しない。"""
+    d = "サイズ ウエスト 前股上 後股上 股下 裾幅 S 76 30 40 70 20 M 80 31 41 71 21"
+    assert sizes(d)["M"] == {"waist_cm": 80, "rise_cm": 31, "inseam_cm": 71, "hem_width_cm": 21}
+    d2 = "S:ウエスト76cm 後股上40cm 前股上30cm 股下70cm"
+    assert sizes(d2)["S"] == {"waist_cm": 76, "rise_cm": 30, "inseam_cm": 70}
+
+
+def test_unlisted_column_never_shifts_values():
+    """一覧にない列名（カマ深など）で見出しと値の数が合わない表は、ずれた値を入れずに読まない。"""
+    # 途中
+    assert sizes("サイズ 着丈 身幅 カマ深 肩幅 袖丈 S 68 52 24 44 60 M 70 54 25 46 61") == {}
+    # 先頭（数字のサイズ表記）
+    assert sizes("サイズ カマ深 着丈 肩幅 袖丈 46 24 68 44 60 48 25 70 46 61") == {}
+    # 最後
+    assert sizes("サイズ 着丈 身幅 肩幅 カマ深 46 68 52 44 24 48 70 54 46 25") == {}
+
+
+def test_note_beside_header_is_not_a_column():
+    """見出しの隣の語が列名でなければ（値の数が見出しと合えば）、今までどおり読む。"""
+    d = "ゆったり 着丈 身幅 肩幅 平置き採寸 46 68 52 44 48 70 54 46 50 72 56 48 素材 綿"
+    assert sizes(d)["50"] == {"length_cm": 72, "chest_width_cm": 56, "shoulder_cm": 48}
+
+
+def test_vertical_table_skips_rows_we_do_not_store():
+    """縦横逆の表は、保存しない項目（一覧にない語も）の行を飛ばして読む。"""
+    expected = {
+        "46": {"length_cm": 68, "shoulder_cm": 44, "sleeve_cm": 60},
+        "48": {"length_cm": 70, "shoulder_cm": 46, "sleeve_cm": 62},
+    }
+    # 最初の行（「100 102」をサイズの並びと読まない）・途中の行
+    d = "サイズ 46 48 ヒップ 100 102 着丈 68 70 カマ深 24 25 肩幅 44 46 Cuff 12 13 袖丈 60 62"
+    assert sizes(d) == expected
+    # サイズが1つの表。12・15 はサイズ表記ではない
+    d2 = "サイズ FREE 袖口 12 着丈 68 ポケット口 15 肩幅 44 袖丈 60"
+    assert set(sizes(d2)) <= {"FREE"}
+
+
+def test_size_label_is_not_cut_out_of_a_number():
+    """「40」の 4 をサイズ表記と読まない。サイズの後の読点は区切りとして読む。"""
+    d = "サイズ、首回り、着丈、身幅 FREE、40、68、52"
+    assert sizes(d) == {"FREE": {"length_cm": 68, "chest_width_cm": 52}}
+
+
+def test_header_with_note_in_parens():
+    d = "サイズ ウエスト(ゴム) 股上 股下 S 76 30 70 M 80 31 71"
+    assert sizes(d)["M"] == {"waist_cm": 80, "rise_cm": 31, "inseam_cm": 71}
