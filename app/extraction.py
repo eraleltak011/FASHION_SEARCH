@@ -152,7 +152,7 @@ FABRIC_LABELS: dict[str, str] = {
 # 実寸項目（表記揺れ → フィールド名）
 MEASURE_KEYS: dict[str, tuple[str, ...]] = {
     "waist_cm": ("ウエスト", "ウェスト", "胴囲", "Waist width"),
-    "rise_cm": ("股上", "Front riser length", "Front rise"),
+    "rise_cm": ("前股上", "股上", "Front riser length", "Front rise"),
     "inseam_cm": ("股下", "Inside seam length"),
     "thigh_width_cm": (
         "わたり幅",
@@ -412,8 +412,22 @@ def _size(label: str) -> str:
     return _SIZE_WORDS.get(u, u)
 
 
+# 「袖口 12 着丈 68」「ベルト幅 4 股上 30」の 12・4 は、保存しない項目の値でサイズ表記ではない
+_OTHER_VALUE_RE = re.compile(
+    r"(?:[ぁ-んァ-ヶー一-龠](?:幅|丈|口|深|高|径|囲|回り|周り|まわり)|後ろ?股上|ホール|ヒップ|バスト"
+    r"|(?<![A-Za-z])(?i:AH|armhole|cuff|neck|bust|hip|knee))"
+    r"\s*(?:\([^)\d]{1,8}\))?\s*:?\s*(?:約)?$"
+)
+
+
 def _find_size_labels(text: str) -> list[re.Match[str]]:
     found: list[re.Match[str]] = []
+    # 「S M L 着丈 60 63 66」の L は、縦横逆の表の見出しの一部
+    runs = [
+        (r.start(), r.end())
+        for r in _size_runs(text)
+        if re.match(rf"\S+\s*:?\s*{_TBL_NUM}\s+{_TBL_NUM}", text[r.end() :])
+    ]
     for pat in _SIZE_PATTERNS:
         for m in re.finditer(pat, text, flags=re.IGNORECASE):
             # 直後（15文字以内）に実寸項目が続くものだけをサイズ表の見出しとみなす
@@ -426,6 +440,12 @@ def _find_size_labels(text: str) -> list[re.Match[str]]:
             # 「着丈(L) 61cm」の (L) も略号で見出しではない
             # 「身幅/55 袖丈」「着丈-67cm」の 55・67 も値
             if re.search(rf"(?:{_KEY_ALT})[)】]?(?:[/\-]|\s*(?::?\s*(?:約)?|\()\s*)$", before):
+                continue
+            if m.group(1).isdigit() and _OTHER_VALUE_RE.search(
+                text[max(0, m.start(1) - 16) : m.start(1)]
+            ):
+                continue
+            if any(a <= m.start(1) < b for a, b in runs):
                 continue
             found.append(m)
     return sorted(found, key=lambda m: m.start())
@@ -440,8 +460,11 @@ def _parse_values(seg: str) -> tuple[dict[str, float], list[str], bool]:
         alt = "|".join(re.escape(k) for k in sorted(keys, key=len, reverse=True))
         # 「着丈(FrontLength)−72cm」「(着丈)60cm」「ウエスト:Waist 78cm」「【着丈】56cm」
         # 「着丈-67cm」「着丈(L)-61cm」「身幅/55」の書き方も読む
+        # 「後股上」は股上ではない（表の見出しでは _SKIP_KEYS）
+        no_back = r"(?<!後)(?<!後ろ)" if fname == "rise_cm" else ""
         vm = re.search(
-            rf"(?:{alt})[)】]?(?:\s*(\((?:cm|ぐるり|平置き)\)|\([A-Za-z][A-Za-z .+']{{0,60}}\)))?"
+            rf"{no_back}(?:{alt})[)】]?"
+            rf"(?:\s*(\((?:cm|ぐるり|平置き)\)|\([A-Za-z][A-Za-z .+']{{0,60}}\)))?"
             rf"(?:[\-/](?=約?\d)|\s*[:−ー]?)\s*(?:[A-Z][a-z]+\s+)?(?:約)?\s*{_NUM}"
             rf"(?:\s*[-~〜]\s*{_NUM})?\s*(?:cm|ｃｍ)?",
             seg,
@@ -497,6 +520,18 @@ _SKIP_KEYS = (
     "着丈前",
     "前丈",
     "胸囲",
+    "バスト幅",
+    "バスト",
+    "アームホール",
+    "袖口幅",
+    "袖口",
+    "袖幅",
+    "首回り",
+    "首周り",
+    "首まわり",
+    "天幅",
+    "後ろ股上",
+    "後股上",
 )
 _SKIP_ALT = "|".join(re.escape(k) for k in _SKIP_KEYS)
 # 項目ごとのありえる範囲（cm）。外れる値は読み違いとみなす
@@ -514,12 +549,18 @@ _RANGE = {
 _TBL_SEP = r"[\s/|,、・×xX]*"
 # 「肩幅(SW)」のような英字の略号の括弧も見出しの一部とみなす
 # （「(L) 82」のように直後に数値が続くものは行のサイズ見出し）
-_TBL_KEY = rf"(?:{_SKIP_ALT}|{_KEY_ALT})(?:\s*\((?:cm|平置き|[A-Za-z]{{1,3}}(?=\)\s*[^\d\s]))\))?"
+# 「ウエスト(ゴム)」のような短い補足の括弧も同じ（前丈・後ろ丈の区別と、別の項目名は除く）
+_KEY_NOTE = rf"(?![^)]*(?:前|後|{_SKIP_ALT}|{_KEY_ALT}))[ぁ-んァ-ヶー一-龠]{{1,8}}"
+_TBL_KEY = (
+    rf"(?:{_SKIP_ALT}|{_KEY_ALT})"
+    rf"(?:\s*\((?:cm|{_KEY_NOTE}|[A-Za-z]{{1,3}}(?=\)\s*[^\d\s]))\))?"
+)
 # 項目名が2つ以上並んだ見出し（「肩幅 / 身幅 / 着丈」「着丈/身幅」「【肩幅・身幅】」「身幅×着丈」）
 _HEADER_RE = re.compile(rf"{_TBL_KEY}(?:{_TBL_SEP}{_TBL_KEY}){{1,9}}")
 _ROW_LABEL = (
-    rf"[【\[(]?\s*(?:(?i:size)|サイズ)?\s*(?P<size>{SIZE_LABEL})(?:\s*\([^)]{{1,12}}\))?\s*[】\])]?"
-    r"(?:サイズ)?\s*[:;=\-/)】\]]?\s*[【\[(]?"
+    # 「40」の 4 や「104」の 04 をサイズ表記と読まない
+    rf"[【\[(]?\s*(?:(?i:size)|サイズ)?\s*(?:(?<![\d.])|(?=\D))(?P<size>{SIZE_LABEL})(?!(?<=\d)\d)"
+    r"(?:\s*\([^)]{1,12}\))?\s*[】\])]?(?:サイズ)?\s*[:;=\-/)】\]、,]?\s*[【\[(]?"
 )
 # 「〜80」（上限）「75-cm」「78cm~」「79〜」の書き方も1つの値として読む。
 # 「52〜 127」（〜の後に空白と次の列）は範囲ではなく「52〜」と次の列の値
@@ -561,6 +602,48 @@ _FRONT_ONLY = 0.25
 _NO_VALUE_RE = re.compile(r"(?<![\d.\-])-{1,2}\s*cm")
 
 
+# 列名かもしれない語（一覧にない「カマ深」「Cuff」など）。サイズ表記と単位は除く
+_COL_WORD = (
+    rf"(?:(?!フリー)[ぁ-んァ-ヶー一-龠]{{2,12}}"
+    rf"|(?<![A-Za-z])(?!(?:{SIZE_LABEL}|cm|size|SIZE|Size)(?![A-Za-z]))[A-Za-z]{{2,12}})"
+    r"(?:\s*\([^)\d]{1,8}\))?"
+)
+_PREV_WORD_RE = re.compile(rf"({_COL_WORD}){_TBL_SEP}[【\[(]?\s*$")
+_NEXT_WORD_RE = re.compile(rf"{_TBL_SEP}(?:{_COL_WORD}|\([^)\d]{{1,8}}\)\s*[^\s\d])")
+_NOT_COLUMN = ("サイズ", "表記", "寸法", "目安", "実寸", "サイズ表", "寸法表", "実寸表", "採寸表")
+_NEXT_NUMBER_RE = re.compile(rf"{_TBL_SEP}(?:約)?\d{{1,3}}(?!\d)")
+
+
+def _is_column_word(m: re.Match[str] | None) -> bool:
+    """列名かもしれない語か。「サイズ (cm)」「寸法目安」のような前置きは列名ではない。"""
+    return bool(m) and not re.sub(r"\s*\(.*", "", m.group(1)).endswith(_NOT_COLUMN)
+
+
+def _word_beside_header(text: str, h: re.Match[str]) -> bool:
+    """見出しの前後に、知らない列名かもしれない語が隣り合っているか。"""
+    prev = _PREV_WORD_RE.search(text[max(0, h.start() - 24) : h.start()])
+    return _is_column_word(prev) or bool(_NEXT_WORD_RE.match(text, h.end()))
+
+
+def _rows_fit(text: str, end: int, rows: list[Measurement]) -> bool:
+    """読んだ行が、見出しの列数とちょうど合っているか。
+
+    知らない列があると値が余り、最後の行の後に数値が残るか、値をサイズ表記と読み違えて
+    サイズが順に並ばなくなる。
+    """
+    if _NEXT_NUMBER_RE.match(text, end):
+        return False
+    labels = [m.size for m in rows]
+    if len(set(labels)) != len(labels):
+        return False
+    if any(x.isdigit() for x in labels):
+        if not all(x.isdigit() for x in labels):
+            return False
+        nums = [int(x) for x in labels]
+        return all(0 < b - a <= 4 for a, b in zip(nums, nums[1:], strict=False))
+    return True
+
+
 def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
     """見出し（項目名の並び）の後に「サイズ 数値 数値 …」の行が続く表。"""
     results: list[Measurement] = []
@@ -575,9 +658,7 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
         prev = re.search(
             r"([ぁ-んァ-ヶ一-龠]{2,4})\s*[/|・,、]\s*$", text[max(0, h.start() - 8) : h.start()]
         )
-        if prev and not prev.group(1).endswith(
-            ("サイズ", "表記", "寸法", "目安", "実寸", "サイズ表", "寸法表", "実寸表", "採寸表")
-        ):
+        if _is_column_word(prev):
             continue
         n = len(fields)
         row_re = re.compile(
@@ -616,15 +697,29 @@ def extract_table_rows(text: str, field: SourceField) -> list[Measurement]:
             )
             pos = m.end()
             limit = pos
-        if rows:
+        # 見出しの隣に知らない語があるときは、値の数が見出しと合う表だけを採る（列ずれ防止）
+        if rows and (not _word_beside_header(text, h) or _rows_fit(text, pos, rows)):
             results += rows
     return results
 
 
 _SIZE_RUN_RE = re.compile(
     rf"(?<![A-Za-z0-9])((?:{SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?)"
-    rf"((?:\s+(?:{SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?){{1,7}})\s+(?=(?:{_KEY_ALT}))"
+    rf"((?:\s+(?:{SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?){{1,7}})\s+"
+    rf"(?=(?:{_SKIP_ALT}|{_KEY_ALT})|{_COL_WORD}\s*:?\s*(?:約)?\d)"
 )
+# 「ヒップ 100 102 104 ウエスト…」の 100 102 104 は値で、サイズの並びではない
+_VALUE_NAME_RE = re.compile(rf"({_COL_WORD})\s*:?\s*$")
+
+
+def _size_runs(text: str) -> list[re.Match[str]]:
+    """「S M L 着丈…」のような、縦横逆の表の見出し（サイズの並び）。"""
+    runs = []
+    for run in _SIZE_RUN_RE.finditer(text):
+        name = _VALUE_NAME_RE.search(text[max(0, run.start() - 24) : run.start()])
+        if not _is_column_word(name):
+            runs.append(run)
+    return runs
 
 
 def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
@@ -633,7 +728,7 @@ def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
     「--cm」（そのサイズは値なし）はそのサイズの値だけ捨てる。
     """
     text = _NO_VALUE_RE.sub(f"{_FRONT_ONLY}cm", text)
-    for run in _SIZE_RUN_RE.finditer(text):
+    for run in _size_runs(text):
         sizes = re.findall(rf"({SIZE_LABEL})(?:\s*\([^)]{{1,8}}\))?", run.group(0))
         k = len(sizes)
         if k < 2:
@@ -642,7 +737,8 @@ def extract_table_columns(text: str, field: SourceField) -> list[Measurement]:
         col_keys: dict[str, str] = {}
         pos = run.end()
         line_re = re.compile(
-            rf"\s*({_SKIP_ALT}|{_KEY_ALT})\s*:?\s*"
+            # 一覧にない項目の行も、値の数がサイズの数と合えば読み飛ばす
+            rf"\s*({_SKIP_ALT}|{_KEY_ALT}|{_COL_WORD})(?:\s*\({_KEY_NOTE}\))?\s*:?\s*"
             + _TBL_NUM
             + "".join(rf"\s+{_TBL_NUM}" for _ in range(k - 1))
         )
