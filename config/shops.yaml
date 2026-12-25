@@ -253,3 +253,7 @@ shops:
   yahoo_seller_id: blackannyfujisawayh
   verified: null
   added: 2026-12-18 ユーザー追加（FLATLUX・HELLRAZOR を扱う店として検索で探した）
+- name: "INCENSE WEB SHOP"
+  yahoo_seller_id: incense-web-shop
+  verified: null
+  added: 2026-12-25 ユーザー追加（TMT・KAMIYA・SEVESKIG などドメブラを扱う店として検索で探した）
